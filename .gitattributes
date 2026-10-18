@@ -1,5 +1,8 @@
 * text=auto
 
+# Vendor provenance hashes cover exact upstream bytes, including line endings.
+scripts/distribution/vendor/** -text
+
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
