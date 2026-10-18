@@ -419,11 +419,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 onBlur={handleCommitRename}
                 aria-label="Project name"
               />
-              <span className="titlebar-app-name">– Genie 3D</span>
+              <span className="titlebar-app-name">– Genie3D Preview Alpha</span>
             </div>
           ) : isNewThread ? (
             <span className="titlebar-app-name" style={{ color: 'var(--titlebar-fg)', fontWeight: 500 }}>
-              Genie 3D
+              Genie3D Preview Alpha
             </span>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -440,7 +440,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                   </svg>
                 </span>
               </button>
-              <span className="titlebar-app-name">– Genie 3D</span>
+              <span className="titlebar-app-name">– Genie3D Preview Alpha</span>
             </div>
           )}
         </div>

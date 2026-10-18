@@ -18,6 +18,12 @@
 
 ## Validation
 
+- Private new repository created, initial main pushed and live API tree SHA matches local7294ca92da02571f0f2dcdba8033c1dc51aaae02. Same initial clean source checkpoint pushed to legacy preview-alpha-checkpoint-20261018. Local original main renamed legacy-main-before-preview-alpha; new current branch main tracks origin/main. Original historical branches preserved.
+- Read-only full inventory PASS:133503967486 logical bytes, zero links/junctions/errors; four configured paths exist inside workspace; no tracked files over50MiB. Local report output/verification/preview-alpha-20261018/storage-before.json. No deletion.
+- Preview name applied to native config/title, HTML and custom title bar. Product identifier unchanged. Development watcher observed compiling after native config change; no launcher or explicit app/process termination by this task.
+- Frontend production build PASS with existing externalization/chunk warnings.37 focused Python checks PASS (hunyuan_memory, isolated_worker, fusion_integration, setup_download, fusion_25); fixture HTTP503 ResourceWarning only.
+- Vendor preparation --check PASS with zero missing/differing snapshot files. Fresh real shape test active in output/verification/preview-alpha-shape-20261018-a, exec session60696;40steps/256/guidance6/seed0. User freed RAM; initial worker admission4.10GiB. No quality/reserve reduction, no user project overwritten. Wait for final report and process exit before claims/cleanup.
+
 Pending current runtime path independence, file inventory, build, focused tests, private remote source-tree equality, context check. Prior successful tests are historical evidence only.
 
 ## Next action

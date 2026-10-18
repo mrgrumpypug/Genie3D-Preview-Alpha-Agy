@@ -1,5 +1,7 @@
 # Current state
 
+- [Preview Alpha migration](tasks/2026-10-18-preview-alpha.md): private [Genie3D-Preview-Alpha](https://github.com/mrgrumpypug/Genie3D-Preview-Alpha) source published; independent physical Git/runtime/model paths and zero links verified. [Storage/dependency guide](PREVIEW_ALPHA.md) and [installer report](INSTALLER_STATUS_2026-10-18.md) distinguish required downloads, optional dependency gaps and unfinished installer qualification. Fresh full shape verification active; cleanup remains gated.
+
 - [Media drag selection](tasks/2026-10-18-media-drag-selection.md): 350 ms stationary-hold feedback and sweep on unselected cards/circles, usable gap marquee, stable toolbar and retained selected-group transfer. Frontend build/21 focused timer/gesture tests pass; actual browser sidebar list/grid and expanded grid mouse gestures pass. No app/backend restart or user-media writes.
 
 - [Generation settings panels](tasks/2026-10-18-generation-settings-panel.md): shared independent resolution/generation presets; Fusion right-panel controls and per-image inference profiles wired through API/worker/cache. Frontend build/22 checks,18 backend checks, browser controls and context269 pass. Idle backend refreshed; development UI/API current, no full GPU run or packaged rebuild.

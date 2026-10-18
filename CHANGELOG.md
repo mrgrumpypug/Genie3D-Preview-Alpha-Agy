@@ -2,6 +2,8 @@
 
 ## 2026-10-18
 
+- Established private Genie3D-Preview-Alpha source repository and independent main branch, preserving old local history and a legacy remote checkpoint. Renamed desktop/frontend labels; documented model/runtime storage, download requirements, optional dependency gaps and installer qualification status. Added read-only storage/path audit and provenance-checked fresh-checkout vendor preparation.
+
 - Media-library long press now selects/checkmarks the starting image after 350 ms, visibly confirming sweep activation before dragging.
 
 - Repaired media-library hold-and-sweep selection and desktop-style marquee in sidebar/expanded list/grid. Added usable blank gutters, stable selection toolbar, fast-pointer/scroll hit testing and cancellation cleanup; selected groups still drag into the Omnibox.

@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Genie 3D",
+  "productName": "Genie3D Preview Alpha",
   "version": "0.1.0",
   "identifier": "com.genie3d.app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Genie 3D",
+        "title": "Genie3D Preview Alpha",
         "width": 1280,
         "height": 800,
         "resizable": true,

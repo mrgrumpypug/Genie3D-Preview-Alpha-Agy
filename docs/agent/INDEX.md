@@ -4,6 +4,7 @@ The maintained starting point is [AGENTS.md](../../AGENTS.md) plus [STATE.md](ST
 
 | Need | Read | Source entry points |
 | --- | --- | --- |
+| Preview Alpha repository, weights, storage and installer status | [PREVIEW_ALPHA.md](PREVIEW_ALPHA.md), [installer report](INSTALLER_STATUS_2026-10-18.md) | Private source mirror, local independence, downloads and deletion gates |
 | System boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) | `genie3d-app/src/App.tsx`, `genie3d_api/server.py` |
 | Genie Fusion reconstruction | [GENIE_FUSION_PLAN.md](GENIE_FUSION_PLAN.md) | Current engine, benchmark evidence, experimental stages and release gates |
 | Fusion next sprint / architectural commitment | [FUSION_SYMBIOSIS_SPRINT.md](FUSION_SYMBIOSIS_SPRINT.md) | Latest user direction: 2.1 candidates, regional fusion, high resolution, no 2mv, build-first delivery |

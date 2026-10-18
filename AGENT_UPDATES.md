@@ -893,3 +893,7 @@ Task record:
 ## 2026-10-18 — Codex Preview Alpha — migration claimed
 - Owned task2026-10-18-preview-alpha. Clean baseline checkpoint07229be; independent physical Git verified. Read-only storage/path audit started. No deletion, runtime move, app restart or protected-folder change.
 - Initial legacy push stopped after detecting preservation-heavy historical pack; publish current reviewed tree as clean private Preview Alpha root while retaining all original local history. Installer native qualification remains incomplete. Next audit/path verification and private source publication.
+
+## 2026-10-18 — Codex Preview Alpha — source published and audit complete
+- New private origin Genie3D-Preview-Alpha/main created; initial remote/local tree7294ca92 matches. Legacy checkpoint also pushed; all original local history preserved. Full workspace audit124.33GiB logical, zero links/errors and four internal configured paths. Protected folders untouched; no deletion.
+- Preview title labels, source preparation helper, storage/dependency guide and installer report written. Frontend build/37 focused Python tests/vendor parity check PASS. Current full40step/256 shape worker active under output/verification/preview-alpha-shape-20261018-a (session60696); user freed RAM, initial admission4.10GiB. Next full inference/reopen, DA3 verification and bounded cleanup only after gates.

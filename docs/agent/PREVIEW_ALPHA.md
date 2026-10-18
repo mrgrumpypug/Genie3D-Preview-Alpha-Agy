@@ -1,0 +1,112 @@
+# Genie3D Preview Alpha
+
+## Repository ownership
+
+The active application is **Genie3D Preview Alpha**. Its private source repository is
+[mrgrumpypug/Genie3D-Preview-Alpha](https://github.com/mrgrumpypug/Genie3D-Preview-Alpha),
+with local/remote development on `main`. The working folder remains
+`C:/Genie3D_TREE3_TEST`: changing its name while interpreters, build watchers and the
+desktop are using it would require a separate relocation/rebinding step.
+
+This checkout has a physical `.git`, no shared Git common directory, and no linked
+runtime/model directories in the October 18 full inventory. All four configured
+application dependency/output paths resolve inside this workspace. The old repository
+is retained as remote `legacy`; its old branches and the local preservation history
+remain intact. The new `main` starts from the reviewed current source tree, without
+importing the 864 MiB historical preservation pack. Never push `--all` or `--mirror`:
+those options would publish local recovery/snapshot branches too.
+
+Git mirrors **source**, not every byte on this computer. Configuration, model weights,
+Python/Node/Rust installations, personal projects/photos and generated assets are
+deliberately excluded. They need separate recovery/download paths below.
+
+## Storage contract
+
+| Path | Purpose | Git / removal policy |
+| --- | --- | --- |
+| `genie3d-app/src`, `src-tauri/src` | React UI and native Rust shell | Tracked, authoritative |
+| `genie3d_api` | API, model orchestration, memory lifecycle | Tracked except model caches |
+| `scripts/distribution/vendor` | Reviewed Hunyuan/DA3 source snapshots, provenance and two native wheels | Tracked; restore code from here, not another checkout |
+| `scripts/distribution/{model-lock,runtime-lock}.json` | Pinned download URLs/revisions, lengths and hashes | Tracked; install dependencies using these |
+| `models/manifests` | Optional model catalog and installation definitions | Tracked; catalog entries are not qualified features |
+| `Hunyuan3D` | Development Hunyuan source/native extensions | Local physical directory; reviewed source is preserved in vendor snapshot |
+| `Hunyuan3D-weights/tencent/Hunyuan3D-2.1` | Required Hunyuan shape checkpoint | Local download; never delete as a build cache |
+| `models/DepthAnythingV3` | Development DA3 source | Local physical source; reviewed snapshot tracked |
+| `models/weights/da3-base` | Required photo camera/depth weights | Local download |
+| `models/weights/*` | Optional concept-generation/other model weights | Preserve until individually classified and recoverable |
+| `genie3d_api/models/birefnet`, `models/sam2` | Segmentation caches | Local download; verify pinned files before reuse |
+| `venv` | Development Python packages | Local; base Python 3.14.6 remains an external prerequisite |
+| `genie3d-app/node_modules`, `src-tauri/target` | JS dependencies and native build output | Regenerable, but inspect active process/build ownership before cleanup |
+| `distribution/stage*` | Weight-free sealed installer input snapshots | Generated; keep the qualified current stage, never reuse a dirty stage |
+| `distribution/qualification-20261017-a` | Independent installer runtime, downloaded models and test output | 23.07 GiB; qualification evidence, not yet approved for deletion |
+| `output`, `Genie3D-Companion` | Projects/media/generated meshes and companion data | Personal data; not a disposable cache |
+| `output/verification` | Saved verification outputs and evidence | Preserve unique results/project inputs |
+| `output/experiments/cadfit-{source,runtime}` | Live optional CADFit dependencies | **Not temporary**; currently not restored by baseline installer |
+| `output/experiments/fusion-{runtime,weights}`, `uv-cache` | Experimental geometry/UV dependencies | Preserve until dependency-specific recovery is documented |
+| `logs`, `.test-tmp`, `scratch` | Diagnostic/scratch material | Review before removing; not automatically disposable |
+
+The current layout is documented rather than bulk-renamed. In particular, moving all
+of `output` or all model directories would break live optional paths. Future relocation
+must update every consumer and pass the same acceptance gates before old paths go away.
+BrickGenius, Concierge, unrelated folders and `C:/Genie3d claude` are excluded from this work.
+
+## What a fresh clone must download
+
+The baseline Windows installer includes reviewed inference code, embedded Python and
+bootstrap packages. On first run it downloads pinned Windows CUDA/Python wheels plus
+Hunyuan 2.1, DA3-BASE, BiRefNet and SAM2; optional FLUX downloads are explicit.
+The exact file list/revisions/digests are in `scripts/distribution/model-lock.json`.
+The 97-wheel runtime lock totals 2,960,126,438 download bytes. The NVIDIA driver,
+Windows WebView2 and development Node/Rust/MSVC tools are machine prerequisites.
+The baseline installer excludes optional CADFit, generated UV texture dependencies,
+alternative adapters and training tools; do not claim it reproduces every experiment.
+
+Hunyuan's official `.ckpt` is converted in a disposable CPU process to
+`model.fp16.safetensors` (7,365,943,290 bytes; SHA256
+`5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72`).
+That converted shape is required by the current memory-efficient loader. The old
+`scripts/download_hunyuan21.py` alone does not complete this conversion.
+Use the installer setup path for the pinned download/conversion process; it validates
+existing files, retains partial downloads and offers retry. No heavyweight files or
+personal media are uploaded to GitHub. Separate recovery backups are described in
+[the recovery record](RECOVERY_2026-10-17.md).
+
+To recover reviewed model **source** into a fresh development checkout:
+
+```powershell
+python scripts/distribution/prepare_checkout.py --check
+python scripts/distribution/prepare_checkout.py
+```
+
+The helper checks the complete provenance manifest before writing and refuses to
+overwrite differing local files. It does not download weights or install packages.
+For an independent packaged runtime/build, follow
+[the split-installer procedure](../../scripts/distribution/README.md). Use a new stage
+name and point the installer overlay at that stage. Its native qualification remains
+open; see [the installer status report](INSTALLER_STATUS_2026-10-18.md).
+
+## Storage audit and deletion gate
+
+October 18 initial workspace inventory: 133,503,967,486 logical bytes (**124.33 GiB**),
+zero links/junctions, zero unreadable entries, no tracked files over 50 MiB.
+Logical bytes are not guaranteed physical bytes reclaimed: compression, sparse files
+and hard links affect allocation. Raw local report:
+`output/verification/preview-alpha-20261018/storage-before.json`.
+
+Largest groups: optional/general weights31.11 GiB; installer qualification23.07 GiB;
+native source/build storage17.75 GiB; Hunyuan weights13.72 GiB;
+verification results12.07 GiB; experimental dependencies7.66 GiB; venv5.56 GiB.
+
+Cleanup requires current source committed/pushed to the verified private repo,
+independent runtime and weight paths, passing real shape/evidence checks, and a
+per-target decision that preserves user data, unique dependencies and installer
+evidence. A good source build alone is not generation acceptance. Do not delete old
+Genie checkouts or recovery archives merely because this inventory found no links.
+
+Rerun the read-only inventory with:
+
+```powershell
+python scripts/diagnostics/preview_alpha_audit.py --output output/verification/preview-alpha-NEW/storage.json
+```
+
+Current work/evidence and next actions: [Preview Alpha task](tasks/2026-10-18-preview-alpha.md).

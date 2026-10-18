@@ -1,4 +1,6 @@
-# Source-Completeness & Path Audit Report: `C:\Genie3D_TREE3_TEST`
+# Historical Source-Completeness & Path Audit Report: `C:\Genie3D_TREE3_TEST`
+
+> Historical September 22 report. Its shared-junction architecture and acceptance claims do not describe the current checkout. October 17 recovery replaced shared assets with physical local directories. Use [the current Preview Alpha storage/dependency guide](docs/agent/PREVIEW_ALPHA.md) and its October 18 inventory before moving or deleting files.
 
 **Date**: 22 September 2026  
 **Audited Target**: `C:\Genie3D_TREE3_TEST` (Git Worktree on branch `recovery/test-tree-candidate-3`)  

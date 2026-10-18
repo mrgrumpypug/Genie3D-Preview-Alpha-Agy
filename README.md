@@ -1,6 +1,10 @@
-# Genie 3D
+# Genie3D Preview Alpha
 
-Local image-to-mesh desktop application with a React/TypeScript UI, Tauri shell, and Python FastAPI backend. The workspace also contains earlier BrickGenius code and third-party model trees.
+Local image-to-mesh desktop application with a React/TypeScript UI, Tauri shell, and Python FastAPI backend. Normal generation uses Hunyuan3D 2.1 for one photo and Genie Fusion 2.5 for multiple photos.
+
+Private source repository: [Genie3D-Preview-Alpha](https://github.com/mrgrumpypug/Genie3D-Preview-Alpha), branch `main`. See [repository, dependency and storage guide](docs/agent/PREVIEW_ALPHA.md) for what Git contains, where weights live, fresh-clone requirements and cleanup gates. Weights, local environments and personal projects need separate downloads/backups; they are not part of a Git clone.
+
+[Installer experiment status](docs/agent/INSTALLER_STATUS_2026-10-18.md): independent runtime inference passed; final native installer qualification remains open.
 
 Start with [AGENTS.md](AGENTS.md) for development work and [current state](docs/agent/STATE.md) to resume. [Architecture](docs/agent/ARCHITECTURE.md), [operations](docs/agent/OPERATIONS.md), and the [context index](docs/agent/INDEX.md) describe the inspected implementation.
 
