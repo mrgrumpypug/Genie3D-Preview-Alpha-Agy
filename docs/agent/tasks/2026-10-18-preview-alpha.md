@@ -36,6 +36,14 @@ Final documentation/source checkpoint and remote parity verification. Any later 
 
 ## Completed runtime and cleanup evidence
 
+### Follow-up: other Genie folders (read-only audit)
+
+- User asks whether deleting old Hunyuan, Alpha and recovery folders can break the active app or remove needed weights/data. Owner remains Codex Preview Alpha. Scope: read-only incoming-path/process checks, old-folder inventory and unique-data/recovery classification; no deletion/rename and no changes to claude/unrelated folders. Starting baseline clean main50fd1a6.
+- Initial current-source search finds no old-folder references in active API/frontend/native/launcher code. No process executable observed under the three old roots. Old Alpha .git still points into old Hunyuan's missing .git/worktrees tree; it is not an independent current checkout. Check runtime import paths and data uniqueness before any deletion recommendation.
+- Follow-up complete: active Python sys.path and Torch/Hunyuan/FastAPI/trimesh/DA3 origins remain in TREE3 or system C:/Python314, with no old roots. Claude only root link metadata/config old-root references checked, none found; no changes or full Claude-runtime audit.
+- Recovery folder inventory48776967149bytes/45.43GiB, includes16.03GB output/Documents ZIP and7.37GB Hunyuan backup plus other archives/intermediate data. Not an active runtime source; retain until independent backup re-verification. Detailed report other-folder-recovery-inventory.json stays local.
+- Old Alpha126 output assets compared by content against all active-output candidates with matching sizes:99 duplicates,27 unmatched(19GLB,6FBX,2genie3d),716949742bytes. Preserve before deleting old Alpha. Current output comparison does not assess copies inside archives. Old Hunyuan contains4.20GiB venv remnants, no active-app dependency found. No deletion/rename in this follow-up. Updated guide with folder-specific recommendations and limits.
+
 - Real shape session60696 exit0:748.061s,153516vertices/307084faces;40steps/256/guidance6/seed0. GLB finite/nonempty independently reopened. Report output/verification/preview-alpha-shape-20261018-a/report.json.
 - DA3 session50671 exit0:27.967s,2 cameras/504px, finite positive depth. Report output/verification/preview-alpha-da3-20261018-a/report.json.
 - Cached real Fusion session96513 exit0:9.745s,7847 modified vertices, accepted blend, identical exported faces/max vertex error5.96e-08, original source artifacts unchanged. Report output/verification/preview-alpha-fusion25-20261018-a/report.json. This is a cached real replay, not a fresh full multi-candidate job.

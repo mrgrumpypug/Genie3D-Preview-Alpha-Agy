@@ -147,3 +147,35 @@ python scripts/diagnostics/preview_alpha_audit.py --output output/verification/p
 ```
 
 Current work/evidence and next actions: [Preview Alpha task](tasks/2026-10-18-preview-alpha.md).
+
+## Other Genie folders: deletion assessment
+
+Follow-up read-only inspection on October18; no old folder was renamed/deleted.
+
+| Folder | Observed contents / size | Effect and recommendation |
+| --- | --- | --- |
+| `C:/Genie3D hunyuan v2.1` | Only old `venv` remnants,4.20GiB | No active Preview Alpha dependency found. Candidate for eventual removal after any other consumers are accounted for. |
+| `C:/Genie3D_ALPHA_20261014` | Older source/build/output snapshot,3.23GiB physical-file logical total plus links | Active Preview Alpha does not source it. Preserve27 unmatched mesh/project assets before removal; links inside this old folder point into the active checkout and must never be traversed for deletion. |
+| `C:/Genie3D-recovery-20261017-a` |45.43GiB of source/runtime/weight/user-data backups, intermediate recovery files and old preserved links | Not needed for normal active runtime. Deletion removes local recovery insurance; keep until the required independent backup copies are rechecked. |
+| `C:/Genie3D_TREE3_TEST` | Active Preview Alpha source/runtime/models/projects | Keep. |
+| `C:/Genie3d claude` | Excluded from cleanup | No changes. Only root link metadata and old-folder references in its config were checked; neither showed such a reference. This was not a full audit of Claude's runtime. |
+
+Current app/source path checks found no references to the three old roots in active
+API/frontend/native/launcher code, no running executables under them, and no Python
+import paths under them. Python base is `C:/Python314`; Torch/FastAPI/trimesh resolve
+inside the active venv, Hunyuan inside active `Hunyuan3D`, and DA3 namespace inside
+active `models/DepthAnythingV3/src`. The old BrickGenius path in `pyvenv.cfg` is the
+historical venv creation command; the executable/base interpreter uses `C:/Python314`.
+
+Content comparison checked126 old-Alpha user-facing output assets.99 have identical
+content somewhere in active output;27 do not:19GLB,6FBX,2Genie3D projects,
+716,949,742bytes total. This does not prove they lack copies in recovery archives,
+but it means a blanket deletion recommendation would risk losing saved work.
+Detailed comparison stays local in
+`output/verification/preview-alpha-20261018/old-alpha-output-parity.json`.
+
+Recovery inventory found no runtime use of its paths. Its16.03GB output/Documents
+ZIP and runtime/source archives have recorded October17 Drive upload/readback
+evidence; this follow-up did not repeat archive hashes or establish fresh server-side
+backup verification. Do not treat the folder name or GitHub source upload as proof
+that all of its user data and runtime backups can be discarded.
