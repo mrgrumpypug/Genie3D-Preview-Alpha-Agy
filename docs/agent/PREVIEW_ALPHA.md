@@ -66,6 +66,10 @@ Hunyuan's official `.ckpt` is converted in a disposable CPU process to
 `5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72`).
 That converted shape is required by the current memory-efficient loader. The old
 `scripts/download_hunyuan21.py` alone does not complete this conversion.
+After exact converted-weight verification and successful real inference, the original
+`.ckpt` download container is redundant. October18 cleanup removed that container
+from the development and installer-qualification roots; both converted checkpoints
+remain intact. Re-downloading the official container is only needed to repeat conversion.
 Use the installer setup path for the pinned download/conversion process; it validates
 existing files, retains partial downloads and offers retry. No heavyweight files or
 personal media are uploaded to GitHub. Separate recovery backups are described in
@@ -96,6 +100,39 @@ and hard links affect allocation. Raw local report:
 Largest groups: optional/general weights31.11 GiB; installer qualification23.07 GiB;
 native source/build storage17.75 GiB; Hunyuan weights13.72 GiB;
 verification results12.07 GiB; experimental dependencies7.66 GiB; venv5.56 GiB.
+
+### Completed verification and cleanup
+
+- Private GitHub source mirrored and a real fresh clone passed vendor hydration and
+  the267-source context check. Vendor bytes are preserved across Windows clones.
+- All13 mandatory model files match pinned hashes. Fresh Hunyuan40step/256 generation
+  exported/reopened153516vertices/307084faces in748.06s. Fresh DA3 two-camera504px
+  evidence passed in27.97s. Cached real Lancia Fusion2.5 replay passed in9.745s,
+  retained input hashes and exported/reopened with identical faces.
+- Removed exactly two original `model.fp16.ckpt` containers: one under
+  `Hunyuan3D-weights/tencent/Hunyuan3D-2.1/hunyuan3d-dit-v2-1`, one under the same
+  relative path in `distribution/qualification-20261017-a`. Each was7,366,389,768bytes:
+  **14,732,779,536bytes (14.73GB /13.72GiB)** of redundant files removed. Both retained
+  safetensors files passed the qualified SHA256 immediately before deletion.
+- Automatic approval review rejected the bulk four-target deletion command before
+  execution, reporting only blocked by policy. Narrow explicit non-recursive file
+  deletion was allowed. Rust `target/debug/incremental` and `target/multiview-fix`
+  remain (about7.04GiB logical combined). No permission override or alternate bulk
+  deletion method was used.
+- All old checkouts/recovery archives, installer runtime/stages, projects and optional
+  dependencies remain. No protected/unrelated folder was modified. Live API was
+  healthy/IDLE after cleanup; no model worker remains.
+
+Local detailed evidence: `output/verification/preview-alpha-20261018/cleanup-result.json`,
+`model-hashes.json`, `redundant-checkpoint-verification.json`, fresh shape/DA3/Fusion
+reports in their named sibling verification directories. The baseline checks do not
+certify every optional feature, resolve prior renderer/memory-quality limitations,
+or complete the separate native installer qualification.
+
+Final inventory:118,880,991,605logical bytes, zero links/junctions/errors and all
+four configured paths still inside the workspace. The before/after difference also
+includes new verification outputs and fresh source clones; the exact removed-file
+total above is the cleanup accounting.
 
 Cleanup requires current source committed/pushed to the verified private repo,
 independent runtime and weight paths, passing real shape/evidence checks, and a

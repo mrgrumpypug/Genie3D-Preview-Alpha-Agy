@@ -1,6 +1,6 @@
 # Preview Alpha standalone repository and storage audit
 
-- Status: active
+- Status: source migration/audit/bounded cleanup complete; bulk-cache cleanup blocked by automatic approval review
 - Owner: Codex Preview Alpha
 - Updated: 2026-10-18 Europe/Prague
 - Goal: private Genie3D-Preview-Alpha GitHub repository mirroring current source; independent local Git/runtime/weights; understandable storage/dependency layout; installer report; reclaim space only after verified working replacement and backup.
@@ -32,4 +32,13 @@
 
 ## Next action
 
-Wait for real40step/256 shape/reopen completion in session60696, then run fresh DA3 evidence diagnostic sequentially (no concurrent heavyweight workers). Only after successful gates and source push, remove explicit proven redundant checkpoint containers/stale build caches with resolved-path/process checks and an exact deletion report; preserve every retained safetensors/runtime/project/installer stage. Run final context/diff/source parity, append evidence and checkpoint/push. No old checkout or recovery archive deletion planned.
+Final documentation/source checkpoint and remote parity verification. Any later cache cleanup must address the automatic approval block; do not silently retry the bulk deletion through another mechanism. Optional future physical relocation requires process/session preservation and interpreter/config rebinding. Continue installer native qualification only under its own task. No old checkout or recovery archive deletion planned.
+
+## Completed runtime and cleanup evidence
+
+- Real shape session60696 exit0:748.061s,153516vertices/307084faces;40steps/256/guidance6/seed0. GLB finite/nonempty independently reopened. Report output/verification/preview-alpha-shape-20261018-a/report.json.
+- DA3 session50671 exit0:27.967s,2 cameras/504px, finite positive depth. Report output/verification/preview-alpha-da3-20261018-a/report.json.
+- Cached real Fusion session96513 exit0:9.745s,7847 modified vertices, accepted blend, identical exported faces/max vertex error5.96e-08, original source artifacts unchanged. Report output/verification/preview-alpha-fusion25-20261018-a/report.json. This is a cached real replay, not a fresh full multi-candidate job.
+- Automatic approval review rejected the guarded bulk cleanup command before execution; stated reason only blocked by policy. No files changed by that attempt. Safer exact non-recursive original-checkpoint removal allowed: sessions57281 and16881 exit0, both target paths absent. Immediately before each removal, retained safetensors SHA256 verified to5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72.
+- Removed only two original CKPT containers,total14732779536bytes/13.72GiB. Original official source URLs/revision/hashes remain committed in model-lock.json; converted data remains local and qualified. Rust cache directories remain intact. Detailed cleanup-result.json records actual bounded outcome and approval block. Free disk after removal322371768320bytes (other host activity affects comparisons).
+- No old/protected folder, user media/project, installer stage, private runtime or optional dependency deleted. API /health healthy/IDLE after cleanup. No owned model/diagnostic worker remains. Final inventory session83951 exit0:118880991605logical bytes,zero links/errors,all four internal configured paths retained; context267/diff checks PASS. Source checkpoint/push final verification follows.
