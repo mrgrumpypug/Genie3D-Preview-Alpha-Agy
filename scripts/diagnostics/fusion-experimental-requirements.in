@@ -1,0 +1,6 @@
+# Dedicated compatibility probe only. Never install into the app environment.
+# MoGe source revision is the revision cited by LichtFeld's MoGe-3 asset release.
+romatch==0.1.2
+psutil>=5.9
+pycolmap>=3.13,<5
+moge @ git+https://github.com/microsoft/MoGe.git@74fbce054ebed49800de42d0ad0e83495065719a

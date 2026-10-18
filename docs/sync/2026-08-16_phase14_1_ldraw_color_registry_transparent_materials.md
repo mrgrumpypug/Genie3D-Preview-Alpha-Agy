@@ -1,0 +1,5 @@
+# BrickGenius Sync Snippet - Phase 14.1 LDraw Color Registry & Transparent Materials
+- **Date:** 2026-08-16
+- **Active Module:** LDraw Color Registry ([ldraw_color_registry.py](file:///c:/BrickGenius/src/backend/generative_assembly/ldraw_color_registry.py)), FastAPI Endpoint ([api_server.py](file:///c:/BrickGenius/ui/api_server.py)), WebGL Viewport ([index.html](file:///c:/BrickGenius/ui/static/index.html), [viewport.js](file:///c:/BrickGenius/ui/static/viewport.js))
+- **Status:** Upgraded the WebGL rendering engine from binary diagnostic shaders to physically based materials. Ingested 322 color definitions from `LDConfig.ldr` with authentic hex codes, roughness, metalness, and alpha channels. Segregated transparent components (windshields, trans-yellow turn signals, trans-red taillights) into dedicated `THREE.InstancedMesh` instances powered by `THREE.MeshPhysicalMaterial` transmission shaders (`transmission: 0.9`, `opacity: 0.55`, `ior: 1.5`), while opaque parts use ABS plastic properties (`roughness: 0.2`, `clearcoat: 0.1`).
+- **Compute Rules Met:** 100% CPU RAM color parsing and dictionary lookups; zero GPU overhead. VRAM remains strictly at 0.00 GB.

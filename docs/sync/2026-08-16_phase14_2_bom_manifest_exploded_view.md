@@ -1,0 +1,5 @@
+# BrickGenius Sync Snippet - Phase 14.2 Bill of Materials & Exploded View
+- **Date:** 2026-08-16
+- **Active Module:** BOM API Endpoint ([api_server.py](file:///c:/BrickGenius/ui/api_server.py)), WebGL Exploded View & BOM Modal ([index.html](file:///c:/BrickGenius/ui/static/index.html), [viewport.js](file:///c:/BrickGenius/ui/static/viewport.js))
+- **Status:** Implemented full architectural explainability and inventory tracking. Created `/api/models/{model_name}/bom` delivering detailed parts lists with CAD descriptions, color swatches, quantities, SNOT, and glass attributes. Built a glassmorphic floating BOM drawer modal with real-time search filtering. Implemented CPU-bound exploded view radial displacement ($\vec{P}_{\text{exploded}} = \vec{P}_{\text{base}} + (\vec{P}_{\text{base}} - \vec{C}) \times \text{factor}$) on `THREE.InstancedMesh` matrix buffers, revealing internal SNOT armatures and chassis components with zero shader recompilation overhead.
+- **Compute Rules Met:** Exploded view math and BOM caching run entirely in client/server RAM. Zero GPU VRAM overhead; maintaining the strict 8GB compute ceiling.

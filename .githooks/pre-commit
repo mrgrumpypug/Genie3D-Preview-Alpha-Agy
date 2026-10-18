@@ -1,0 +1,44 @@
+#!/bin/sh
+# Genie 3D Git Safety Hook: pre-commit
+# Prevents giant binary files, weights, and private credentials from entering Git history.
+
+MAX_SIZE_BYTES=10485760 # 10MB limit
+
+# Check staged files
+git diff --cached --name-only --diff-filter=ACM | while read -r file; do
+    if [ -f "$file" ]; then
+        # 1. Size check
+        size=$(stat -c%s "$file" 2>/dev/null || wc -c < "$file" 2>/dev/null || echo 0)
+        if [ "$size" -gt "$MAX_SIZE_BYTES" ]; then
+            echo ""
+            echo "================================================================"
+            echo " [GIT-SAFETY ERROR] Staged file exceeds 10MB threshold:"
+            echo "   File: $file ($size bytes)"
+            echo "   Commit aborted! Model weights and large binaries must be ignored."
+            echo "================================================================"
+            echo ""
+            exit 1
+        fi
+
+        # 2. Banned extensions
+        case "$file" in
+            *.safetensors|*.pth|*.pt|*.ckpt|*.onnx|*.bin|*.gguf)
+                echo ""
+                echo "================================================================"
+                echo " [GIT-SAFETY ERROR] Staged model weight file detected:"
+                echo "   File: $file"
+                echo "   Commit aborted! Weights must not be committed to Git."
+                echo "================================================================"
+                echo ""
+                exit 1
+                ;;
+        esac
+    fi
+done
+
+# If checks failed in subshell, check exit code
+if [ $? -ne 0 ]; then
+    exit 1
+fi
+
+exit 0

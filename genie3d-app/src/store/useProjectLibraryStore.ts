@@ -1,0 +1,120 @@
+import { create } from 'zustand';
+
+export type ViewMode = 'list' | 'grid';
+export type SortOption = 'recent' | 'oldest' | 'name-asc' | 'name-desc';
+export interface ProjectItem {
+  id: string;
+  path: string;
+  name: string;
+  thumbnailUrl?: string;
+  modifiedAt: number;
+  createdAt: number;
+}
+export interface TrashItem {
+  id: string;
+  path: string;
+  name: string;
+  rawName: string;
+  deletedAt: number;
+  size: number;
+}
+const STORAGE_KEY = 'genie3d:project_library_v2';
+const API = 'http://127.0.0.1:8765/project/library';
+function saved(): ProjectItem[] {
+  try {
+    const entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(entries) ? entries.filter(p => typeof p.path === 'string' && p.path.endsWith('.genie3d')) : [];
+  } catch { return []; }
+}
+function persist(projects: ProjectItem[]) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(projects)); } catch { /* Files remain authoritative if local storage is full. */ }
+  // v1 contains only names and temporary thumbnails, never saved-file identities.
+  try { localStorage.removeItem('genie3d:project_library_v1'); } catch {}
+}
+export async function projectRequest(action: string, fields: Record<string, string>) {
+  const body = new FormData();
+  Object.entries(fields).forEach(([key, value]) => body.append(key, value));
+  const response = await fetch(`${API}/${action}`, { method: 'POST', body });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || 'Project operation failed.');
+  return data;
+}
+interface ProjectLibraryState {
+  projects: ProjectItem[];
+  trashItems: TrashItem[];
+  trashCount: number;
+  viewMode: ViewMode;
+  sortOption: SortOption;
+  searchQuery: string;
+  error: string | null;
+  setViewMode: (mode: ViewMode) => void;
+  setSortOption: (option: SortOption) => void;
+  setSearchQuery: (query: string) => void;
+  refresh: (folder?: string) => Promise<void>;
+  fetchTrash: (folder?: string) => Promise<void>;
+  restoreTrash: (item: TrashItem) => Promise<ProjectItem>;
+  emptyTrash: (folder?: string) => Promise<void>;
+  remember: (path: string) => void;
+  renameProject: (project: ProjectItem, name: string) => Promise<ProjectItem>;
+  deleteProject: (project: ProjectItem) => Promise<string>;
+}
+export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => ({
+  projects: saved(),
+  trashItems: [],
+  trashCount: 0,
+  viewMode: (localStorage.getItem('genie3d:project_view_mode') as ViewMode) || 'list',
+  sortOption: (localStorage.getItem('genie3d:project_sort_option') as SortOption) || 'recent',
+  searchQuery: '', error: null,
+  setViewMode: viewMode => { localStorage.setItem('genie3d:project_view_mode', viewMode); set({ viewMode }); },
+  setSortOption: sortOption => { localStorage.setItem('genie3d:project_sort_option', sortOption); set({ sortOption }); },
+  setSearchQuery: searchQuery => set({ searchQuery }),
+  fetchTrash: async folder => {
+    try {
+      const data = await projectRequest('trash/list', { folder: folder || '' });
+      set({ trashItems: data.items || [], trashCount: data.count || 0 });
+    } catch { /* Fail silently if backend is offline or in mock test */ }
+  },
+  restoreTrash: async item => {
+    const restored = await projectRequest('trash/restore', { path: item.path });
+    const trashItems = get().trashItems.filter(t => t.id !== item.id);
+    const projects = [restored, ...get().projects.filter(p => p.id !== restored.id)];
+    persist(projects);
+    set({ projects, trashItems, trashCount: trashItems.length });
+    return restored;
+  },
+  emptyTrash: async folder => {
+    try {
+      await projectRequest('trash/empty', { folder: folder || '' });
+      set({ trashItems: [], trashCount: 0 });
+    } catch (err) {
+      console.warn('Empty trash failed:', err);
+    }
+  },
+  refresh: async folder => {
+    try {
+      const data = await projectRequest('list', { folder: folder || '', known_paths: JSON.stringify(get().projects.map(p => p.path)) });
+      persist(data.projects);
+      set({ projects: data.projects, error: null });
+      void get().fetchTrash(folder);
+    } catch { set({ error: 'Project library is unavailable. Check that the backend is running.' }); }
+  },
+  remember: path => {
+    const id = path.toLowerCase();
+    const existing = get().projects.find(p => p.id === id);
+    const entry = { id, path, name: path.split(/[\\/]/).pop()!.replace(/\.genie3d$/i, ''), modifiedAt: Date.now(), createdAt: existing?.createdAt || Date.now() };
+    const projects = [entry, ...get().projects.filter(p => p.id !== id)];
+    persist(projects); set({ projects });
+  },
+  renameProject: async (project, name) => {
+    const updated = await projectRequest('rename', { path: project.path, name });
+    const projects = get().projects.map(p => p.id === project.id ? updated : p);
+    persist(projects); set({ projects }); return updated;
+  },
+  deleteProject: async project => {
+    const result = await projectRequest('delete', { path: project.path });
+    const projects = get().projects.filter(p => p.id !== project.id);
+    persist(projects); set({ projects });
+    void get().fetchTrash();
+    return result.trash_path;
+  },
+}));

@@ -1,0 +1,14 @@
+{
+  "xatlas-0.0.11-cp314-cp314-win_amd64.whl": {
+    "sha256": "0b3296b79c115282b456e686c523d13b5c0dc978384576b0379b1292cc45da8a",
+    "bytes": 223572,
+    "files": 5,
+    "provenance": "Recovered installed payload, every file verified against installed RECORD"
+  },
+  "pymcubes-0.1.6-cp314-cp314-win_amd64.whl": {
+    "sha256": "fb1de972857e32ce664c9d67188c5330944c26c73a1077cb270d5d5dda57be5c",
+    "bytes": 50284,
+    "files": 10,
+    "provenance": "Recovered installed payload, every file verified against installed RECORD"
+  }
+}

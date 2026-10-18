@@ -1,0 +1,2303 @@
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Canvas, useThree, useFrame } from '@react-three/fiber';
+import { OrbitControls, Grid, Center } from '@react-three/drei';
+import { StudioLighting } from './StudioLighting';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
+import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
+import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
+import { motion, AnimatePresence } from 'framer-motion';
+import { invoke } from '@tauri-apps/api/core';
+import { EraserController } from '../features/sculpting/core/EraserController';
+import { validateWatertightTopology } from '../features/sculpting/utils/WatertightValidator';
+import { useDevStore } from '../store/useDevStore';
+import { FluidEraser } from '../features/sculpting/components/FluidEraser';
+import { SceneHistory } from '../features/sculpting/core/SceneHistory';
+import { MeshSelection } from '../features/sculpting/components/MeshSelection';
+import type { MeshSelectionHandle, SelectionState } from '../features/sculpting/components/MeshSelection';
+import type { SelectionMode, SelectionTool } from '../features/sculpting/core/selectionVolume';
+import { useProjectStore } from '../store/useProjectStore';
+import { useToolStore } from '../store/useToolStore';
+import { ToolRail, ToolOptionsBar } from './ToolRail';
+import { GenerationHistoryRail } from './GenerationHistoryRail';
+import { captureMeshPreview } from './meshPreview';
+import { disposeScene } from './disposeScene';
+import { ClaySculptIcon, SmoothIcon, EraserIcon, BoxSelectIcon, BrushSelectIcon, LassoIcon } from './icons/ToolIcons';
+
+const isTauri = () => typeof window !== 'undefined' && !!(window as any).__TAURI_INTERNALS__;
+
+export interface SculptRef {
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  selectionAction: (action: 'clear' | 'delete' | 'split') => void;
+  exportMesh: (format: 'glb' | 'obj' | 'stl') => Promise<Blob>;
+  rotateGeometry: (axis: 'x' | 'y' | 'z', degrees: number) => void;
+  autoLevel: () => boolean;
+  resetOrientation: () => void;
+}
+
+export type SculptTool = 'none' | 'clay' | 'smooth' | 'delete';
+
+interface ModelProps {
+  url: string;
+  meshId?: string | null;
+  showTexture: boolean;
+  wireframe: boolean;
+  sculptMode: SculptTool;
+  brushRadius: number;
+  brushStrength: number;
+  onHistoryChange: () => void;
+  autoRotate?: boolean;
+  selectionTool: SelectionTool | null;
+  selectionMode: SelectionMode;
+  selectionRadius: number;
+  onSelectionState: (state: SelectionState) => void;
+  onFloorChange?: (floorY: number) => void;
+}
+
+const Model = React.forwardRef<SculptRef, ModelProps>(({
+  url,
+  meshId,
+  showTexture,
+  wireframe,
+  sculptMode,
+  brushRadius,
+  brushStrength,
+  onHistoryChange,
+  autoRotate = true,
+  selectionTool, selectionMode, selectionRadius, onSelectionState, onFloorChange,
+}, ref) => {
+  const [scene, setScene] = useState<THREE.Group | null>(null);
+  const { camera, gl, get } = useThree();
+  const groupRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.Mesh | null>(null);
+  const neighborMap = useRef<number[][]>([]);
+  const eraserControllerRef = useRef<EraserController | null>(null);
+  const fluidEnabled = useDevStore(s => s.fluidEraser && s.activeMethod === 'manifold-csg');
+  const sceneHistory = useRef(new SceneHistory());
+  const selectionRef = useRef<MeshSelectionHandle>(null);
+  const textureMaps = useRef(new WeakMap<THREE.Material, THREE.Texture | null>());
+  const originalProps = useRef(new WeakMap<THREE.Material, { color: THREE.Color; roughness: number; metalness: number; vertexColors?: boolean; emissive?: THREE.Color }>());
+  const initialPositionsRef = useRef<Float32Array | null>(null);
+
+
+  
+  const isDragging = useRef(false);
+  const isFinalizing = useRef(false);
+  const hasModifiedInStroke = useRef(false);
+  const lastPointRef = useRef<THREE.Vector3 | null>(null);
+  const lastNormalRef = useRef<THREE.Vector3 | null>(null);
+
+  const rebuildNeighbors = useCallback(() => { neighborMap.current = []; }, []);
+
+  const ensureNeighbors = useCallback(() => {
+    if (neighborMap.current.length) return;
+    const geom = meshRef.current?.geometry;
+    if (!geom) return;
+    const neighbors = Array.from({ length: geom.getAttribute('position').count }, () => new Set<number>());
+    const indices = geom.index?.array ?? Uint32Array.from({ length: neighbors.length }, (_, i) => i);
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+      neighbors[a].add(b).add(c); neighbors[b].add(a).add(c); neighbors[c].add(a).add(b);
+    }
+    neighborMap.current = neighbors.map(n => [...n]);
+  }, []);
+
+  const selectMesh = useCallback((mesh: THREE.Mesh) => {
+    if (meshRef.current === mesh) return;
+    meshRef.current = mesh;
+    eraserControllerRef.current?.dispose();
+    eraserControllerRef.current = new EraserController(mesh);
+    rebuildNeighbors();
+    const report = validateWatertightTopology(mesh.geometry);
+    useDevStore.getState().setMetrics({ ...report, hasHoles: report.openEdgesCount > 0, validation: report.triangleCount ? 'checked' : 'empty' });
+    onHistoryChange();
+  }, [onHistoryChange, rebuildNeighbors]);
+
+  useEffect(() => {
+    return () => {
+      if (eraserControllerRef.current) {
+        eraserControllerRef.current.dispose();
+        eraserControllerRef.current = null;
+      }
+    };
+  }, []);
+
+  const restoreHistory = (direction: 'undo' | 'redo') => {
+    if (!scene || useDevStore.getState().fluidBusy || isDragging.current || isFinalizing.current) return;
+    selectionRef.current?.clear();
+    sceneHistory.current[direction](scene);
+    let selected: THREE.Mesh | null = null;
+    scene.traverse(o => { if (!selected && o instanceof THREE.Mesh && o.geometry.getAttribute('position')?.count) selected = o; });
+    if (selected) { meshRef.current = null; selectMesh(selected); }
+    rebuildNeighbors(); onHistoryChange();
+  };
+const regroundScene = useCallback((targetScene: THREE.Group) => {
+    targetScene.position.set(0, 0, 0);
+    targetScene.scale.setScalar(1);
+    const box = new THREE.Box3().setFromObject(targetScene);
+    const centre = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const scale = 2.0 / (maxDim || 1.0);
+    targetScene.position.sub(centre.multiplyScalar(scale));
+    targetScene.scale.setScalar(scale);
+
+    const scaledHeight = size.y * scale;
+    onFloorChange?.(-scaledHeight / 2);
+  }, [onFloorChange]);
+
+  const handleAutoLevel = useCallback((): boolean => {
+    const mesh = meshRef.current;
+    if (!mesh || !scene) return false;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    const posAttr = geom.getAttribute('position');
+    if (!posAttr || posAttr.count < 4) return false;
+
+    try {
+      geom.computeBoundingBox();
+      const bBox = geom.boundingBox!;
+      const yMin = bBox.min.y;
+      const ySpan = bBox.max.y - bBox.min.y;
+      const bottomCutoff = yMin + ySpan * 0.15;
+
+      const stride = Math.max(1, Math.floor(posAttr.count / 3000));
+      const points: THREE.Vector3[] = [];
+      const v = new THREE.Vector3();
+      for (let i = 0; i < posAttr.count; i += stride) {
+        v.fromBufferAttribute(posAttr, i);
+        if (v.y <= bottomCutoff) {
+          points.push(v.clone());
+        }
+      }
+
+      if (points.length < 12) {
+        for (let i = 0; i < posAttr.count; i += stride) {
+          points.push(new THREE.Vector3().fromBufferAttribute(posAttr, i));
+        }
+      }
+
+      const hull = new ConvexHull().setFromPoints(points);
+      let bestFace: any = null;
+      let bestScore = -1;
+      const targetDown = new THREE.Vector3(0, -1, 0);
+
+      for (const face of (hull as any).faces) {
+        const dot = face.normal.dot(targetDown);
+        if (dot >= 0.985) {
+          const score = face.area * Math.pow(dot, 8);
+          if (score > bestScore) {
+            bestScore = score;
+            bestFace = face;
+          }
+        }
+      }
+
+      if (bestFace && bestFace.normal) {
+        const normal = bestFace.normal.clone().normalize();
+        const angle = normal.angleTo(targetDown);
+        if (angle > 0.005) {
+          const q = new THREE.Quaternion().setFromUnitVectors(normal, targetDown);
+          geom.applyQuaternion(q);
+        }
+      }
+
+      geom.computeVertexNormals();
+      geom.computeBoundingBox();
+      rebuildNeighbors();
+      regroundScene(scene);
+      sceneHistory.current.record(scene);
+      onHistoryChange();
+      return true;
+    } catch (err) {
+      console.warn('Auto-level failed:', err);
+    }
+    return false;
+  }, [scene, regroundScene, rebuildNeighbors, onHistoryChange]);
+
+  const handleRotateGeometry = useCallback((axis: 'x' | 'y' | 'z', degrees: number) => {
+    const mesh = meshRef.current;
+    if (!mesh || !scene) return;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    const rad = THREE.MathUtils.degToRad(degrees);
+    const axisVec = axis === 'x' ? new THREE.Vector3(1, 0, 0) : axis === 'y' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+    const q = new THREE.Quaternion().setFromAxisAngle(axisVec, rad);
+    geom.applyQuaternion(q);
+    geom.computeVertexNormals();
+    geom.computeBoundingBox();
+    rebuildNeighbors();
+    regroundScene(scene);
+    sceneHistory.current.record(scene);
+    onHistoryChange();
+  }, [scene, regroundScene, rebuildNeighbors, onHistoryChange]);
+
+  const handleResetOrientation = useCallback(() => {
+    const mesh = meshRef.current;
+    if (!mesh || !scene || !initialPositionsRef.current) return;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
+    if (!posAttr) return;
+    posAttr.copyArray(initialPositionsRef.current);
+    posAttr.needsUpdate = true;
+    geom.computeVertexNormals();
+    geom.computeBoundingBox();
+    rebuildNeighbors();
+    regroundScene(scene);
+    sceneHistory.current.record(scene);
+    onHistoryChange();
+  }, [scene, regroundScene, rebuildNeighbors, onHistoryChange]);
+
+    React.useImperativeHandle(ref, () => ({
+    selectionAction: action => action === 'clear' ? selectionRef.current?.clear() : selectionRef.current?.apply(action),
+    undo: () => restoreHistory('undo'),
+    redo: () => restoreHistory('redo'),
+    get canUndo() { return !useDevStore.getState().fluidBusy && !isDragging.current && !isFinalizing.current && sceneHistory.current.canUndo; },
+    get canRedo() { return !useDevStore.getState().fluidBusy && !isDragging.current && !isFinalizing.current && sceneHistory.current.canRedo; },
+    rotateGeometry: (axis, degrees) => handleRotateGeometry(axis, degrees),
+    autoLevel: () => handleAutoLevel(),
+    resetOrientation: () => handleResetOrientation(),
+    exportMesh: async (format) => {
+      if (!scene) throw new Error("Scene not loaded");
+      if (useDevStore.getState().fluidBusy || isDragging.current || isFinalizing.current) throw new Error('Finish or cancel the current stroke before exporting.');
+      const exportScene = scene.clone(true);
+      const exportMaterials: THREE.Material[] = [];
+      const exportGeometries: THREE.BufferGeometry[] = [];
+      exportScene.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry = object.geometry.clone(); exportGeometries.push(object.geometry);
+        const cloneMaterial = (material: THREE.Material) => {
+          const cloned = material.clone();
+          if ('map' in cloned && textureMaps.current.has(material)) (cloned as THREE.MeshStandardMaterial).map = textureMaps.current.get(material)!;
+          if ('wireframe' in cloned) (cloned as THREE.MeshStandardMaterial).wireframe = false;
+          exportMaterials.push(cloned); return cloned;
+        };
+        object.material = Array.isArray(object.material) ? object.material.map(cloneMaterial) : cloneMaterial(object.material);
+      });
+      return new Promise<Blob>((resolve, reject) => {
+        if (format === 'glb') {
+          const exporter = new GLTFExporter();
+          exporter.parse(exportScene, (gltf) => {
+            const blob = new Blob([gltf as ArrayBuffer], { type: 'model/gltf-binary' });
+            resolve(blob);
+          }, (err) => reject(err), { binary: true });
+        } else if (format === 'obj') {
+          const exporter = new OBJExporter();
+          const data = exporter.parse(exportScene);
+          resolve(new Blob([data], { type: 'text/plain' }));
+        } else if (format === 'stl') {
+          const exporter = new STLExporter();
+          const data = exporter.parse(exportScene, { binary: true });
+          resolve(new Blob([data.buffer], { type: 'model/stl' }));
+        }
+      }).finally(() => { exportMaterials.forEach(m => m.dispose()); exportGeometries.forEach(g => g.dispose()); });
+    }
+  }), [scene, onHistoryChange, rebuildNeighbors]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let ownedScene: THREE.Group | undefined;
+    const loader = new GLTFLoader();
+    loader.load(
+      url,
+      (gltf) => {
+        if (cancelled) { disposeScene(gltf.scene); return; }
+        const root = gltf.scene;
+        ownedScene = root;
+        const box    = new THREE.Box3().setFromObject(root);
+        const centre = box.getCenter(new THREE.Vector3());
+        const size   = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const scale  = 2.0 / (maxDim || 1.0);
+        root.position.sub(centre.multiplyScalar(scale));
+        root.scale.setScalar(scale);
+
+        const scaledHeight = size.y * scale;
+        onFloorChange?.(-scaledHeight / 2);
+
+        root.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            meshRef.current = child;
+
+            if (eraserControllerRef.current) {
+              eraserControllerRef.current.dispose();
+            }
+            eraserControllerRef.current = new EraserController(child);
+
+            const geom = child.geometry as THREE.BufferGeometry;
+            if (geom && !geom.attributes.normal) {
+              geom.computeVertexNormals();
+            }
+            if (geom.attributes.position && !initialPositionsRef.current) {
+              initialPositionsRef.current = new Float32Array(geom.attributes.position.array);
+            }
+            if (geom.index && geom.attributes.position) {
+              const initIndices = new Uint32Array(geom.index.array);
+              onHistoryChange();
+
+              const initReport = validateWatertightTopology(geom);
+              useDevStore.getState().setMetrics({
+                triangleCount: initReport.triangleCount,
+                vertexCount: initReport.vertexCount,
+                isManifold: initReport.isManifold,
+                hasHoles: initReport.openEdgesCount > 0,
+                openEdgesCount: initReport.openEdgesCount,
+                duplicateEdgesCount: initReport.duplicateEdgesCount,
+              });
+
+              // Editing adjacency is allocated only when Smooth is used.
+              if (isTauri()) {
+                invoke('init_mesh', {
+                  positions: Array.from(geom.attributes.position.array),
+                  indices: Array.from(initIndices)
+                }).catch(console.error);
+              }
+            }
+
+            // Ensure DoubleSide on all meshes so raycasting and thin geometry are 100% responsive
+            if (child.material) {
+              if (Array.isArray(child.material)) {
+                child.material.forEach(m => { m.side = THREE.DoubleSide; });
+              } else {
+                child.material.side = THREE.DoubleSide;
+              }
+            }
+          }
+        });
+
+        sceneHistory.current.record(root);
+        if (meshId && !useProjectStore.getState().meshVersions.find(mesh => mesh.id === meshId)?.previewUrl) {
+          try { useProjectStore.getState().updateMeshPreview(meshId, captureMeshPreview(gl, root)); }
+          catch (error) { console.warn('Mesh thumbnail unavailable:', error); }
+        }
+        setScene(root);
+        onHistoryChange();
+        const savedCamera = useProjectStore.getState().meshVersions.find(mesh => mesh.id === meshId)?.camera;
+        const controls = get().controls as any;
+        controls?.reset();
+        if (savedCamera && Array.isArray(savedCamera.position) && Array.isArray(savedCamera.target)
+          && savedCamera.position.length === 3 && savedCamera.target.length === 3
+          && [...savedCamera.position, ...savedCamera.target, savedCamera.zoom].every(Number.isFinite) && savedCamera.zoom > 0) {
+          camera.position.fromArray(savedCamera.position);
+          camera.zoom = savedCamera.zoom;
+          controls?.target.fromArray(savedCamera.target);
+          camera.lookAt(new THREE.Vector3().fromArray(savedCamera.target));
+        } else {
+          camera.position.set(0, 1.5, 4);
+          camera.zoom = 1;
+          controls?.target.set(0, 0, 0);
+        }
+        controls?.update();
+        (camera as THREE.PerspectiveCamera).near = 0.01;
+        camera.updateProjectionMatrix?.();
+      },
+      undefined,
+      (err) => console.error('GLB load error:', err)
+    );
+    return () => {
+      cancelled = true;
+      sceneHistory.current.dispose();
+      eraserControllerRef.current?.dispose(); eraserControllerRef.current = null;
+      meshRef.current = null;
+      if (ownedScene) {
+        ownedScene.traverse(object => {
+          if (!(object instanceof THREE.Mesh)) return;
+          for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+            if (material instanceof THREE.MeshStandardMaterial && textureMaps.current.has(material)) {
+              material.map = textureMaps.current.get(material) ?? null;
+            }
+          }
+        });
+        disposeScene(ownedScene);
+      }
+      initialPositionsRef.current = null;
+      neighborMap.current = [];
+    };
+  }, [url, meshId, onHistoryChange, camera, gl, get]);
+
+  // Display-only shading changes only when the model or toggle changes. Doing
+  // this in useFrame made every render traverse dense imported scenes.
+  useEffect(() => {
+    if (!scene) return;
+    scene.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          if ('wireframe' in material) (material as THREE.MeshStandardMaterial).wireframe = wireframe;
+          const std = material as THREE.MeshStandardMaterial;
+
+          if (!originalProps.current.has(material)) {
+            originalProps.current.set(material, {
+              color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+              roughness: std.roughness ?? 0.6,
+              metalness: std.metalness ?? 0.05,
+              vertexColors: (std as any).vertexColors,
+              emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+            });
+          }
+          const orig = originalProps.current.get(material)!;
+
+          if ('map' in material) {
+            if (!textureMaps.current.has(material)) textureMaps.current.set(material, std.map);
+            const originalMap = textureMaps.current.get(material);
+            const desiredMap = (showTexture && originalMap) ? originalMap : null;
+            if (std.map !== desiredMap) {
+              std.map = desiredMap;
+              std.needsUpdate = true;
+            }
+
+            if (desiredMap) {
+              std.color.copy(orig.color);
+              std.roughness = orig.roughness;
+              std.metalness = orig.metalness;
+              if (orig.vertexColors !== undefined) (std as any).vertexColors = orig.vertexColors;
+              if (std.emissive && orig.emissive) std.emissive.copy(orig.emissive);
+              std.needsUpdate = true;
+            } else {
+              // Clay / untextured view: studio shading prevents overexposure and renders clean contours
+              std.color.set('#9ca3af');
+              std.roughness = 0.65;
+              std.metalness = 0.05;
+              (std as any).vertexColors = false;
+              if (std.emissive) std.emissive.set(0x000000);
+              std.needsUpdate = true;
+            }
+          } else {
+            // Material without map property: ensure non-blown-out clay shading
+            std.color.set('#9ca3af');
+            std.roughness = 0.65;
+            std.metalness = 0.05;
+            (std as any).vertexColors = false;
+            if (std.emissive) std.emissive.set(0x000000);
+            std.needsUpdate = true;
+          }
+        }
+      }
+    });
+  }, [scene, showTexture, wireframe]);
+
+  // ── 1. Clay Carve: Carves / depresses surface inward without creating holes ──
+  const clayCarveAt = useCallback((worldPoint: THREE.Vector3, localNormalHint?: THREE.Vector3 | null) => {
+    if (!meshRef.current) return;
+    const mesh = meshRef.current;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    if (!geom.attributes.position) return;
+
+    const localPoint = mesh.worldToLocal(worldPoint.clone());
+    const worldScale = mesh.getWorldScale(new THREE.Vector3()).x || 1.0;
+    const localRadius = brushRadius / worldScale;
+    const localRSq = localRadius * localRadius;
+
+    const positions = geom.attributes.position.array as Float32Array;
+    const count = geom.attributes.position.count;
+
+    const px = localPoint.x;
+    const py = localPoint.y;
+    const pz = localPoint.z;
+
+    const norm = localNormalHint ? localNormalHint.clone().normalize() : new THREE.Vector3(0, 1, 0);
+    const nx = norm.x;
+    const ny = norm.y;
+    const nz = norm.z;
+
+    const stepStrength = localRadius * 0.16 * brushStrength;
+    let movedAny = false;
+
+    for (let i = 0; i < count; i++) {
+      const idx3 = i * 3;
+      const vx = positions[idx3];
+      const vy = positions[idx3 + 1];
+      const vz = positions[idx3 + 2];
+
+      // Fast AABB pre-check
+      if (Math.abs(vx - px) > localRadius ||
+          Math.abs(vy - py) > localRadius ||
+          Math.abs(vz - pz) > localRadius) {
+        continue;
+      }
+
+      const dx = vx - px;
+      const dy = vy - py;
+      const dz = vz - pz;
+      const dSq = dx * dx + dy * dy + dz * dz;
+
+      if (dSq < localRSq) {
+        const dist = Math.sqrt(dSq);
+        const t = dist / localRadius;
+        const w = (1 - t * t) ** 2; // Smooth cubic falloff
+
+        const delta = stepStrength * w;
+        positions[idx3] -= nx * delta;
+        positions[idx3 + 1] -= ny * delta;
+        positions[idx3 + 2] -= nz * delta;
+        movedAny = true;
+        hasModifiedInStroke.current = true;
+      }
+    }
+
+    if (movedAny) {
+      geom.attributes.position.needsUpdate = true;
+    }
+  }, [brushRadius, brushStrength]);
+
+  // ── 2. Smooth: Relaxes vertices towards average of neighbors ──────────
+  const smoothAt = useCallback((worldPoint: THREE.Vector3) => {
+    if (!meshRef.current) return;
+    const mesh = meshRef.current;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    if (!geom.attributes.position) return;
+
+    const localPoint = mesh.worldToLocal(worldPoint.clone());
+    const worldScale = mesh.getWorldScale(new THREE.Vector3()).x || 1.0;
+    const localRadius = brushRadius / worldScale;
+    const localRSq = localRadius * localRadius;
+
+    const positions = geom.attributes.position.array as Float32Array;
+    const count = geom.attributes.position.count;
+    ensureNeighbors();
+    const nMap = neighborMap.current;
+
+    const px = localPoint.x;
+    const py = localPoint.y;
+    const pz = localPoint.z;
+
+    let movedAny = false;
+
+    for (let i = 0; i < count; i++) {
+      const idx3 = i * 3;
+      const vx = positions[idx3];
+      const vy = positions[idx3 + 1];
+      const vz = positions[idx3 + 2];
+
+      // Fast AABB pre-check
+      if (Math.abs(vx - px) > localRadius ||
+          Math.abs(vy - py) > localRadius ||
+          Math.abs(vz - pz) > localRadius) {
+        continue;
+      }
+
+      const dx = vx - px;
+      const dy = vy - py;
+      const dz = vz - pz;
+      const dSq = dx * dx + dy * dy + dz * dz;
+
+      if (dSq < localRSq) {
+        const neighbors = nMap[i];
+        if (neighbors && neighbors.length > 0) {
+          let avgX = 0, avgY = 0, avgZ = 0;
+          for (let j = 0; j < neighbors.length; j++) {
+            const ni = neighbors[j] * 3;
+            avgX += positions[ni];
+            avgY += positions[ni + 1];
+            avgZ += positions[ni + 2];
+          }
+          avgX /= neighbors.length;
+          avgY /= neighbors.length;
+          avgZ /= neighbors.length;
+
+          const dist = Math.sqrt(dSq);
+          const t = dist / localRadius;
+          const w = (1 - t * t) ** 2 * 0.45 * brushStrength;
+
+          positions[idx3] += (avgX - positions[idx3]) * w;
+          positions[idx3 + 1] += (avgY - positions[idx3 + 1]) * w;
+          positions[idx3 + 2] += (avgZ - positions[idx3 + 2]) * w;
+          movedAny = true;
+          hasModifiedInStroke.current = true;
+        }
+      }
+    }
+
+    if (movedAny) {
+      geom.attributes.position.needsUpdate = true;
+    }
+  }, [brushRadius, brushStrength, ensureNeighbors]);
+
+  // ── 3. Remove / Erase: True 3D ball eraser (radius is identical in all 3 dimensions) ──
+  const removeAt = useCallback((worldPoint: THREE.Vector3) => {
+    if (!meshRef.current) return;
+    const mesh = meshRef.current;
+    const geom = mesh.geometry as THREE.BufferGeometry;
+    if (!geom.index || !geom.attributes.position) return;
+
+    const localPoint = mesh.worldToLocal(worldPoint.clone());
+    const worldScale = mesh.getWorldScale(new THREE.Vector3()).x || 1.0;
+    const localRadius = brushRadius / worldScale;
+    const localRSq = localRadius * localRadius;
+
+    const positions = geom.attributes.position.array as Float32Array;
+    const indices = geom.index.array as Uint32Array;
+    const numFaces = indices.length / 3;
+
+    const px = localPoint.x;
+    const py = localPoint.y;
+    const pz = localPoint.z;
+
+    // Camera view direction in mesh local space to prevent deleting rear-facing surfaces on the opposite side
+    const camWorldDir = camera.getWorldDirection(new THREE.Vector3());
+    const camLocalDir = camWorldDir.clone().transformDirection(mesh.matrixWorld.clone().invert()).normalize();
+
+    const keepIndices: number[] = [];
+    let removedAny = false;
+
+    // Fast AABB bounding box for the 3D ball
+    const minX = px - localRadius;
+    const maxX = px + localRadius;
+    const minY = py - localRadius;
+    const maxY = py + localRadius;
+    const minZ = pz - localRadius;
+    const maxZ = pz + localRadius;
+
+    for (let f = 0; f < numFaces; f++) {
+      const i3 = f * 3;
+      const a = indices[i3];
+      const b = indices[i3 + 1];
+      const c = indices[i3 + 2];
+
+      const ax = positions[a * 3], ay = positions[a * 3 + 1], az = positions[a * 3 + 2];
+      const bx = positions[b * 3], by = positions[b * 3 + 1], bz = positions[b * 3 + 2];
+      const cx = positions[c * 3], cy = positions[c * 3 + 1], cz = positions[c * 3 + 2];
+
+      // Centroid
+      const mx = (ax + bx + cx) / 3;
+      const my = (ay + by + cy) / 3;
+      const mz = (az + bz + cz) / 3;
+
+      // Fast AABB rejection
+      if (mx < minX || mx > maxX || my < minY || my > maxY || mz < minZ || mz > maxZ) {
+        keepIndices.push(a, b, c);
+        continue;
+      }
+
+      // True 3D Euclidean distance squared from centroid to ball center (identical in X, Y, Z)
+      const dCentroidSq = (mx - px) ** 2 + (my - py) ** 2 + (mz - pz) ** 2;
+
+      // Vertex distances squared
+      const daSq = (ax - px) ** 2 + (ay - py) ** 2 + (az - pz) ** 2;
+      const dbSq = (bx - px) ** 2 + (by - py) ** 2 + (bz - pz) ** 2;
+      const dcSq = (cx - px) ** 2 + (cy - py) ** 2 + (cz - pz) ** 2;
+
+      const vertsInside = (daSq <= localRSq ? 1 : 0) + (dbSq <= localRSq ? 1 : 0) + (dcSq <= localRSq ? 1 : 0);
+      const isInsideBall = (dCentroidSq <= localRSq) || (vertsInside >= 2);
+
+      // Guard against deleting elongated faces that stretch far outside the ball
+      const maxVertDistSq = Math.max(daSq, dbSq, dcSq);
+      const isOverExtended = maxVertDistSq > localRSq * 2.25;
+
+      if (!isInsideBall || isOverExtended) {
+        keepIndices.push(a, b, c);
+        continue;
+      }
+
+      // Check face normal in local space
+      const abx = bx - ax, aby = by - ay, abz = bz - az;
+      const acx = cx - ax, acy = cy - ay, acz = cz - az;
+      const fnx = aby * acz - abz * acy;
+      const fny = abz * acx - abx * acz;
+      const fnz = abx * acy - aby * acx;
+      const fnLen = Math.sqrt(fnx * fnx + fny * fny + fnz * fnz) || 1;
+      const normDotCam = (fnx * camLocalDir.x + fny * camLocalDir.y + fnz * camLocalDir.z) / fnLen;
+
+      // Protect rear-facing surfaces on the opposite side of the body facing away into the background
+      if (normDotCam > 0.35) {
+        keepIndices.push(a, b, c);
+        continue;
+      }
+
+      removedAny = true;
+    }
+
+    if (removedAny) {
+      const trimmed = new Uint32Array(keepIndices);
+      geom.setIndex(new THREE.BufferAttribute(trimmed, 1));
+      if (geom.index) geom.index.needsUpdate = true;
+      hasModifiedInStroke.current = true;
+    }
+  }, [brushRadius, camera]);
+
+  const applyBrush = useCallback((worldPoint: THREE.Vector3, localNormalHint?: THREE.Vector3 | null) => {
+    if (sculptMode === 'clay') {
+      clayCarveAt(worldPoint, localNormalHint);
+    } else if (sculptMode === 'smooth') {
+      smoothAt(worldPoint);
+    } else if (sculptMode === 'delete') {
+      removeAt(worldPoint);
+    }
+  }, [sculptMode, clayCarveAt, smoothAt, removeAt]);
+
+  const finishStroke = useCallback(() => {
+    if (!meshRef.current) return;
+    const geom = meshRef.current.geometry as THREE.BufferGeometry;
+    if (!geom.attributes.position) return;
+    
+    geom.computeVertexNormals();
+    const currentPositions = new Float32Array(geom.attributes.position.array);
+    const currentIndices = geom.index
+      ? new Uint32Array(geom.index.array)
+      : new Uint32Array(Array.from({ length: geom.attributes.position.count }, (_, i) => i));
+
+    if (scene) sceneHistory.current.record(scene);
+    rebuildNeighbors();
+    onHistoryChange();
+    useProjectStore.getState().recordSculptEdit();
+
+    const report = validateWatertightTopology(geom);
+    useDevStore.getState().setMetrics({
+      triangleCount: report.triangleCount,
+      vertexCount: report.vertexCount,
+      isManifold: report.isManifold,
+      hasHoles: report.openEdgesCount > 0,
+      openEdgesCount: report.openEdgesCount,
+      duplicateEdgesCount: report.duplicateEdgesCount,
+    });
+
+    if (isTauri()) {
+      invoke('init_mesh', { positions: Array.from(currentPositions), indices: Array.from(currentIndices) }).catch(console.error);
+    }
+  }, [onHistoryChange, rebuildNeighbors, scene]);
+
+  // Robust front-facing raycast picker: guarantees ray hits front-facing visible surfaces, never interior backfaces
+  const getFrontIntersection = useCallback((e: any) => {
+    if (!e.intersections || e.intersections.length === 0) {
+      return e.point ? { point: e.point, face: e.face, object: e.object } : null;
+    }
+    const rayDir = e.ray?.direction;
+
+    for (const hit of e.intersections) {
+      if (hit.face && hit.object && rayDir) {
+        const worldNormal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+        if (worldNormal.dot(rayDir) < 0.25) {
+          return hit;
+        }
+      }
+    }
+    return e.intersections[0];
+  }, []);
+
+  const handlePointerDown = (e: any) => {
+    if (isFinalizing.current) return;
+    if ((fluidEnabled && sculptMode === 'delete') || useDevStore.getState().fluidBusy) return;
+    if (sculptMode === 'none') return;
+    if (e.button !== 0) return; // Left click only for sculpting
+    e.stopPropagation();
+
+    const hit = getFrontIntersection(e);
+    if (!hit) return;
+    if (hit.object instanceof THREE.Mesh) selectMesh(hit.object);
+
+    isDragging.current = true;
+    hasModifiedInStroke.current = false;
+    lastPointRef.current = hit.point.clone();
+
+    let localNormal: THREE.Vector3 | null = null;
+    if (hit.face?.normal) {
+      localNormal = hit.face.normal.clone().normalize();
+    }
+    lastNormalRef.current = localNormal;
+
+    if (sculptMode === 'delete') {
+      hasModifiedInStroke.current = true;
+      eraserControllerRef.current?.onPointerDown(hit.point, localNormal || undefined);
+    } else {
+      applyBrush(hit.point, localNormal);
+    }
+  };
+
+  const handlePointerMove = (e: any) => {
+    if ((fluidEnabled && sculptMode === 'delete') || useDevStore.getState().fluidBusy) return;
+    if (sculptMode === 'none') return;
+    e.stopPropagation();
+
+    if (isDragging.current) {
+      const hit = getFrontIntersection(e);
+      if (!hit) return;
+
+      const currPt = hit.point;
+      let localNormal: THREE.Vector3 | null = null;
+      if (hit.face?.normal) {
+        localNormal = hit.face.normal.clone().normalize();
+      }
+      const effLocalNorm = localNormal || lastNormalRef.current || new THREE.Vector3(0, 1, 0);
+
+      if (sculptMode === 'delete') {
+        hasModifiedInStroke.current = true;
+        eraserControllerRef.current?.onPointerMove(currPt, effLocalNorm);
+        lastPointRef.current = currPt.clone();
+        if (localNormal) lastNormalRef.current = localNormal;
+        return;
+      }
+
+      const lastPt = lastPointRef.current;
+      if (lastPt) {
+        const dist = lastPt.distanceTo(currPt);
+        const stepSize = brushRadius * 0.25; // 25% dab spacing for velvety continuous dragging
+        if (dist > stepSize && dist <= brushRadius * 2.0) {
+          const steps = Math.min(Math.ceil(dist / stepSize), 6);
+          for (let s = 1; s <= steps; s++) {
+            const t = s / steps;
+            const interpPt = new THREE.Vector3().lerpVectors(lastPt, currPt, t);
+            applyBrush(interpPt, effLocalNorm);
+          }
+        } else {
+          applyBrush(currPt, effLocalNorm);
+        }
+      } else {
+        applyBrush(currPt, effLocalNorm);
+      }
+      lastPointRef.current = currPt.clone();
+      if (localNormal) lastNormalRef.current = localNormal;
+    }
+  };
+
+  // Global pointerup so releasing anywhere concludes the sculpt stroke safely
+  useEffect(() => {
+    const handleGlobalPointerUp = (e: PointerEvent) => {
+      if (e.button === 0 && isDragging.current) {
+        isDragging.current = false;
+        lastPointRef.current = null;
+        lastNormalRef.current = null;
+        if (sculptMode === 'delete' && eraserControllerRef.current) {
+          isFinalizing.current = true;
+          eraserControllerRef.current.onPointerUp().then((geometry) => {
+            if (geometry) finishStroke();
+          }).finally(() => { isFinalizing.current = false; onHistoryChange(); });
+        } else if (hasModifiedInStroke.current) {
+          hasModifiedInStroke.current = false;
+          finishStroke();
+        }
+      }
+    };
+    window.addEventListener('pointerup', handleGlobalPointerUp);
+    return () => window.removeEventListener('pointerup', handleGlobalPointerUp);
+  }, [sculptMode, finishStroke, onHistoryChange]);
+
+  useEffect(() => {
+    const interruptLegacy = () => {
+      if (!isDragging.current && !isFinalizing.current) return;
+      isDragging.current = false; isFinalizing.current = false;
+      if (sculptMode === 'delete') {
+        eraserControllerRef.current?.dispose();
+        eraserControllerRef.current = meshRef.current ? new EraserController(meshRef.current) : null;
+      } else if (hasModifiedInStroke.current) finishStroke();
+      hasModifiedInStroke.current = false;
+      lastPointRef.current = null; lastNormalRef.current = null;
+      onHistoryChange();
+    };
+    window.addEventListener('blur', interruptLegacy);
+    window.addEventListener('pointercancel', interruptLegacy);
+    return () => {
+      window.removeEventListener('blur', interruptLegacy);
+      window.removeEventListener('pointercancel', interruptLegacy);
+      interruptLegacy();
+    };
+  }, [sculptMode, fluidEnabled, finishStroke, onHistoryChange]);
+
+  useFrame((_, delta) => {
+    if (groupRef.current && !wireframe && sculptMode === 'none' && !selectionTool && autoRotate) {
+      groupRef.current.rotation.y += delta * 0.12;
+    }
+  });
+
+  // React Three Fiber raycasts interactive objects before it calls their
+  // handlers. Keeping these handlers registered while no legacy brush is
+  // active makes ordinary pointer movement scan every triangle in dense
+  // high-octree meshes. Fluid erase and selection own their picking paths.
+  const needsLegacyMeshPicking = sculptMode !== 'none'
+    && !(fluidEnabled && sculptMode === 'delete');
+
+  if (!scene) return null;
+  return (
+    <group ref={groupRef}>
+      <MeshSelection ref={selectionRef} model={scene} enabled={selectionTool !== null}
+        tool={selectionTool ?? 'box'} mode={selectionMode} radius={selectionRadius}
+        onState={onSelectionState} commit={finishStroke} />
+      <FluidEraser model={scene} enabled={fluidEnabled && sculptMode === 'delete'} selectMesh={selectMesh} commit={finishStroke} />
+      <primitive 
+        object={scene} 
+        onPointerDown={needsLegacyMeshPicking ? handlePointerDown : undefined}
+        onPointerMove={needsLegacyMeshPicking ? handlePointerMove : undefined}
+      />
+    </group>
+  );
+});
+
+// ── Main Viewport component ──────────────────────────────────────
+interface Viewport3DProps {
+  glbUrl: string;
+  jobId: string;
+  hasTexture?: boolean;
+  originalFileName?: string;
+  onStartNew?: () => void;
+  onBack?: () => void;
+  isGenerating?: boolean;
+  onRegenerate?: (sourceId: string) => Promise<void>;
+}
+
+function ZoomTracker({ 
+  onZoomChange, 
+  onDistanceChange 
+}: { 
+  onZoomChange: (pct: number) => void;
+  onDistanceChange?: (dist: number) => void;
+}) {
+  const { camera } = useThree();
+  const controls = useThree((state) => (state as any).controls);
+  const lastPct = useRef(100);
+  const lastDist = useRef(new THREE.Vector3(0, 1.5, 4).length());
+  const defaultDist = useRef(new THREE.Vector3(0, 1.5, 4).length());
+
+  useFrame(() => {
+    const target = controls?.target || new THREE.Vector3(0, 0, 0);
+    const dist = camera.position.distanceTo(target);
+    if (dist > 0.05) {
+      const pct = Math.round((defaultDist.current / dist) * 100);
+      if (pct !== lastPct.current) {
+        lastPct.current = pct;
+        onZoomChange(pct);
+      }
+      if (Math.abs(dist - lastDist.current) > 0.02) {
+        lastDist.current = dist;
+        onDistanceChange?.(dist);
+      }
+    }
+  });
+
+  return null;
+}
+
+function ModelSkoochGroup({
+  isShifted,
+  floorY,
+  children,
+}: {
+  isShifted: boolean;
+  floorY: number;
+  children: React.ReactNode;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const rightVec = useRef(new THREE.Vector3());
+  const { viewport, size, camera } = useThree();
+
+  useFrame((_, delta) => {
+    if (!groupRef.current) return;
+    // Hub is at right: 32px, width: min(780, windowWidth - 64).
+    // The occupied area on the right is min(780, size.width - 64) + 32.
+    // To center the model in the visible area on the left:
+    const modalW = Math.min(780, Math.max(0, size.width - 64)) + 32;
+    const pxShift = modalW / 2;
+    const worldShift = pxShift * (viewport.width / Math.max(1, size.width));
+
+    // Camera local right vector in world space:
+    // With camera.up = (0, 1, 0), rightVec is strictly horizontal in the XZ plane.
+    // Moving along -rightVec moves the model to the screen-left from ANY orbit angle.
+    rightVec.current.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    const targetX = isShifted ? -worldShift * rightVec.current.x : 0;
+    const targetZ = isShifted ? -worldShift * rightVec.current.z : 0;
+
+    // Available visible space in Three.js world units on the left
+    const leftAreaW_units = viewport.width * (Math.max(200, size.width - modalW) / Math.max(1, size.width));
+    const leftAreaH_units = viewport.height;
+
+    // Fit to view: comfortably fit the 2.0 unit model inside the visible left opening
+    // Leaving comfortable breathing room (e.g. 70% of available width, 65% of available height)
+    const fitDim = Math.min(leftAreaW_units * 0.70, leftAreaH_units * 0.65);
+    const fitScale = Math.min(1.0, fitDim / 2.0);
+    const targetScale = isShifted ? fitScale : 1.0;
+
+    // Keep grounded/nicely positioned relative to floor grid
+    const targetY = isShifted ? floorY * (1.0 - targetScale) : 0;
+
+    groupRef.current.position.x = THREE.MathUtils.damp(
+      groupRef.current.position.x,
+      targetX,
+      8,
+      delta
+    );
+
+    groupRef.current.position.y = THREE.MathUtils.damp(
+      groupRef.current.position.y,
+      targetY,
+      8,
+      delta
+    );
+
+    groupRef.current.position.z = THREE.MathUtils.damp(
+      groupRef.current.position.z,
+      targetZ,
+      8,
+      delta
+    );
+
+    const currentScale = groupRef.current.scale.x;
+    const nextScale = THREE.MathUtils.damp(currentScale, targetScale, 8, delta);
+    groupRef.current.scale.setScalar(nextScale);
+  });
+
+  return <group ref={groupRef}>{children}</group>;
+}
+
+export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, hasTexture = false, originalFileName: _originalFileName, onBack, onStartNew: _onStartNew, isGenerating = false, onRegenerate }) => {
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
+  const sourcePickerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sourcePickerOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (!sourcePickerRef.current?.contains(event.target as Node)) setSourcePickerOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSourcePickerOpen(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [sourcePickerOpen]);
+  const [displayUrl, setDisplayUrl] = useState(() => {
+    const state = useProjectStore.getState();
+    return state.meshVersions.find(mesh => mesh.id === state.activeMeshId)?.editedUrl || glbUrl;
+  });
+  const previousInputUrl = useRef(glbUrl);
+  useEffect(() => {
+    if (previousInputUrl.current !== glbUrl) {
+      previousInputUrl.current = glbUrl;
+      const project = useProjectStore.getState();
+      setDisplayUrl(project.meshVersions.find(mesh => mesh.id === project.activeMeshId)?.editedUrl || glbUrl);
+    }
+  }, [glbUrl]);
+  const [switchingMesh, setSwitchingMesh] = useState(false);
+  const switchingRef = useRef(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const containerRef                = useRef<HTMLDivElement>(null);
+  const sculptRef                   = useRef<SculptRef>(null);
+  const controlsRef                 = useRef<any>(null);
+  const [zoomPct, setZoomPct]       = useState(100);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [floorY, setFloorY] = useState(-1.0);
+  const [levelFeedback, setLevelFeedback] = useState<string | null>(null);
+  const [orientMenuOpen, setOrientMenuOpen] = useState(false);
+  const orientMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!orientMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (orientMenuRef.current && !orientMenuRef.current.contains(e.target as Node)) {
+        setOrientMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleClickOutside);
+    return () => window.removeEventListener('mousedown', handleClickOutside);
+  }, [orientMenuOpen]);
+
+  const handleAutoLevelClick = () => {
+    const success = sculptRef.current?.autoLevel();
+    if (success) {
+      setLevelFeedback('Leveled to bed!');
+    } else {
+      setLevelFeedback('Already level');
+    }
+    setTimeout(() => setLevelFeedback(null), 2500);
+  };
+  const defaultDistRef              = useRef(new THREE.Vector3(0, 1.5, 4).length());
+  const [camDistance, setCamDistance] = useState(new THREE.Vector3(0, 1.5, 4).length());
+  const [showTex, setShowTex]       = useState(hasTexture);
+  const devWireframe = useDevStore((s) => s.showWireframe);
+  const devBrushRadius = useDevStore((s) => s.brushRadius);
+  const fluidBeta = useDevStore(s => s.fluidEraser && s.activeMethod === 'manifold-csg');
+  const fluidScreenSize = useDevStore(s => s.fluidScreenSize);
+
+  const fluidStatus = useDevStore(s => s.fluidStatus);
+
+  const {
+    isDirty,
+    isSaving,
+    saveSuccessFeedback,
+    saveError,
+    meshVersions,
+    activeMeshId,
+    activeConceptId,
+    conceptIterations,
+    isHubOpen,
+    openHub,
+    closeHub,
+    saveProject,
+  } = useProjectStore();
+  const regenerationSourceId = meshVersions.find(mesh => mesh.id === activeMeshId)?.sourceConceptId || activeConceptId;
+  const generation = meshVersions.find(mesh => mesh.id === activeMeshId)?.generation;
+  const backendLabel = generation?.pipeline === 'fusion-evidence-v1' ? 'Genie Fusion (experimental)'
+    : generation?.model_id === 'da3-base' ? 'Photo reconstruction (legacy metadata)'
+    : generation?.model_version ? `Hunyuan3D ${String(generation.model_version)}` : '';
+  const preserveCamera = () => {
+    const controls = controlsRef.current;
+    if (activeMeshId && controls) useProjectStore.getState().updateMeshCamera(activeMeshId, {
+      position: controls.object.position.toArray(), target: controls.target.toArray(), zoom: controls.object.zoom,
+    });
+  };
+
+  const preserveAndNavigate = async (targetId?: string) => {
+    if (isGenerating || switchingRef.current || targetId === activeMeshId) return;
+    switchingRef.current = true;
+    setSwitchingMesh(true);
+    setHistoryError(null);
+    try {
+      if (activeMeshId) {
+        if (!sculptRef.current) throw new Error('Wait for the mesh to finish loading.');
+        const snapshot = await sculptRef.current.exportMesh('glb');
+        useProjectStore.getState().snapshotMesh(activeMeshId, snapshot);
+        preserveCamera();
+      }
+      if (targetId) {
+        const mesh = useProjectStore.getState().meshVersions.find(item => item.id === targetId);
+        if (!mesh) throw new Error('This mesh version is no longer available.');
+        useProjectStore.getState().setActiveMeshId(targetId);
+        setDisplayUrl(mesh.editedUrl || mesh.glbUrl);
+      } else onBack?.();
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : String(error));
+    } finally {
+      switchingRef.current = false;
+      setSwitchingMesh(false);
+    }
+  };
+
+  const regenerate = async (sourceId: string) => {
+    if (isGenerating || switchingRef.current || !onRegenerate) return;
+    switchingRef.current = true;
+    setSwitchingMesh(true);
+    setSourcePickerOpen(false);
+    setHistoryError(null);
+    try {
+      if (!sculptRef.current) throw new Error('Wait for the mesh to finish loading.');
+      if (activeMeshId) useProjectStore.getState().snapshotMesh(activeMeshId, await sculptRef.current.exportMesh('glb'));
+      preserveCamera();
+      await onRegenerate(sourceId);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : String(error));
+    } finally { switchingRef.current = false; setSwitchingMesh(false); }
+  };
+
+  const [wireframe, setWireframe]   = useState(devWireframe);
+  const [sculpt, setSculpt]         = useState<SculptTool>('none');
+  const [selectionTool, setSelectionTool] = useState<SelectionTool | null>(null);
+  const [selectionMode, setSelectionMode] = useState<SelectionMode>('replace');
+  const [selectionRadius, setSelectionRadius] = useState(22);
+  const [selectionState, setSelectionState] = useState<SelectionState>({ count: 0, busy: false, message: '' });
+
+  const { activeToolId, activeToolModeId, toolOptions, registerTools, setActiveTool, toolSelectionTimestamp } = useToolStore();
+
+  useEffect(() => {
+    setActiveTool(null);
+    return () => {
+      setActiveTool(null);
+    };
+  }, [activeMeshId, setActiveTool]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && activeToolId) {
+        setActiveTool(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeToolId, setActiveTool]);
+
+  useEffect(() => {
+    registerTools([
+      { id: 'clay', label: <ClaySculptIcon size={18} />, tooltip: 'Sculpt Out', target: 'mesh', options: [{id: 'radius', label: 'Radius', type: 'slider', min: 0.02, max: 0.60, step: 0.01, defaultValue: devBrushRadius || 0.08}, {id: 'strength', label: 'Strength', type: 'slider', min: 0.1, max: 1.0, step: 0.05, defaultValue: 0.6}] },
+      { id: 'smooth', label: <SmoothIcon size={18} />, tooltip: 'Smooth', target: 'mesh', options: [{id: 'radius', label: 'Radius', type: 'slider', min: 0.02, max: 0.60, step: 0.01, defaultValue: devBrushRadius || 0.08}, {id: 'strength', label: 'Strength', type: 'slider', min: 0.1, max: 1.0, step: 0.05, defaultValue: 0.6}] },
+      { id: 'delete', label: <EraserIcon size={18} />, tooltip: 'Erase', target: 'mesh', options: [{id: 'radius', label: 'Radius', type: 'slider', min: 0.02, max: 0.60, step: 0.01, defaultValue: devBrushRadius || 0.08}, {id: 'strength', label: 'Strength', type: 'slider', min: 0.1, max: 1.0, step: 0.05, defaultValue: 0.6}] },
+      { id: 'select', label: <BoxSelectIcon size={18} />, tooltip: 'Select Mesh', target: 'mesh', 
+        modes: [
+          { id: 'box', label: 'Box', icon: <BoxSelectIcon size={13} /> }, 
+          { id: 'brush', label: 'Brush', icon: <BrushSelectIcon size={13} /> }, 
+          { id: 'lasso', label: 'Lasso', icon: <LassoIcon size={13} /> }
+        ],
+        options: [{id: 'radius', label: 'Size', type: 'slider', min: 4, max: 100, step: 1, defaultValue: 22}]
+      }
+    ]);
+    return () => registerTools([]);
+  }, [registerTools, devBrushRadius]);
+
+  // Sync store to local state
+  useEffect(() => {
+    if (activeToolId === 'clay' || activeToolId === 'smooth' || activeToolId === 'delete') {
+      setSculpt(activeToolId as SculptTool);
+      setSelectionTool(null);
+    } else if (activeToolId === 'select') {
+      setSculpt('none');
+      setSelectionTool((activeToolModeId as SelectionTool) || 'box');
+    } else {
+      setSculpt('none');
+      setSelectionTool(null);
+    }
+  }, [activeToolId, activeToolModeId]);
+
+  // Brush controls in world coordinates
+  const [brushRadius, setBrushRadius] = useState(devBrushRadius || 0.08);
+  const [brushStrength, setBrushStrength] = useState(0.6);
+  const [cursorPos, setCursorPos] = useState<{ x: number, y: number } | null>(null);
+
+  // Sync options from store to local state
+  useEffect(() => {
+    if (activeToolId && activeToolId !== 'select') {
+      const r = toolOptions[`${activeToolId}:radius`];
+      if (r !== undefined) {
+        setBrushRadius(r);
+        useDevStore.getState().setBrushRadius(r);
+      }
+      const s = toolOptions[`${activeToolId}:strength`];
+      if (s !== undefined) setBrushStrength(s);
+    } else if (activeToolId === 'select') {
+      const r = toolOptions[`select:radius`];
+      if (r !== undefined) setSelectionRadius(r);
+    }
+  }, [toolOptions, activeToolId]);
+
+  useEffect(() => {
+    setWireframe(devWireframe);
+  }, [devWireframe]);
+
+  useEffect(() => {
+    setBrushRadius(devBrushRadius);
+  }, [devBrushRadius]);
+
+  // Dynamic brush cursor color matching selected tool
+  const brushColor = selectionTool ? '#38bdf8' : sculpt === 'clay' ? '#38BDF8' : sculpt === 'smooth' ? '#34D399' : '#EF4444';
+
+  // Calculate projected 2D cursor circle diameter to match 3D ball radius at current camera distance
+  const containerH = containerRef.current?.clientHeight || 800;
+  const fovFactor = 2 * Math.tan((45 * Math.PI) / 360); // 0.828427
+  const projectedDiameter = Math.round((brushRadius * 2 * containerH) / (camDistance * fovFactor));
+  const isFluidCursor = sculpt === 'delete' && fluidBeta;
+  const cursorDiameter = selectionTool === 'brush' ? selectionRadius * 2 : isFluidCursor && fluidScreenSize
+    ? brushRadius * 400
+    : Math.max(14, Math.min(500, projectedDiameter));
+
+  useEffect(() => {
+    const clearCursor = () => setCursorPos(null);
+    window.addEventListener('blur', clearCursor);
+
+    // Register active mesh blob supplier for Save & Export Hub
+    const supplier = async () => {
+      if (!sculptRef.current) throw new Error("Viewport mesh not loaded");
+      return sculptRef.current.exportMesh('glb');
+    };
+    useProjectStore.getState().setActiveMeshBlobSupplier(supplier);
+
+    return () => {
+      window.removeEventListener('blur', clearCursor);
+      useProjectStore.getState().setActiveMeshBlobSupplier(null);
+    };
+  }, [glbUrl]);
+
+  // Keyboard shortcuts [ and ] for brush size, { and } for strength
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) sculptRef.current?.redo(); else sculptRef.current?.undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); sculptRef.current?.redo(); return; }
+      if (useDevStore.getState().fluidBusy) return;
+      if (sculpt !== 'none') {
+        if (e.key === '[') {
+          setBrushRadius(r => {
+            const next = Math.max(0.02, parseFloat((r - 0.01).toFixed(2)));
+            useDevStore.getState().setBrushRadius(next);
+            return next;
+          });
+        } else if (e.key === ']') {
+          setBrushRadius(r => {
+            const next = Math.min(0.60, parseFloat((r + 0.01).toFixed(2)));
+            useDevStore.getState().setBrushRadius(next);
+            return next;
+          });
+        } else if (e.key === '{') {
+          setBrushStrength(s => Math.max(0.1, parseFloat((s - 0.05).toFixed(2))));
+        } else if (e.key === '}') {
+          setBrushStrength(s => Math.min(1.0, parseFloat((s + 0.05).toFixed(2))));
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [sculpt]);
+
+  const handleResetZoom = () => {
+    if (controlsRef.current) {
+      const camera = controlsRef.current.object;
+      const target = controlsRef.current.target || new THREE.Vector3(0, 0, 0);
+      if (camera) {
+        const dir = new THREE.Vector3().subVectors(camera.position, target);
+        if (dir.lengthSq() > 0.0001) {
+          dir.normalize();
+          camera.position.copy(target).addScaledVector(dir, defaultDistRef.current);
+          controlsRef.current.update();
+          setZoomPct(100);
+        }
+      }
+    }
+  };
+  
+  // Force re-render for Undo/Redo buttons
+  const [, setHistoryTick] = useState(0);
+  const updateHistory = useCallback(() => setHistoryTick(t => t + 1), []);
+
+  // Contextual toast timer with hover-pause
+  const [toastVisible, setToastVisible] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastRemainingRef = useRef<number>(4000);
+  const toastStartTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!activeToolId || (activeToolId === 'none' && sculpt === 'none' && !selectionTool)) {
+      setToastVisible(false);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      return;
+    }
+
+    setToastVisible(true);
+    toastRemainingRef.current = 4000;
+    toastStartTimeRef.current = Date.now();
+
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastVisible(false);
+    }, 4000);
+
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [activeToolId, sculpt, selectionTool, toolSelectionTimestamp]);
+
+  const handleToastMouseEnter = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    const elapsed = Date.now() - toastStartTimeRef.current;
+    toastRemainingRef.current = Math.max(1500, toastRemainingRef.current - elapsed);
+  }, []);
+
+  const handleToastMouseLeave = useCallback(() => {
+    toastStartTimeRef.current = Date.now();
+    const duration = toastRemainingRef.current;
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastVisible(false);
+    }, duration);
+  }, []);
+
+  return (
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+
+      {/* Top toolbar */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px',
+        background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)',
+        flexShrink: 0,
+        position: 'relative', zIndex: 150,
+      }}>
+
+        {/* Back button matching previous step */}
+        {onBack && (
+          <>
+            <button
+              className="btn btn-ghost"
+              onClick={() => void preserveAndNavigate()}
+              disabled={switchingMesh || isGenerating}
+              data-tooltip="Back"
+              style={{
+                height: 32,
+                padding: '0 12px',
+                fontSize: 13,
+                fontWeight: 500,
+                borderRadius: 7,
+                flexShrink: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                boxSizing: 'border-box',
+              }}
+            >
+              ← Back
+            </button>
+            <div style={{ width: 1, height: 20, background: 'rgba(255, 255, 255, 0.12)', flexShrink: 0 }} />
+          </>
+        )}
+
+        {onRegenerate && conceptIterations.length > 0 && (
+          <div
+            ref={sourcePickerRef}
+            style={{
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              height: 32,
+              borderRadius: 7,
+              background: 'linear-gradient(135deg, #2563EB 0%, #4F46E5 100%)',
+              boxShadow: isGenerating ? '0 2px 14px rgba(37, 99, 235, 0.45)' : '0 2px 8px rgba(0,0,0,0.3)',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              zIndex: sourcePickerOpen ? 100 : undefined,
+            }}
+          >
+            <button
+              type="button"
+              disabled={switchingMesh || isGenerating || !regenerationSourceId}
+              onClick={() => regenerationSourceId && void regenerate(regenerationSourceId)}
+              data-tooltip="Regenerate"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                height: '100%',
+                padding: '0 12px',
+                background: 'transparent',
+                border: 'none',
+                color: '#FFFFFF',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: (switchingMesh || isGenerating || !regenerationSourceId) ? 'not-allowed' : 'pointer',
+                opacity: (switchingMesh || isGenerating || !regenerationSourceId) ? 0.6 : 1,
+                borderTopLeftRadius: 7,
+                borderBottomLeftRadius: 7,
+                transition: 'background 0.15s',
+              }}
+              onMouseEnter={(e) => {
+                if (!switchingMesh && !isGenerating && regenerationSourceId) {
+                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)';
+                }
+              }}
+              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+            >
+              {isGenerating ? (
+                <>
+                  <div style={{ width: 13, height: 13, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+                  <span>Generating…</span>
+                </>
+              ) : (
+                <>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                    <path d="M21 3v5h-5" />
+                    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                    <path d="M8 16H3v5" />
+                  </svg>
+                  <span>Regenerate</span>
+                </>
+              )}
+            </button>
+
+            {/* Split divider */}
+            <div style={{ width: 1, height: 18, background: 'rgba(255, 255, 255, 0.25)' }} />
+
+            {/* Dropdown Chevron */}
+            <button
+              type="button"
+              aria-label="Choose regeneration source"
+              aria-expanded={sourcePickerOpen}
+              disabled={switchingMesh || isGenerating}
+              onClick={() => setSourcePickerOpen(open => !open)}
+              data-tooltip="Choose source"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                height: '100%',
+                padding: '0 9px',
+                background: 'transparent',
+                border: 'none',
+                color: '#FFFFFF',
+                cursor: (switchingMesh || isGenerating) ? 'not-allowed' : 'pointer',
+                opacity: (switchingMesh || isGenerating) ? 0.6 : 1,
+                borderTopRightRadius: 7,
+                borderBottomRightRadius: 7,
+                transition: 'background 0.15s',
+              }}
+              onMouseEnter={(e) => {
+                if (!switchingMesh && !isGenerating) {
+                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)';
+                }
+              }}
+              onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+
+            {sourcePickerOpen && (
+              <div style={{
+                position: 'absolute',
+                top: 'calc(100% + 8px)',
+                left: 0,
+                width: 340,
+                padding: 12,
+                borderRadius: 12,
+                background: '#111520',
+                border: '1px solid var(--border)',
+                boxShadow: '0 12px 36px #0008',
+                zIndex: 1000,
+              }}>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                  Regenerate from an image · unprepared images open selection
+                </div>
+                <GenerationHistoryRail
+                  label="Regeneration source"
+                  selectedId={regenerationSourceId}
+                  artifacts={conceptIterations.map((concept, index) => ({ id: concept.id, previewUrl: concept.url, label: `Concept ${index + 1}` }))}
+                  onSelect={id => void regenerate(id)}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* UV Texture toggle */}
+        <label style={{ 
+          display: 'flex', alignItems: 'center', gap: 8, height: 32,
+          cursor: hasTexture ? 'pointer' : 'not-allowed', 
+          userSelect: 'none',
+          opacity: hasTexture ? 1 : 0.5 
+        }}>
+          <div
+            onClick={() => hasTexture && setShowTex(v => !v)}
+            data-tooltip={hasTexture ? "Toggle textures" : "No textures"}
+            style={{
+              width: 36, height: 20, borderRadius: 10,
+              background: showTex ? 'var(--blue-500)' : 'var(--border)',
+              position: 'relative', transition: 'background 0.2s', flexShrink: 0,
+              boxShadow: showTex ? 'var(--glow-blue)' : 'none',
+            }}
+          >
+            <div style={{
+              position: 'absolute', top: 2, left: showTex ? 18 : 2,
+              width: 16, height: 16, borderRadius: '50%',
+              background: 'white', transition: 'left 0.2s',
+            }} />
+          </div>
+          <span style={{ fontSize: 13, color: showTex ? 'var(--blue-300)' : 'var(--text-muted)', transition: 'color 0.2s' }}>
+            Textures {showTex ? 'ON' : 'OFF'}
+          </span>
+        </label>
+
+        <button
+          className={`btn-icon ${wireframe ? 'active' : ''}`}
+          onClick={() => {
+            setWireframe(v => {
+              const next = !v;
+              useDevStore.getState().setWireframe(next);
+              return next;
+            });
+          }}
+          data-tooltip="Wireframe"
+          style={{ width: 32, height: 32, fontSize: 13, borderRadius: 7, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
+        >
+          ⬡
+        </button>
+
+        {/* Spacer */}
+        <div style={{ flex: 1 }} />
+
+        {/* Segmented Save Project Button replacing Export button */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            height: 32,
+            borderRadius: 7,
+            background: 'linear-gradient(135deg, #2563EB 0%, #4F46E5 100%)',
+            boxShadow: isDirty ? '0 2px 14px rgba(37, 99, 235, 0.45)' : '0 2px 8px rgba(0,0,0,0.3)',
+            border: '1px solid rgba(255, 255, 255, 0.2)',
+            overflow: 'hidden',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              if (isDirty) {
+                saveProject(false);
+              } else {
+                openHub('save_project');
+              }
+            }}
+            data-tooltip={isDirty ? "Save (Ctrl+S)" : "Save & Export"}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              height: '100%',
+              padding: '0 12px',
+              background: 'transparent',
+              border: 'none',
+              color: '#FFFFFF',
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'background 0.15s',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          >
+            {isSaving ? (
+              <div style={{ width: 13, height: 13, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+            ) : saveSuccessFeedback ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="3">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
+            )}
+            <span>{isSaving ? 'Saving...' : saveSuccessFeedback ? 'Saved' : 'Save Project'}</span>
+          </button>
+
+          {/* Split divider */}
+          <div style={{ width: 1, height: 18, background: 'rgba(255, 255, 255, 0.25)' }} />
+
+          {/* Dropdown Chevron */}
+          <button
+            type="button"
+            onClick={() => (isHubOpen ? closeHub() : openHub('save_project'))}
+            data-tooltip="Export Hub"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: '100%',
+              padding: '0 9px',
+              background: 'transparent',
+              border: 'none',
+              color: '#FFFFFF',
+              cursor: 'pointer',
+              transition: 'background 0.15s',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+        </div>
+
+      </div>
+
+      {/* ── Main content area: Left Panel (ToolRail) + Center Viewport Column ── */}
+      <div style={{ flex: 1, width: '100%', display: 'flex', overflow: 'hidden', position: 'relative' }}>
+        
+        {/* Left Side Panel (ToolRail) - extends full height from top horizontal menu to bottom status bar */}
+        <div style={{ position: 'relative', zIndex: 100, display: 'flex', height: '100%', flexShrink: 0 }}>
+          <ToolRail />
+        </div>
+
+        {/* Center Viewport Column */}
+        <div style={{
+          flex: 1,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          position: 'relative',
+        }}>
+          {/* Tool Brush Options Bar - chopped to viewport width */}
+          <div style={{ width: '100%', flexShrink: 0 }}>
+            <ToolOptionsBar
+              leftControls={
+                <div style={{ display: 'flex', gap: 4, marginRight: 6, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    disabled={!sculptRef.current?.canUndo}
+                    onClick={() => sculptRef.current?.undo()}
+                    data-tooltip="Undo (Ctrl+Z)"
+                    style={{
+                      width: 28,
+                      height: 28,
+                      fontSize: 13,
+                      borderRadius: 6,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: 0,
+                      opacity: sculptRef.current?.canUndo ? 1 : 0.35,
+                    }}
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    disabled={!sculptRef.current?.canRedo}
+                    onClick={() => sculptRef.current?.redo()}
+                    data-tooltip="Redo (Ctrl+Y)"
+                    style={{
+                      width: 28,
+                      height: 28,
+                      fontSize: 13,
+                      borderRadius: 6,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: 0,
+                      opacity: sculptRef.current?.canRedo ? 1 : 0.35,
+                    }}
+                  >
+                    →
+                  </button>
+                  <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 4px' }} />
+                </div>
+              }
+              emptyHint={
+                <span style={{ color: 'var(--text-dim)', fontSize: 12, opacity: 0.7 }}>
+                  No tool selected · Orbit & inspect model safely
+                </span>
+              }
+            />
+          </div>
+
+          {historyError && <div role="alert" style={{ padding: '8px 16px', color: '#ffb4b4', fontSize: 12, flexShrink: 0 }}>{historyError}</div>}
+          {saveError && <div role="alert" style={{ padding: '8px 16px', color: '#ffb4b4', background: '#351c24', fontSize: 12, flexShrink: 0 }}>{saveError}</div>}
+
+          {/* Mesh selection tools sub-toolbar (chopped to viewport width) */}
+          {selectionTool && (
+            <div role="toolbar" aria-label="Mesh selection tools" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8,
+              padding: '8px 16px', background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)', fontSize: 12, flexShrink: 0 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-dim)', marginRight: 2 }}>Select:</span>
+              {(['replace', 'add', 'subtract'] as const).map(mode => <button key={mode}
+                className={`btn-icon ${selectionMode === mode ? 'active' : ''}`} aria-label={`${mode} selection`} aria-pressed={selectionMode === mode}
+                disabled={selectionState.busy} style={{ width: 'auto', padding: '0 9px' }} onClick={() => setSelectionMode(mode)}>
+                {mode === 'replace' ? 'New' : mode === 'add' ? '+ Add' : '− Subtract'}</button>)}
+              <span style={{ color: 'var(--text-muted)' }}>Through mesh · sealed cuts</span>
+              <button className="btn-ghost" disabled={!selectionState.count || selectionState.busy}
+                onClick={() => sculptRef.current?.selectionAction('delete')}>Delete selection</button>
+              <button className="btn-ghost" disabled={!selectionState.count || selectionState.busy}
+                onClick={() => sculptRef.current?.selectionAction('split')}>Split selection</button>
+              <button className="btn-ghost" onClick={() => sculptRef.current?.selectionAction('clear')}>Clear</button>
+              <span role="status" style={{ flexBasis: '100%', color: 'var(--text-muted)' }}>{selectionState.message} · Shift adds · Alt/Ctrl subtracts · Right-drag rotates</span>
+            </div>
+          )}
+      {/* 3D Canvas Container */}
+      <div 
+        ref={containerRef}
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerMoveCapture={(e) => {
+          // Capture runs before the eraser consumes native stroke events. Hit-test
+          // the screen as pointer capture can keep targeting canvas over UI/outside.
+          const surface = document.elementFromPoint(e.clientX, e.clientY);
+          const canvas = e.currentTarget.querySelector('canvas');
+          const rect = e.currentTarget.getBoundingClientRect();
+          setCursorPos((sculpt !== 'none' || selectionTool === 'brush') && surface === canvas
+            ? { x: e.clientX - rect.left, y: e.clientY - rect.top }
+            : null);
+        }}
+        onPointerLeave={() => {
+          setCursorPos(null);
+        }}
+        style={{ flex: 1, position: 'relative', cursor: 'default', overflow: 'hidden', userSelect: 'none', WebkitUserSelect: 'none' }}
+      >
+        {/* Simple 2D Circular Tool Cursor following the pointer directly */}
+        {(sculpt !== 'none' || selectionTool === 'brush') && cursorPos && (
+          <div
+            data-testid="sculpt-cursor"
+            style={{
+              position: 'absolute',
+              left: cursorPos.x,
+              top: cursorPos.y,
+              width: cursorDiameter,
+              height: cursorDiameter,
+              borderRadius: '50%',
+              border: `2px solid ${brushColor}`,
+              backgroundColor: isFluidCursor ? 'rgba(239, 68, 68, 0.035)' : sculpt === 'delete' ? 'rgba(239, 68, 68, 0.18)' : sculpt === 'smooth' ? 'rgba(16, 185, 129, 0.18)' : 'rgba(56, 189, 248, 0.18)',
+              boxShadow: `0 0 12px ${sculpt === 'delete' ? 'rgba(239, 68, 68, 0.45)' : sculpt === 'smooth' ? 'rgba(16, 185, 129, 0.45)' : 'rgba(56, 189, 248, 0.45)'}`,
+              transform: 'translate(-50%, -50%)',
+              pointerEvents: 'none',
+              zIndex: 20,
+            }}
+          />
+        )}
+
+        <Canvas
+          camera={{ position: [0, 1.5, 4], fov: 45 }}
+          gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
+          shadows={{ type: THREE.PCFShadowMap }}
+          style={{ cursor: sculpt !== 'none' || selectionTool === 'brush' ? 'none' : selectionTool ? 'crosshair' : 'default', background: 'radial-gradient(ellipse at center, #0a0a18 0%, #050508 100%)' }}
+        >
+          {/* Lighting */}
+          <StudioLighting floorY={floorY} />
+
+          {/* Model */}
+          <ModelSkoochGroup isShifted={isHubOpen} floorY={floorY}>
+            <Center onCentered={({ height }) => {
+              if (height > 0) setFloorY(-height / 2);
+            }}>
+              <Model 
+                ref={sculptRef}
+                key={activeMeshId || displayUrl}
+                url={displayUrl}
+                meshId={activeMeshId}
+                showTexture={showTex} 
+                wireframe={wireframe} 
+                sculptMode={sculpt} 
+                brushRadius={brushRadius}
+                brushStrength={brushStrength}
+                onHistoryChange={updateHistory}
+                selectionTool={selectionTool} selectionMode={selectionMode} selectionRadius={selectionRadius} onSelectionState={setSelectionState}
+                autoRotate={autoRotate}
+                onFloorChange={setFloorY}
+              />
+            </Center>
+          </ModelSkoochGroup>
+
+          {/* Floor grid */}
+          <Grid
+            position={[0, floorY - 0.002, 0]}
+            args={[20, 20]}
+            cellSize={0.3}
+            cellThickness={0.4}
+            cellColor="#1E293B"
+            sectionSize={1.5}
+            sectionThickness={0.8}
+            sectionColor="#3B82F6"
+            fadeDistance={12}
+            fadeStrength={1.2}
+            infiniteGrid
+          />
+
+          {/* Zoom tracker */}
+          <ZoomTracker onZoomChange={setZoomPct} onDistanceChange={setCamDistance} />
+
+          {/* Controls */}
+          <OrbitControls
+            ref={controlsRef}
+            onEnd={preserveCamera}
+            enableDamping dampingFactor={0.07}
+            minDistance={0.5} maxDistance={20}
+            mouseButtons={{
+              LEFT: sculpt !== 'none' || selectionTool ? (undefined as any) : THREE.MOUSE.ROTATE,
+              MIDDLE: THREE.MOUSE.DOLLY,
+              RIGHT: sculpt !== 'none' || selectionTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN
+            }}
+            makeDefault
+          />
+        </Canvas>
+
+        <GenerationHistoryRail label="Mesh generation history" selectedId={activeMeshId}
+          artifacts={meshVersions.map(mesh => ({ id: mesh.id, previewUrl: mesh.previewUrl, label: mesh.label }))}
+          onSelect={id => void preserveAndNavigate(id)}
+          style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
+            zIndex: 35, maxWidth: 'calc(100% - 240px)', pointerEvents: (switchingMesh || isHubOpen) ? 'none' : undefined, opacity: isHubOpen ? 0 : 1, transition: 'opacity 0.2s ease-out' }} />
+
+        {/* Zoom indicator (matches Select Subject menu) */}
+        {zoomPct !== 100 && (
+          <div
+            onClick={handleResetZoom}
+            style={{
+              position: 'absolute',
+              bottom: 12,
+              left: 12,
+              background: 'rgba(0,0,0,0.55)',
+              color: '#fff',
+              fontSize: 12,
+              padding: '4px 10px',
+              borderRadius: 8,
+              backdropFilter: 'blur(6px)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              zIndex: 30,
+              cursor: 'pointer',
+              userSelect: 'none',
+              transition: 'background 0.2s',
+            }}
+          >
+            {zoomPct}%
+          </div>
+        )}
+
+        {/* Corner watermark */}
+        <div style={{
+          position: 'absolute', bottom: 14, right: 16,
+          fontSize: 11, color: 'var(--text-dim)',
+          fontWeight: 500, letterSpacing: '0.4px',
+        }}>
+          Genie 3D{backendLabel ? ` · ${backendLabel}` : ''}
+        </div>
+
+        {/* Floating Viewport Quick Controls (Spin & Orientation) */}
+        <div style={{
+          position: 'absolute',
+          top: 12,
+          left: 12,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          zIndex: 30,
+        }}>
+          {/* Spin Toggle */}
+          <div
+            onClick={() => setAutoRotate(v => !v)}
+            data-tooltip={autoRotate ? "Stop spin" : "Auto spin"}
+            style={{
+              background: 'rgba(0,0,0,0.55)',
+              color: '#fff',
+              fontSize: 12,
+              fontWeight: 600,
+              padding: '4px 8px 4px 10px',
+              borderRadius: 8,
+              backdropFilter: 'blur(6px)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              cursor: 'pointer',
+              userSelect: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 7,
+              transition: 'background 0.2s, border-color 0.2s',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(0,0,0,0.75)';
+              e.currentTarget.style.borderColor = 'rgba(255,255,255,0.25)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(0,0,0,0.55)';
+              e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)';
+            }}
+          >
+            <span style={{ fontSize: 13, opacity: autoRotate ? 1 : 0.45 }}>↻</span>
+            <span style={{ color: autoRotate ? '#ffffff' : 'rgba(255,255,255,0.55)' }}>Spin</span>
+            <div style={{
+              width: 22,
+              height: 13,
+              borderRadius: 7,
+              background: autoRotate ? '#ffffff' : 'rgba(255,255,255,0.18)',
+              position: 'relative',
+              transition: 'background 0.2s',
+            }}>
+              <div style={{
+                position: 'absolute',
+                top: 1.5,
+                left: autoRotate ? 10.5 : 1.5,
+                width: 10,
+                height: 10,
+                borderRadius: '50%',
+                background: autoRotate ? '#000000' : '#ffffff',
+                transition: 'left 0.2s, background 0.2s',
+              }} />
+            </div>
+          </div>
+
+          {/* Auto-Level Button */}
+          <button
+            type="button"
+            onClick={handleAutoLevelClick}
+            data-tooltip="Snap model base flat to print bed"
+            style={{
+              background: 'rgba(0,0,0,0.55)',
+              color: '#F8FAFC',
+              fontSize: 12,
+              fontWeight: 600,
+              padding: '4px 10px',
+              borderRadius: 8,
+              backdropFilter: 'blur(6px)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              cursor: 'pointer',
+              userSelect: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              height: 29,
+              transition: 'all 0.2s',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(37, 99, 235, 0.45)';
+              e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.6)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(0,0,0,0.55)';
+              e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)';
+            }}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M2 20h20" />
+              <path d="M4 16l8-12 8 12" />
+            </svg>
+            <span>{levelFeedback || 'Auto-Level Bed'}</span>
+          </button>
+
+          {/* Orientation Menu Trigger & Dropdown */}
+          <div ref={orientMenuRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setOrientMenuOpen(v => !v)}
+              data-tooltip="Rotate & Orient model"
+              style={{
+                background: orientMenuOpen ? 'rgba(37, 99, 235, 0.45)' : 'rgba(0,0,0,0.55)',
+                color: '#F8FAFC',
+                fontSize: 12,
+                fontWeight: 600,
+                padding: '4px 9px',
+                borderRadius: 8,
+                backdropFilter: 'blur(6px)',
+                border: orientMenuOpen ? '1px solid rgba(59, 130, 246, 0.6)' : '1px solid rgba(255,255,255,0.12)',
+                cursor: 'pointer',
+                userSelect: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                height: 29,
+                transition: 'all 0.2s',
+              }}
+              onMouseEnter={(e) => {
+                if (!orientMenuOpen) {
+                  e.currentTarget.style.background = 'rgba(0,0,0,0.75)';
+                  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.25)';
+                }
+              }}
+              onMouseLeave={(e) => {
+                if (!orientMenuOpen) {
+                  e.currentTarget.style.background = 'rgba(0,0,0,0.55)';
+                  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)';
+                }
+              }}
+            >
+              <span>Orient</span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ transform: orientMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+
+            {/* Dropdown Menu */}
+            {orientMenuOpen && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 6px)',
+                  left: 0,
+                  width: 204,
+                  background: 'rgba(15, 23, 42, 0.95)',
+                  backdropFilter: 'blur(12px)',
+                  border: '1px solid rgba(51, 65, 85, 0.9)',
+                  borderRadius: 10,
+                  padding: '7px',
+                  boxShadow: '0 12px 32px rgba(0, 0, 0, 0.7)',
+                  zIndex: 100,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.6px', color: '#64748B', textTransform: 'uppercase', padding: '3px 6px 1px' }}>
+                  Pitch (Tilt Forward/Back)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                  <button
+                    type="button"
+                    onClick={() => sculptRef.current?.rotateGeometry('x', -15)}
+                    style={{
+                      background: 'rgba(30, 41, 59, 0.85)',
+                      border: '1px solid rgba(51, 65, 85, 0.7)',
+                      color: '#F1F5F9',
+                      borderRadius: 6,
+                      padding: '5px 6px',
+                      fontSize: 11,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Tilt Fwd 15°
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sculptRef.current?.rotateGeometry('x', 15)}
+                    style={{
+                      background: 'rgba(30, 41, 59, 0.85)',
+                      border: '1px solid rgba(51, 65, 85, 0.7)',
+                      color: '#F1F5F9',
+                      borderRadius: 6,
+                      padding: '5px 6px',
+                      fontSize: 11,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Tilt Back 15°
+                  </button>
+                </div>
+
+                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.6px', color: '#64748B', textTransform: 'uppercase', padding: '5px 6px 1px' }}>
+                  Turn (Yaw)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                  <button
+                    type="button"
+                    onClick={() => sculptRef.current?.rotateGeometry('y', -90)}
+                    style={{
+                      background: 'rgba(30, 41, 59, 0.85)',
+                      border: '1px solid rgba(51, 65, 85, 0.7)',
+                      color: '#F1F5F9',
+                      borderRadius: 6,
+                      padding: '5px 6px',
+                      fontSize: 11,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ↺ 90° Left
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sculptRef.current?.rotateGeometry('y', 90)}
+                    style={{
+                      background: 'rgba(30, 41, 59, 0.85)',
+                      border: '1px solid rgba(51, 65, 85, 0.7)',
+                      color: '#F1F5F9',
+                      borderRadius: 6,
+                      padding: '5px 6px',
+                      fontSize: 11,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ↻ 90° Right
+                  </button>
+                </div>
+
+                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.6px', color: '#64748B', textTransform: 'uppercase', padding: '5px 6px 1px' }}>
+                  Roll (Side Tilt)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                  <button
+                    type="button"
+                    onClick={() => sculptRef.current?.rotateGeometry('z', -90)}
+                    style={{
+                      background: 'rgba(30, 41, 59, 0.85)',
+                      border: '1px solid rgba(51, 65, 85, 0.7)',
+                      color: '#F1F5F9',
+                      borderRadius: 6,
+                      padding: '5px 6px',
+                      fontSize: 11,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Roll 90°
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sculptRef.current?.rotateGeometry('x', 90)}
+                    style={{
+                      background: 'rgba(30, 41, 59, 0.85)',
+                      border: '1px solid rgba(51, 65, 85, 0.7)',
+                      color: '#F1F5F9',
+                      borderRadius: 6,
+                      padding: '5px 6px',
+                      fontSize: 11,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Pitch 90°
+                  </button>
+                </div>
+
+                <div style={{ height: 1, background: 'rgba(51, 65, 85, 0.6)', margin: '4px 0' }} />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sculptRef.current?.resetOrientation();
+                    setOrientMenuOpen(false);
+                  }}
+                  style={{
+                    background: 'rgba(30, 41, 59, 0.85)',
+                    border: '1px solid rgba(51, 65, 85, 0.7)',
+                    color: '#94A3B8',
+                    borderRadius: 6,
+                    padding: '5px',
+                    fontSize: 11,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  Reset Orientation
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Contextual tool explanation toast (guaranteed centered horizontally, auto-fading, pause on hover) */}
+        <div style={{
+          position: 'absolute',
+          top: 14,
+          left: 0,
+          right: 0,
+          display: 'flex',
+          justifyContent: 'center',
+          pointerEvents: 'none',
+          zIndex: 40,
+        }}>
+          <AnimatePresence>
+            {toastVisible && (sculpt !== 'none' || selectionTool) && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2 }}
+                onMouseEnter={handleToastMouseEnter}
+                onMouseLeave={handleToastMouseLeave}
+                style={{
+                  background: 'rgba(15, 23, 42, 0.92)',
+                  backdropFilter: 'blur(8px)',
+                  border: '1px solid rgba(56, 189, 248, 0.5)',
+                  borderRadius: 8,
+                  padding: '6px 18px',
+                  fontSize: 12,
+                  color: '#38BDF8',
+                  boxShadow: '0 4px 20px rgba(0,0,0,0.4)',
+                  pointerEvents: 'auto',
+                  cursor: 'default',
+                  whiteSpace: 'nowrap',
+                  userSelect: 'none',
+                }}
+              >
+                {sculpt === 'clay' && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <ClaySculptIcon size={14} color="#38BDF8" />
+                    <span>Sculpt Out active — drag to carve material inward · Right-click to rotate · [ ] to resize</span>
+                  </span>
+                )}
+                {sculpt === 'smooth' && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <SmoothIcon size={14} color="#38BDF8" />
+                    <span>Smooth active — drag to polish surface · Right-click to rotate · [ ] to resize</span>
+                  </span>
+                )}
+                {sculpt === 'delete' && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <EraserIcon size={14} color="#38BDF8" />
+                    <span>{fluidBeta ? `Fluid beta — ${fluidStatus} · [ ] size · Esc cancel` : 'Remove active — drag to delete geometry inside 3D ball · Right-click to rotate · [ ] to resize'}</span>
+                  </span>
+                )}
+                {selectionTool && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <BoxSelectIcon size={14} color="#38BDF8" />
+                    <span>Select mesh active — box, brush and lasso selection · Shift adds · Alt subtracts · Right-drag rotates</span>
+                  </span>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+};

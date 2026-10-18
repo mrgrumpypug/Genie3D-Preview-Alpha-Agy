@@ -1,0 +1,10 @@
+{
+  "app_name": "Genie3D",
+  "hunyuan3d_path": "Hunyuan3D",
+  "weights_path": "Hunyuan3D-weights",
+  "output_dir": "output",
+  "depth_anything3_path": "models/DepthAnythingV3",
+  "api_port": 8765,
+  "num_inference_steps": 30,
+  "guidance_scale": 5.5
+}

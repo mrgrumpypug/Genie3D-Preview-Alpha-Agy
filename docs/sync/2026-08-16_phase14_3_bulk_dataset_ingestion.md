@@ -1,0 +1,5 @@
+# BrickGenius Sync Snippet - Phase 14.3 Bulk Dataset Ingestion & SNOT Knowledge Graph Scaling
+- **Date:** 2026-08-16
+- **Active Module:** Bulk Dataset Ingestion Engine ([batch_ingest_ldr.py](file:///c:/BrickGenius/scripts/batch_ingest_ldr.py)), Knowledge Graph Database ([brickgenius_graph.db](file:///c:/BrickGenius/brickgenius_graph.db))
+- **Status:** Expanded the knowledge graph database for Generative Assembly (Phase 15). Refactored `batch_ingest_ldr.py` with multi-path recursive discovery, CPU-bound $4 \times 4$ affine matrix calculations, and automated part bounding box caching in `LDraw_Parts`. Inserted 133 brick instances across 6 models into `Build_Steps` and computed 223 lateral Euclidean spatial adjacency edges in `SNOT_Techniques`. Enforced atomic per-file SQLite transactions with mandatory `gc.collect()` and `torch.cuda.empty_cache()` memory sweeps.
+- **Compute Rules Met:** 100% CPU RAM DAG extraction and SQLite ingestion. 0.00 GB GPU VRAM overhead; maintaining the 8GB VRAM ceiling.

@@ -1,0 +1,398 @@
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+interface GenieLinkPanelProps {
+  disabled?: boolean;
+  onImagesReceived: (files: File[]) => void | Promise<void>;
+}
+
+export interface GenieLinkPanelHandle {
+  open: () => void;
+}
+
+interface LinkSession {
+  url: string;
+  qrSvg: string;
+  port: number;
+}
+
+interface ImageReadyEvent {
+  transferId: string;
+  name: string;
+  size: number;
+}
+
+interface ClaimedImage {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
+function decodeImage(image: ClaimedImage): File {
+  const binary = atob(image.dataBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new File([bytes], image.name, { type: image.mimeType, lastModified: Date.now() });
+}
+
+function formatModernQrSvg(rawSvg: string): string {
+  if (!rawSvg) return '';
+  // 1. Convert background rect to transparent so the dark blue gradient shines through
+  let svg = rawSvg.replace(/<rect[^>]*fill="(?:#ffffff|#fff)"[^>]*\/?>/gi, '<rect width="100%" height="100%" fill="transparent"/>');
+  // 2. Convert dark modules to pure crisp white
+  svg = svg.replace(/fill="(?:#0b1020|#000000|#000)"/gi, 'fill="#ffffff"');
+  return svg;
+}
+
+export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPanelProps>(({ disabled = false, onImagesReceived }, ref) => {
+  const [open, setOpen] = useState(false);
+  const [session, setSession] = useState<LinkSession | null>(null);
+  const [phoneConnected, setPhoneConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [received, setReceived] = useState(0);
+  const deliveryQueue = useRef(Promise.resolve());
+  const lastHeartbeat = useRef(0);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let unlistenImage: (() => void) | undefined;
+    let unlistenConnected: (() => void) | undefined;
+    let resumed = false;
+    let resuming = false;
+    const imageListener = listen<ImageReadyEvent>('genie-link:image-ready', event => {
+      lastHeartbeat.current = Date.now();
+      setPhoneConnected(true);
+      deliveryQueue.current = deliveryQueue.current.then(async () => {
+        if (disposed) return;
+        try {
+          const claimed = await invoke<ClaimedImage>('genie_link_claim_image', { transferId: event.payload.transferId });
+          if (disposed) return;
+          await onImagesReceived([decodeImage(claimed)]);
+          setOpen(false);
+          setReceived(count => count + 1);
+          setError('');
+        } catch (claimError) {
+          if (!disposed) setError(`A phone image could not be added: ${String(claimError)}`);
+        }
+      });
+    }).then(stop => disposed ? stop() : (unlistenImage = stop));
+
+    const resume = async () => {
+      if (disposed || resumed || resuming || !unlistenConnected) return;
+      resuming = true;
+      try {
+        await imageListener;
+        if (disposed) return;
+        const remembered = await invoke<LinkSession | null>('genie_link_resume');
+        if (!disposed) {
+          if (remembered) setSession(remembered);
+          resumed = true;
+          setError('');
+        }
+      } catch (resumeError) {
+        if (!disposed) setError(String(resumeError));
+      } finally {
+        resuming = false;
+      }
+    };
+    listen('genie-link:client-connected', () => {
+      if (!disposed) { lastHeartbeat.current = Date.now(); setPhoneConnected(true); }
+    }).then(stop => {
+      if (disposed) { stop(); return; }
+      unlistenConnected = stop;
+      void resume();
+    });
+
+    const heartbeatTimer = window.setInterval(() => {
+      if (Date.now() - lastHeartbeat.current > 20000) setPhoneConnected(false);
+      void resume();
+    }, 5000);
+    return () => {
+      window.clearInterval(heartbeatTimer);
+      disposed = true;
+      unlistenImage?.();
+      unlistenConnected?.();
+    };
+  }, [onImagesReceived]);
+
+  const start = useCallback(async (refresh = false) => {
+    if (!isTauri()) {
+      setError('Genie3D Link is available in the installed desktop app.');
+      setOpen(true);
+      return;
+    }
+    setOpen(true);
+    setBusy(true);
+    setError('');
+    setPhoneConnected(false);
+    try {
+      if (refresh) {
+        await invoke('genie_link_stop');
+        setSession(null);
+      }
+      const next = await invoke<LinkSession>('genie_link_start');
+      setSession(next);
+      setReceived(0);
+    } catch (startError) {
+      setError(String(startError));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    open: () => {
+      if (disabled) return;
+      if (session) setOpen(true);
+      else void start();
+    },
+  }), [disabled, session, start]);
+
+  const stop = async () => {
+    setBusy(true);
+    try {
+      if (isTauri()) await invoke('genie_link_stop');
+      setSession(null);
+      setPhoneConnected(false);
+      setOpen(false);
+      setError('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const qrSource = session ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(formatModernQrSvg(session.qrSvg))}` : '';
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => session ? setOpen(true) : void start()}
+        aria-label="Send photos from a phone with Genie3D Link"
+        style={{
+          marginTop: 18,
+          minHeight: 42,
+          padding: '0 16px',
+          border: phoneConnected ? '1px solid rgba(86, 219, 172, .32)' : '1px solid rgba(112, 170, 255, .22)',
+          borderRadius: 14,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 9,
+          color: phoneConnected ? '#9de2c8' : 'var(--text-secondary)',
+          background: phoneConnected ? 'rgba(54, 180, 137, .08)' : 'rgba(13, 20, 34, .62)',
+          boxShadow: '0 10px 28px rgba(0,0,0,.18)',
+          cursor: disabled ? 'default' : 'pointer',
+          opacity: disabled ? .5 : 1,
+          position: 'relative',
+          zIndex: 2,
+        }}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+          style={{ display: 'block', flexShrink: 0 }}>
+          <rect x="3" y="3" width="6" height="6" rx=".5" />
+          <rect x="15" y="3" width="6" height="6" rx=".5" />
+          <rect x="3" y="15" width="6" height="6" rx=".5" />
+          <path d="M15 15h3v3h3v3h-6v-3M21 15v.01M12 3v3M3 12h3M12 12h.01" />
+        </svg>
+        <span style={{ fontSize: 13, fontWeight: 650 }}>
+          {phoneConnected ? 'Phone connected' : 'Send from phone'}
+        </span>
+        {phoneConnected && (
+          <span
+            aria-hidden="true"
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              background: '#63d7ae',
+              boxShadow: '0 0 10px #63d7ae',
+            }}
+          />
+        )}
+      </button>
+
+      {open && typeof document !== 'undefined' && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="genie-link-title"
+          onMouseDown={event => { if (event.target === event.currentTarget && !session) setOpen(false); }}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 20000, display: 'grid', placeItems: 'center', padding: 24,
+            background: 'rgba(2, 5, 12, .28)',
+          }}
+        >
+          <div style={{
+            position: 'relative', width: 'min(440px, 100%)', borderRadius: 26, padding: 24,
+            border: '1px solid rgba(151, 187, 237, .24)',
+            background: 'linear-gradient(155deg, rgba(24, 37, 60, .72), rgba(9, 14, 26, .64))',
+            backdropFilter: 'blur(24px) saturate(140%)',
+            WebkitBackdropFilter: 'blur(24px) saturate(140%)',
+            boxShadow: '0 32px 90px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.07)', color: 'var(--text-primary)',
+          }}>
+            <div style={{ paddingTop: 24, textAlign: 'center' }}>
+              <div>
+                <h2 id="genie-link-title" style={{ margin: '0 0 5px', fontSize: 24, letterSpacing: '-.04em' }}>Send photos from your phone</h2>
+                <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.5 }}>Connect the phone to the same Wi-Fi, then scan this code.</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setOpen(false)}
+                style={{ position: 'absolute', top: 8, right: 8, width: 40, height: 40, display: 'grid', placeItems: 'center', padding: 0, border: 0, color: 'white', background: 'transparent', cursor: 'pointer' }}
+              >
+                <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Central content area - Clean white QR code directly on modal background, no extra borders or animations */}
+            <div style={{
+              minHeight: 260,
+              marginTop: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+              {busy && (
+                <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>Starting local connection…</div>
+              )}
+
+              {!busy && session && (
+                <button
+                  type="button"
+                  aria-label="Refresh pairing QR code"
+                  title="Reset pairing and forget previously paired phones"
+                  disabled={busy}
+                  onClick={() => void start(true)}
+                  style={{ display: 'block', padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}
+                >
+                  <img
+                    src={qrSource}
+                    width={240}
+                    height={240}
+                    alt="Genie3D Link pairing QR code"
+                    style={{ display: 'block' }}
+                  />
+                </button>
+              )}
+
+              {!busy && !session && (
+                <div style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  gap: 14,
+                  padding: '24px 0',
+                }}>
+                  <button
+                    type="button"
+                    onClick={() => void start()}
+                    title="Reset pairing"
+                    aria-label="Reset pairing"
+                    style={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: '50%',
+                      border: '1px solid rgba(255, 255, 255, 0.16)',
+                      background: 'rgba(255, 255, 255, 0.06)',
+                      color: '#ffffff',
+                      display: 'grid',
+                      placeItems: 'center',
+                      cursor: 'pointer',
+                      transition: 'background 0.15s ease',
+                    }}
+                    onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)'; }}
+                  >
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.19" />
+                    </svg>
+                  </button>
+
+                  <div style={{ fontSize: 17, fontWeight: 650, color: '#f1f5f9' }}>
+                    {error || 'Pairing expired'}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {session && (
+              <>
+                <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', gap: 12, color: 'var(--text-muted)', fontSize: 12 }}>
+                  <span>Pairing remembered</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: phoneConnected ? '#9de2c8' : 'var(--text-muted)' }}>
+                    {phoneConnected && <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: '#63d7ae', boxShadow: '0 0 8px #63d7ae' }} />}
+                    {phoneConnected ? (received ? `${received} received` : 'Phone connected') : `Port ${session.port}`}
+                  </span>
+                </div>
+                <button type="button" onClick={() => void navigator.clipboard.writeText(session.url)} style={{ width: '100%', minHeight: 42, marginTop: 12, borderRadius: 13, border: '1px solid rgba(118, 166, 235, .18)', color: '#a9c9f4', background: 'rgba(61, 109, 180, .08)', cursor: 'pointer' }}>Copy connection link</button>
+              </>
+            )}
+            {error && session && <p role="alert" style={{ margin: '12px 0 0', color: '#ff9b91', fontSize: 12, lineHeight: 1.45 }}>{error}</p>}
+            {((!session && !busy) || (session && phoneConnected)) && <div style={{ marginTop: 16, display: 'flex', gap: 10 }}>
+              {!session && !busy && (
+                <button
+                  type="button"
+                  onClick={() => void start()}
+                  style={{
+                    flex: 1,
+                    minHeight: 44,
+                    border: 0,
+                    borderRadius: 14,
+                    color: 'white',
+                    background: 'linear-gradient(100deg, #287fe7, #6b55e8)',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                  }}
+                >
+                  Start new pairing
+                </button>
+              )}
+              {session && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void stop()}
+                  style={{
+                    flex: 1,
+                    minHeight: 44,
+                    borderRadius: 14,
+                    border: '1px solid rgba(255, 111, 99, .2)',
+                    color: '#ffaaa2',
+                    background: 'rgba(177, 54, 44, .08)',
+                    cursor: 'pointer',
+                    fontWeight: 650,
+                    transition: 'all 0.15s ease',
+                  }}
+                  onMouseEnter={e => {
+                    e.currentTarget.style.background = 'rgba(177, 54, 44, .14)';
+                  }}
+                  onMouseLeave={e => {
+                    e.currentTarget.style.background = 'rgba(177, 54, 44, .08)';
+                  }}
+                >
+                  Forget phone
+                </button>
+              )}
+            </div>}
+            <p style={{ margin: '14px 2px 0', color: '#68758a', fontSize: 11, lineHeight: 1.5 }}>The connection is temporary. Only validated images can enter through it; Genie 3D’s main API stays private on this computer.</p>
+          </div>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+});
+
+GenieLinkPanel.displayName = 'GenieLinkPanel';

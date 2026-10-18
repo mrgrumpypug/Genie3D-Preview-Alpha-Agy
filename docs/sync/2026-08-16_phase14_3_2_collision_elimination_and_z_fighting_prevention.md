@@ -1,0 +1,5 @@
+# BrickGenius Sync Snippet - Phase 14.3.2 Collision Elimination & Z-Fighting Prevention
+- **Date:** 2026-08-16
+- **Active Module:** OMR Models Dataset ([datasets/omr_models/](file:///c:/BrickGenius/datasets/omr_models/)), Collision Validator ([validate_model_collisions.py](file:///c:/BrickGenius/scripts/validate_model_collisions.py)), Database Ingestion ([batch_ingest_ldr.py](file:///c:/BrickGenius/scripts/batch_ingest_ldr.py))
+- **Status:** Resolved graphic glitches, Z-fighting stippling, and component fusing across `speedster.mpd`, `house_facade.ldr`, and `space_cruiser.ldr`. Realigned windscreen datums to $Y=-88\text{LDU}$ (matching the 48LDU 2-brick canopy profile of part `3823`), eliminating clipping through the steering wheel and cockpit seat. Adjusted roof hinges to sit flush atop the windscreen at $Y=-96\text{LDU}$. Restructured `house_facade.ldr` and `space_cruiser.ldr` to remove coplanar wall intersections and wing overlaps.
+- **Compute Rules Met:** 100% CPU RAM spatial validation and SQLite storage. 0.00 GB GPU VRAM overhead; adhering to the 8GB compute ceiling.

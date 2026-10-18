@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BrickGenius Engine - BOM Manifest & Exploded View</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { overflow: hidden; background-color: #121212; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #e0e0e0; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        
+        /* Glassmorphic Left Sidebar Controls */
+        #overlay-panel {
+            position: absolute; top: 16px; left: 16px; z-index: 10;
+            background: rgba(22, 22, 22, 0.88); backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px;
+            padding: 18px; width: 320px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+        }
+        h2 { font-size: 1.15rem; color: #ff9900; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }
+        .engine-badge { font-size: 0.7rem; background: rgba(255, 153, 0, 0.2); color: #ff9900; padding: 2px 6px; border-radius: 4px; font-weight: normal; }
+        label { font-size: 0.8rem; color: #999; display: block; margin-top: 6px; }
+        select, button {
+            width: 100%; padding: 9px 12px; margin-top: 6px;
+            background: #252525; border: 1px solid #444; color: #fff;
+            border-radius: 6px; cursor: pointer; font-size: 0.9rem; transition: all 0.2s ease;
+        }
+        select:hover, button:hover { border-color: #ff9900; background: #2f2f2f; }
+        button:active { transform: scale(0.98); }
+        .stats { margin-top: 12px; font-size: 0.8rem; color: #aaa; line-height: 1.5; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); }
+        .snot-tag { color: #00ffaa; font-weight: bold; }
+        .trans-tag { color: #38bdf8; font-weight: bold; }
+        .instanced-tag { color: #ff9900; font-weight: bold; }
+
+        /* Exploded View Slider Controls */
+        .control-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+        .slider-header { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; font-weight: 600; color: #ff9900; }
+        .slider-val { font-family: ui-monospace, monospace; color: #fff; font-size: 0.85rem; background: #333; padding: 2px 6px; border-radius: 4px; }
+        input[type="range"] {
+            width: 100%; margin-top: 8px; cursor: pointer;
+            accent-color: #ff9900; height: 6px; background: #333; border-radius: 3px;
+        }
+        .btn-bom {
+            background: linear-gradient(135deg, #2b261b, #1f1f1f);
+            border: 1px solid #ff9900; color: #ff9900; font-weight: bold; margin-top: 12px;
+        }
+        .btn-bom:hover { background: #ff9900; color: #111; }
+
+        /* Floating Glassmorphic BOM Drawer Modal */
+        #bom-modal {
+            position: absolute; top: 16px; right: 16px; bottom: 16px; width: 420px; z-index: 20;
+            background: rgba(18, 18, 18, 0.92); backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 12px;
+            box-shadow: -8px 8px 36px rgba(0, 0, 0, 0.75); display: flex; flex-direction: column;
+            transform: translateX(450px); transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        #bom-modal.open { transform: translateX(0); }
+        .bom-header {
+            padding: 16px 20px; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .bom-header h3 { font-size: 1.1rem; color: #ff9900; }
+        .close-btn {
+            background: transparent; border: none; color: #888; font-size: 1.3rem;
+            cursor: pointer; padding: 0 6px; width: auto; margin: 0; line-height: 1;
+        }
+        .close-btn:hover { color: #ff4444; background: transparent; border-color: transparent; }
+        .bom-summary-pills {
+            display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 12px 20px;
+            background: rgba(0, 0, 0, 0.25); border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .summary-pill {
+            background: #222; padding: 6px 10px; border-radius: 6px; font-size: 0.75rem;
+            border: 1px solid rgba(255, 255, 255, 0.05); display: flex; justify-content: space-between;
+        }
+        .summary-pill b { color: #fff; }
+        .bom-search-box { padding: 12px 20px 6px; }
+        .bom-search-input {
+            width: 100%; padding: 8px 12px; background: #181818; border: 1px solid #444;
+            color: #fff; border-radius: 6px; font-size: 0.85rem; outline: none;
+        }
+        .bom-search-input:focus { border-color: #ff9900; }
+        .bom-content {
+            flex: 1; overflow-y: auto; padding: 10px 20px 20px;
+        }
+        .bom-item {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 10px 12px; margin-bottom: 6px; background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.05); transition: background 0.15s ease;
+        }
+        .bom-item:hover { background: rgba(255, 153, 0, 0.08); border-color: rgba(255, 153, 0, 0.2); }
+        .bom-item-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .color-swatch {
+            width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.4);
+            flex-shrink: 0; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        }
+        .part-info { overflow: hidden; }
+        .part-title { font-size: 0.85rem; font-weight: 600; color: #f0f0f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .part-subtitle { font-size: 0.75rem; color: #888; margin-top: 2px; }
+        .bom-item-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .qty-badge {
+            background: #ff9900; color: #111; font-weight: bold; font-size: 0.8rem;
+            padding: 3px 8px; border-radius: 12px; min-width: 32px; text-align: center;
+        }
+        .badge-snot { background: rgba(0, 255, 170, 0.15); color: #00ffaa; border: 1px solid #00ffaa; font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-weight: bold; letter-spacing: 0.5px; }
+        .badge-trans { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid #38bdf8; font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; font-weight: bold; letter-spacing: 0.5px; text-transform: uppercase; }
+        /* Model Search Filter */
+        .model-search-input {
+            width: 100%; padding: 8px 12px; margin-top: 6px;
+            background: #1c1c1c; border: 1px solid #444; color: #fff;
+            border-radius: 6px; font-size: 0.85rem; outline: none; transition: border-color 0.2s ease;
+        }
+        .model-search-input:focus { border-color: #ff9900; }
+        .model-count-badge { font-size: 0.75rem; color: #777; margin-top: 4px; display: flex; justify-content: space-between; }
+
+        /* Error Notification Banner */
+        .error-banner {
+            margin-top: 10px; padding: 10px 12px;
+            background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4);
+            border-radius: 6px; color: #fca5a5; font-size: 0.8rem; line-height: 1.4;
+            display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+        }
+        .error-banner-text { word-break: break-word; }
+        .error-banner .close-btn { color: #fca5a5; font-size: 1.1rem; padding: 0; line-height: 1; flex-shrink: 0; }
+        .error-banner .close-btn:hover { color: #fff; }
+
+        /* Modern vibrant active selection style */
+        .bom-item.active-sparkle-border {
+            background: rgba(255, 102, 0, 0.18) !important;
+            border-color: rgba(255, 102, 0, 0.8) !important;
+            box-shadow: 0 0 14px rgba(255, 102, 0, 0.4);
+            animation: border-pulse 1.5s infinite alternate;
+        }
+        @keyframes border-pulse {
+            0% { border-color: rgba(255, 102, 0, 0.4); box-shadow: 0 0 6px rgba(255, 102, 0, 0.2); }
+            100% { border-color: rgba(255, 102, 0, 1.0); box-shadow: 0 0 16px rgba(255, 102, 0, 0.6); }
+        }
+    </style>
+    <!-- Three.js, Loaders, and Post-Processing Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+</head>
+<body>
+    <!-- Left Controls Panel -->
+    <div id="overlay-panel">
+        <h2>
+            BrickGenius Engine
+            <span class="engine-badge">Phase 19.1</span>
+        </h2>
+        <label for="model-search">Search & Filter Models:</label>
+        <input type="text" id="model-search" class="model-search-input" placeholder="🔍 Type to search 28,000+ models...">
+        
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: end; margin-top: 6px;">
+            <div>
+                <label for="sort-select" style="display: block; margin-bottom: 4px; font-size: 0.85rem; color: #aaa;">Sort By:</label>
+                <select id="sort-select" style="padding: 6px 10px; font-size: 0.8rem; width: 100%; height: 32px; box-sizing: border-box;">
+                    <option value="year-desc">Year (Newest)</option>
+                    <option value="year-asc">Year (Oldest)</option>
+                    <option value="name-asc">Name (A-Z)</option>
+                    <option value="complexity-desc">Complexity</option>
+                </select>
+            </div>
+            <div>
+                <label for="status-select" style="display: block; margin-bottom: 4px; font-size: 0.85rem; color: #aaa;">Download Status:</label>
+                <select id="status-select" style="padding: 6px 10px; font-size: 0.8rem; width: 100%; height: 32px; box-sizing: border-box;">
+                    <option value="all">All Catalog</option>
+                    <option value="downloaded">Downloaded Only</option>
+                    <option value="omr">OMR (To Download)</option>
+                </select>
+            </div>
+            <div>
+                <label for="sourceFilter" style="display: block; margin-bottom: 4px; font-size: 0.85rem; color: #aaa;">Source:</label>
+                <select id="sourceFilter" style="padding: 6px 10px; font-size: 0.8rem; width: 100%; height: 32px; box-sizing: border-box;">
+                    <option value="all">All Sources</option>
+                    <option value="OMR">LDraw OMR</option>
+                    <option value="EUROBRICKS">Eurobricks</option>
+                    <option value="STUDIO">Studio</option>
+                    <option value="MECABRICKS">Mecabricks</option>
+                </select>
+            </div>
+        </div>
+
+        <div style="margin-top: 6px;">
+            <label for="theme-filter">Filter by Theme:</label>
+            <select id="theme-filter" style="padding: 6px 10px; margin-top: 4px; font-size: 0.8rem;">
+                <option value="all">All Themes</option>
+            </select>
+        </div>
+
+        <div class="model-count-badge">
+            <span id="setCountLabel">Loading datasets...</span>
+        </div>
+
+        <label for="model-select" style="margin-top:8px;">Select Model/Set:</label>
+        <select id="model-select" size="1">
+            <option value="">Loading models...</option>
+        </select>
+
+        <!-- Alternate Build Selector -->
+        <div id="alt-build-container" style="display:none; margin-top:8px;">
+            <label for="alt-build-select" style="color: #ff9900; font-weight: bold;">⚠️ Alternate Builds:</label>
+            <select id="alt-build-select" style="border-color: #ff9900; background: #2f2515; font-size: 0.85rem; padding: 6px 10px; margin-top: 4px;">
+                <!-- Filled dynamically -->
+            </select>
+        </div>
+
+        <!-- Download OMR Trigger Button & Progress Indicator -->
+        <div id="download-progress-container" style="display:none; margin-top:10px; background: rgba(0,0,0,0.4); padding: 10px; border-radius: 6px; border: 1px solid rgba(255,153,0,0.2);">
+            <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:6px;">
+                <span id="download-progress-title" style="color: #ff9900; font-weight:bold;">Loading model payload...</span>
+                <span id="download-percentage" style="color:#fff; font-family:monospace;">0%</span>
+            </div>
+            <div style="width:100%; height:8px; background:#222; border-radius:4px; overflow:hidden;">
+                <div id="download-progress-bar" style="width:0%; height:100%; background:#ff9900; transition: width 0.1s ease;"></div>
+            </div>
+        </div>
+
+        <button id="download-set-btn" class="btn-bom" style="display:none; border-color: #00ffaa; color: #00ffaa; background: linear-gradient(135deg, #1b2d24, #1f1f1f); margin-top: 10px;">
+            📥 Download & Render Set
+        </button>
+        
+        <div style="margin-top: 8px; display: flex; align-items: center; gap: 6px;">
+            <input type="checkbox" id="recent-only-chk" style="width: 14px; height: 14px; margin: 0; cursor: pointer;" checked>
+            <label for="recent-only-chk" style="margin: 0; cursor: pointer; font-size: 0.78rem; color: #ff9900;">Query recent sets only (last 30 years)</label>
+        </div>
+        
+        <div id="error-banner" class="error-banner" style="display:none;">
+            <div id="error-banner-text" class="error-banner-text"></div>
+            <button id="error-banner-close" class="close-btn">&times;</button>
+        </div>
+
+        <div class="control-group">
+            <div class="slider-header">
+                <span>Exploded View:</span>
+                <span id="explode-val" class="slider-val">0.00x</span>
+            </div>
+            <input type="range" id="explode-slider" min="0.0" max="2.0" step="0.02" value="0.0">
+        </div>
+
+        <button id="toggle-bom-btn" class="btn-bom">
+            📋 Bill of Materials (BOM)
+        </button>
+
+        <div class="stats" id="model-stats">
+            Status: <span id="engine-status" class="instanced-tag">MeshPhysicalMaterial Ready</span> 
+            <span id="model-source-badge" class="engine-badge" style="background:#ff9900; color:#000; padding:2px 6px; font-size:0.7rem; border-radius:4px; font-weight:bold; margin-left:4px; display:inline-block;">OMR</span><br>
+            Total Bricks: <b id="total-bricks">0</b> | Transparent: <span id="trans-count" class="trans-tag">0</span> | SNOT: <span id="snot-count" class="snot-tag">0</span>
+        </div>
+
+        <div class="stats" id="diag-stats" style="margin-top:8px; border-color: rgba(56, 189, 248, 0.2);">
+            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                <span style="color:#38bdf8; font-weight:bold;">🔍 Parser Diagnostics:</span>
+                <span id="diag-depth" style="color:#aaa;">Depth: 0</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                <span>Parts Resolved:</span>
+                <b id="diag-resolved" style="color:#00ffaa;">0 / 0 (100%)</b>
+            </div>
+            <div id="diag-missing-container" style="display:none; margin-top:4px; font-size:0.75rem; color:#fca5a5;">
+                Missing Parts: <span id="diag-missing-list"></span>
+            </div>
+        </div>
+
+        <!-- Mass Ingestion Panel -->
+        <div class="control-group" id="ingestion-panel" style="margin-top:14px; padding-top:12px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+            <div class="slider-header" style="color: #00ffaa;">
+                <span>Mass Ingestion:</span>
+                <span id="ingest-status-val" class="slider-val" style="background:#222; color:#00ffaa;">Idle</span>
+            </div>
+            <button id="start-ingest-btn" class="btn-bom" style="border-color: #00ffaa; color: #00ffaa; background: linear-gradient(135deg, #1b2d24, #1f1f1f); margin-top: 8px;">
+                ⚡ Start Ingestion
+            </button>
+            <div id="ingest-progress-container" style="display:none; margin-top:10px;">
+                <div style="display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:4px;">
+                    <span id="ingest-current-file" style="color:#aaa; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px;">Model...</span>
+                    <span id="ingest-progress-text" style="color:#fff;">0/0</span>
+                </div>
+                <div style="width:100%; height:8px; background:#333; border-radius:4px; overflow:hidden; border: 1px solid rgba(255,255,255,0.05);">
+                    <div id="ingest-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg, #00ffaa, #38bdf8); transition: width 0.2s ease;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Floating BOM Drawer Modal -->
+    <div id="bom-modal">
+        <div class="bom-header">
+            <h3>📋 Bill of Materials</h3>
+            <button id="close-bom-btn" class="close-btn">&times;</button>
+        </div>
+        <div class="bom-summary-pills">
+            <div class="summary-pill"><span>Total Bricks:</span><b id="bom-stat-total">0</b></div>
+            <div class="summary-pill"><span>Unique Parts:</span><b id="bom-stat-unique">0</b></div>
+            <div class="summary-pill"><span>SNOT Bricks:</span><b id="bom-stat-snot" style="color:#00ffaa;">0</b></div>
+            <div class="summary-pill"><span>Transparent:</span><b id="bom-stat-trans" style="color:#38bdf8;">0</b></div>
+        </div>
+        <div class="bom-search-box">
+            <input type="text" id="bom-search-input" class="bom-search-input" placeholder="Search by Part ID, Description, Color...">
+        </div>
+        <div class="bom-content" id="bom-content-list">
+            <div style="text-align:center; padding: 40px 10px; color:#777;">Select a model to view its Bill of Materials.</div>
+        </div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        // Normalizes LDraw part IDs (lowercased, .dat stripped) to align BOM indices with WebGL meshes
+        function normalizePartId(id) {
+            if (!id) return '';
+            return String(id).toLowerCase().replace(/\.dat$/i, '').trim();
+        }
+
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x181818);
+
+        // 1. Initialize High-Performance WebGL Renderer with Modern Color Management
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        if ('outputColorSpace' in renderer) {
+            renderer.outputColorSpace = THREE.SRGBColorSpace || 'srgb';
+        } else if ('outputEncoding' in renderer) {
+            renderer.outputEncoding = THREE.sRGBEncoding;
+        }
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        renderer.alphaToCoverage = false; // Disabled over-aggressive transparency depth pass sorting settings
+        container.appendChild(renderer.domElement);
+
+        // 2. Camera and OrbitControls
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+        camera.position.set(1.5, 1.2, 1.8);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.target.set(0, 0.2, 0);
+
+        // 3. Post-Processing HDR/Bloom Pipeline Setup (LEGO Shimmer Highlight)
+        const clock = new THREE.Clock();
+        const renderScene = new THREE.RenderPass(scene, camera);
+        
+        // bloomPass settings: Vector2 resolution, strength, radius, threshold
+        const bloomPass = new THREE.UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            2.0,  // Strength of the glow
+            0.5,  // Radius of the glow
+            2.0   // Threshold (adjusted to 2.0 to block background reflections and allow continuous selection bloom)
+        );
+
+        const renderTarget = new THREE.WebGLRenderTarget(
+            window.innerWidth,
+            window.innerHeight,
+            {
+                type: THREE.HalfFloatType,
+                format: THREE.RGBAFormat,
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter
+            }
+        );
+        let composer = new THREE.EffectComposer(renderer, renderTarget);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        const gridHelper = new THREE.GridHelper(10, 40, 0xff9900, 0x333333);
+        scene.add(gridHelper);
+
+        // 3. Studio Illumination for ABS Plastic and Glass Transmission
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        keyLight.position.set(15, 25, 15);
+        scene.add(keyLight);
+
+        const fillLight = new THREE.DirectionalLight(0xffffff, 0.5);
+        fillLight.position.set(-15, 10, -15);
+        scene.add(fillLight);
+
+        const rimLight = new THREE.DirectionalLight(0xffd59e, 0.4);
+        rimLight.position.set(0, -10, 20);
+        scene.add(rimLight);
+
+        const gltfLoader = new THREE.GLTFLoader();
+        let activeBricksGroup = new THREE.Group();
+        scene.add(activeBricksGroup);
+
+        const geometryCache = new Map();
+        let currentModelName = "";
+        let currentBomData = null;
+        let allModelsList = [];
+
+        // Error Display and Console Logging Helper
+        function showError(message, err = null) {
+            const banner = document.getElementById('error-banner');
+            const bannerText = document.getElementById('error-banner-text');
+            const statusTag = document.getElementById('engine-status');
+
+            if (banner && bannerText) {
+                bannerText.innerHTML = `⚠️ <b>Error:</b> ${message}`;
+                banner.style.display = 'flex';
+            }
+            if (statusTag) {
+                statusTag.innerHTML = '<span style="color:#ef4444; font-weight:bold;">Load Error</span>';
+            }
+
+            console.error(`[BrickGenius Engine Error] ${message}`);
+            if (err) {
+                console.error("[Error Details]", err);
+                if (err.stack) console.error("[Error Stack]", err.stack);
+            }
+        }
+
+        function clearError() {
+            const banner = document.getElementById('error-banner');
+            if (banner) banner.style.display = 'none';
+            const statusTag = document.getElementById('engine-status');
+            if (statusTag) {
+                statusTag.innerHTML = '<span class="instanced-tag">MeshPhysicalMaterial Ready</span>';
+            }
+        }
+
+        document.getElementById('error-banner-close').addEventListener('click', clearError);
+
+        // Model Loader with Instanced Physical Materials & Exploded View Base Tracking
+        async function loadInstancedLDrawModel(modelName) {
+            if (!modelName) return;
+            clearError();
+            currentModelName = modelName;
+
+            // VRAM protection: dispose composer targets and recreate it
+            if (composer) {
+                if (typeof composer.dispose === 'function') {
+                    composer.dispose();
+                } else {
+                    if (composer.renderTarget1) composer.renderTarget1.dispose();
+                    if (composer.renderTarget2) composer.renderTarget2.dispose();
+                }
+                const renderTarget = new THREE.WebGLRenderTarget(
+                    window.innerWidth,
+                    window.innerHeight,
+                    {
+                        type: THREE.HalfFloatType,
+                        format: THREE.RGBAFormat,
+                        minFilter: THREE.LinearFilter,
+                        magFilter: THREE.LinearFilter
+                    }
+                );
+                composer = new THREE.EffectComposer(renderer, renderTarget);
+                composer.addPass(renderScene);
+                composer.addPass(bloomPass);
+            }
+
+            const statusTag = document.getElementById('engine-status');
+            if (statusTag) {
+                statusTag.innerHTML = '<span style="color:#ff9900; font-weight:bold;">Parsing Model DAG...</span>';
+            }
+
+            // Reset Explode Slider
+            document.getElementById('explode-slider').value = 0.0;
+            document.getElementById('explode-val').innerText = '0.00x';
+
+            // Clear previous scene meshes
+            scene.remove(activeBricksGroup);
+            activeBricksGroup = new THREE.Group();
+            scene.add(activeBricksGroup);
+
+            try {
+                // progressive stream download reader with percentage indicator
+                const response = await fetch(`/api/models/${encodeURIComponent(modelName)}`);
+                if (!response.ok) {
+                    const errDetail = await response.text();
+                    throw new Error(`Server returned HTTP ${response.status} (${response.statusText}): ${errDetail}`);
+                }
+
+                const contentLength = response.headers.get('content-length');
+                const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
+                
+                const progressContainer = document.getElementById('download-progress-container');
+                const progressBar = document.getElementById('download-progress-bar');
+                const progressPercentage = document.getElementById('download-percentage');
+                const progressTitle = document.getElementById('download-progress-title');
+                
+                if (progressContainer) {
+                    progressTitle.innerText = "Loading model payload...";
+                    progressContainer.style.display = 'block';
+                    progressBar.style.width = '0%';
+                    progressPercentage.innerText = '0%';
+                }
+
+                let loadedBytes = 0;
+                const reader = response.body.getReader();
+                let chunks = [];
+                
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    chunks.push(value);
+                    loadedBytes += value.length;
+                    
+                    if (totalBytes > 0) {
+                        const pct = Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
+                        if (progressBar) progressBar.style.width = `${pct}%`;
+                        if (progressPercentage) progressPercentage.innerText = `${pct}%`;
+                    } else {
+                        // fallback progress simulation
+                        const pct = Math.min(95, Math.round((loadedBytes / 150000) * 100));
+                        if (progressBar) progressBar.style.width = `${pct}%`;
+                        if (progressPercentage) progressPercentage.innerText = `${pct}%`;
+                    }
+                }
+                
+                if (progressContainer) {
+                    progressContainer.style.display = 'none';
+                }
+
+                // Concatenate chunks
+                const allChunks = new Uint8Array(loadedBytes);
+                let position = 0;
+                for (const chunk of chunks) {
+                    allChunks.set(chunk, position);
+                    position += chunk.length;
+                }
+                
+                const textDecoder = new TextDecoder('utf-8');
+                const payload = JSON.parse(textDecoder.decode(allChunks));
+                const partGroups = payload.instances || (Array.isArray(payload) ? payload : []);
+
+                if (!partGroups || partGroups.length === 0) {
+                    throw new Error(`Model '${modelName}' parsed with 0 parts or empty DAG geometry.`);
+                }
+
+                let totalBricksCount = 0;
+                let snotBricksCount = 0;
+                let transBricksCount = 0;
+
+                const dummyMatrix = new THREE.Matrix4();
+                const dummyColor = new THREE.Color();
+
+                // Fallback Box Geometry (20x24x20 LDU -> 0.08x0.096x0.08)
+                const fallbackGeo = new THREE.BoxGeometry(0.08, 0.096, 0.08); 
+
+                const totalNodes = partGroups.length;
+                let processedNodes = 0;
+
+                function updateParsingStatus(processed, total) {
+                    const percentage = ((processed / total) * 100).toFixed(1);
+                    const statusText = `Parsing Model DAG... ${percentage}%`;
+                    const engineStatus = document.getElementById('engine-status');
+                    if (engineStatus) {
+                        engineStatus.innerHTML = `<span style="color:#ff9900; font-weight:bold;">${statusText}</span>`;
+                    }
+                    const dagStatusText = document.getElementById('dag-status-text');
+                    if (dagStatusText) {
+                        dagStatusText.innerText = statusText;
+                    }
+                }
+
+                // Initialize progress at 0%
+                updateParsingStatus(0, totalNodes);
+
+                const groupPromises = partGroups.map((group) => {
+                    const rawInstances = group.instances || (group.matrices ? group.matrices.map((m, idx) => ({ 
+                        matrix: m, 
+                        hex_color: (group.colors && group.colors[idx]) || (group.is_snot ? '#00FFAA' : '#FF9900'), 
+                        is_snot: group.is_snot, 
+                        is_transparent: group.is_transparent 
+                    })) : []);
+                    
+                    if (rawInstances.length === 0) {
+                        processedNodes++;
+                        updateParsingStatus(processedNodes, totalNodes);
+                        return Promise.resolve();
+                    }
+
+                    totalBricksCount += rawInstances.length;
+                    const isTransparent = Boolean(group.is_transparent);
+                    if (isTransparent) transBricksCount += rawInstances.length;
+                    
+                    const partId = normalizePartId(group.part_id || 'unknown');
+                    const partFileName = `${partId}.glb`;
+                    const brickGlbUrl = `/ldraw_meshes/${partFileName}?v=${Date.now()}`;
+
+                    // Material Configuration: ABS Plastic vs Transparent Glass (Polycarbonate)
+                    let groupMaterial;
+                    if (isTransparent) {
+                        groupMaterial = new THREE.MeshPhysicalMaterial({
+                            transparent: true,
+                            transmission: 0.9,
+                            opacity: 1.0,
+                            ior: 1.5,
+                            roughness: 0.1,
+                            metalness: 0.0,
+                            side: THREE.DoubleSide,
+                            depthWrite: false, // Prevents occluding other transparent parts
+                            depthTest: true,
+                            flatShading: true,
+                            emissive: new THREE.Color(0x000001) // Initialize with non-zero emissive to compile shader with USE_EMISSIVE support
+                        });
+                    } else {
+                        groupMaterial = new THREE.MeshPhysicalMaterial({
+                            roughness: 0.2,
+                            metalness: 0.0,
+                            clearcoat: 0.1,
+                            clearcoatRoughness: 0.1,
+                            side: THREE.DoubleSide,
+                            depthTest: true,
+                            depthWrite: true,
+                            polygonOffset: true,
+                            polygonOffsetFactor: -1, // Pulls geometry slightly closer to camera to prevent Z-fighting
+                            polygonOffsetUnits: -1,
+                            flatShading: true,
+                            emissive: new THREE.Color(0x000001) // Initialize with non-zero emissive to compile shader with USE_EMISSIVE support
+                        });
+                    }
+
+                    return new Promise((resolve) => {
+                        if (geometryCache.has(partId)) {
+                            return resolve(geometryCache.get(partId));
+                        }
+                        gltfLoader.load(
+                            brickGlbUrl,
+                            (gltf) => {
+                                let baseGeo = null;
+                                gltf.scene.traverse((child) => { 
+                                    if (child.isMesh && !baseGeo) baseGeo = child.geometry.clone(); 
+                                });
+                                
+                                if (baseGeo) {
+                                    baseGeo.computeVertexNormals();
+                                    geometryCache.set(partId, baseGeo);
+                                    resolve(baseGeo);
+                                } else {
+                                    resolve(fallbackGeo);
+                                }
+                            },
+                            undefined,
+                            (error) => {
+                                console.warn(`[Asset Warning] Missing ${partFileName}. Using fallback geometry.`);
+                                resolve(fallbackGeo);
+                            }
+                        );
+                    }).then((resolvedGeo) => {
+                        const mesh = new THREE.InstancedMesh(resolvedGeo, groupMaterial, rawInstances.length);
+                        mesh.frustumCulled = false;
+                        mesh.renderOrder = isTransparent ? 1 : 0;
+                        mesh.userData.partId = partId;
+
+                        // Exploded View: Store Base Matrices
+                        mesh.userData.baseMatrices = [];
+
+                        rawInstances.forEach((inst, index) => {
+                            const matrixArray = inst.matrix || inst;
+                            const isSnot = inst.is_snot ?? group.is_snot ?? false;
+                            if (isSnot) snotBricksCount++;
+
+                            dummyMatrix.fromArray(matrixArray);
+                            mesh.setMatrixAt(index, dummyMatrix);
+                            mesh.userData.baseMatrices.push(dummyMatrix.clone());
+
+                            // Apply authentic LDraw HEX Color to InstancedMesh buffer with standard sRGB conversion
+                            const hexVal = inst.hex_color || group.hex_color || (isSnot ? '#00FFAA' : '#FF9900');
+                            dummyColor.set(hexVal);
+                            if (dummyColor.convertSRGBToLinear) {
+                                dummyColor.convertSRGBToLinear();
+                            }
+                            mesh.setColorAt(index, dummyColor);
+                        });
+
+                        mesh.instanceMatrix.needsUpdate = true;
+                        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+                        activeBricksGroup.add(mesh);
+                        
+                        processedNodes++;
+                        updateParsingStatus(processedNodes, totalNodes);
+                    }).catch((geoErr) => {
+                        console.warn(`[Geometry Error] Failed processing group ${partId}:`, geoErr);
+                        
+                        processedNodes++;
+                        updateParsingStatus(processedNodes, totalNodes);
+                    });
+                });
+
+                await Promise.all(groupPromises);
+
+                // AUTO-GROUNDING & AUTO-CENTERING
+                const box = new THREE.Box3();
+                const tempBox = new THREE.Box3();
+                const tempMatrix = new THREE.Matrix4();
+
+                activeBricksGroup.children.forEach(mesh => {
+                    if (mesh.isInstancedMesh && mesh.geometry) {
+                        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+                        for (let i = 0; i < mesh.count; i++) {
+                            mesh.getMatrixAt(i, tempMatrix);
+                            tempBox.copy(mesh.geometry.boundingBox).applyMatrix4(tempMatrix);
+                            box.union(tempBox);
+                        }
+                    }
+                });
+
+                if (!box.isEmpty()) {
+                    const minY = box.min.y;
+                    const centerX = (box.min.x + box.max.x) / 2.0;
+                    const centerZ = (box.min.z + box.max.z) / 2.0;
+
+                    // Ground lowest point to Y=0 and center on X/Z
+                    activeBricksGroup.position.set(-centerX, -minY, -centerZ);
+
+                    // Store Model Geometric Center for Exploded View Math
+                    const center = new THREE.Vector3();
+                    box.getCenter(center);
+                    activeBricksGroup.userData.center = center;
+
+                    const height = box.max.y - box.min.y;
+                    controls.target.set(0, height / 2.0, 0);
+                    controls.update();
+                }
+
+                // Update DOM UI Counters Safely
+                const brickLabel = document.getElementById('total-bricks');
+                const snotLabel = document.getElementById('snot-count');
+                const transLabel = document.getElementById('trans-count');
+                if (brickLabel) brickLabel.innerText = totalBricksCount;
+                if (snotLabel) snotLabel.innerText = snotBricksCount;
+                if (transLabel) transLabel.innerText = transBricksCount;
+
+                // Update Parser Diagnostic Badge Overlay
+                const resCount = payload.resolved_count ?? totalBricksCount;
+                const missCount = payload.missing_count ?? 0;
+                const totalReq = resCount + missCount;
+                const resPct = totalReq > 0 ? ((resCount / totalReq) * 100).toFixed(1) : "100.0";
+                
+                const diagRes = document.getElementById('diag-resolved');
+                const diagDepth = document.getElementById('diag-depth');
+                const diagMissingBox = document.getElementById('diag-missing-container');
+                const diagMissingList = document.getElementById('diag-missing-list');
+
+                if (diagRes) diagRes.innerHTML = `${resCount} / ${totalReq} (${resPct}%)`;
+                if (diagDepth) diagDepth.innerText = `Depth: ${payload.max_depth || 0}`;
+
+                if (missCount > 0 && payload.missing_parts && payload.missing_parts.length > 0) {
+                    if (diagMissingBox) diagMissingBox.style.display = 'block';
+                    if (diagMissingList) diagMissingList.innerText = payload.missing_parts.slice(0, 4).join(', ') + (payload.missing_parts.length > 4 ? ` (+${payload.missing_parts.length - 4} more)` : '');
+                    console.warn(`[LDraw Parser] ${modelName} has ${payload.missing_parts.length} unresolved parts in library:`, payload.missing_parts);
+                } else {
+                    if (diagMissingBox) diagMissingBox.style.display = 'none';
+                }
+
+                // Log all unhandled syntax tokens or degenerate matrix warnings to console
+                if (payload.warnings && payload.warnings.length > 0) {
+                    console.warn(`[LDraw Parser Diagnostics] ${modelName} generated ${payload.warnings.length} parser warnings:`);
+                    payload.warnings.forEach(w => console.warn(`  ⚠️ ${w}`));
+                }
+
+                if (statusTag) {
+                    statusTag.innerHTML = '<span class="instanced-tag">MeshPhysicalMaterial Ready</span>';
+                }
+
+                renderer.render(scene, camera);
+
+                // Asynchronously fetch BOM Manifest
+                fetchModelBom(modelName);
+
+            } catch (err) {
+                showError(`Failed to load "${modelName}": ${err.message}`, err);
+            }
+        }
+
+        // EXPLODED VIEW ENGINE: Vector offset calculation P_exploded = P_base + (P_base - C) * factor
+        function updateExplodedView(factor) {
+            const center = (activeBricksGroup.userData && activeBricksGroup.userData.center) ? activeBricksGroup.userData.center : new THREE.Vector3(0, 0.2, 0);
+            const tempMatrix = new THREE.Matrix4();
+            const pos = new THREE.Vector3();
+            const rot = new THREE.Quaternion();
+            const scale = new THREE.Vector3();
+
+            activeBricksGroup.children.forEach(mesh => {
+                if (mesh.isInstancedMesh && mesh.userData.baseMatrices) {
+                    mesh.userData.baseMatrices.forEach((baseMat, index) => {
+                        baseMat.decompose(pos, rot, scale);
+                        
+                        // Calculate Radial Displacement Vector: D = P_base - Center
+                        const disp = pos.clone().sub(center);
+                        // Apply scalar explosion factor: P_exploded = P_base + D * factor
+                        const explodedPos = pos.clone().addScaledVector(disp, factor);
+
+                        tempMatrix.compose(explodedPos, rot, scale);
+                        mesh.setMatrixAt(index, tempMatrix);
+                    });
+                    mesh.instanceMatrix.needsUpdate = true;
+                }
+            });
+            renderer.render(scene, camera);
+        }
+
+        document.getElementById('explode-slider').addEventListener('input', (e) => {
+            const factor = parseFloat(e.target.value);
+            document.getElementById('explode-val').innerText = factor.toFixed(2) + 'x';
+            updateExplodedView(factor);
+        });
+
+        // BILL OF MATERIALS (BOM) DRAWER IMPLEMENTATION
+        async function fetchModelBom(modelName) {
+            try {
+                const res = await fetch(`/api/models/${encodeURIComponent(modelName)}/bom`);
+                if (!res.ok) throw new Error("BOM endpoint returned status " + res.status);
+                currentBomData = await res.json();
+                renderBomDrawer(currentBomData);
+            } catch (err) {
+                console.warn(`[BOM Warning] Could not fetch BOM for ${modelName}:`, err);
+            }
+        }
+
+        function renderBomDrawer(bomData, filterQuery = "") {
+            if (!bomData) return;
+
+            document.getElementById('bom-stat-total').innerText = bomData.total_bricks;
+            document.getElementById('bom-stat-unique').innerText = bomData.total_unique_parts;
+            document.getElementById('bom-stat-snot').innerText = bomData.total_snot;
+            document.getElementById('bom-stat-trans').innerText = bomData.total_transparent;
+
+            const listContainer = document.getElementById('bom-content-list');
+            listContainer.innerHTML = "";
+
+            const q = filterQuery.toLowerCase().trim();
+            const filteredItems = (bomData.bom || []).filter(item => {
+                if (!q) return true;
+                return item.part_id.toLowerCase().includes(q) ||
+                       item.part_name.toLowerCase().includes(q) ||
+                       item.color_name.toLowerCase().includes(q);
+            });
+
+            if (filteredItems.length === 0) {
+                listContainer.innerHTML = '<div style="text-align:center; padding:30px; color:#888;">No matching parts found.</div>';
+                return;
+            }
+
+            filteredItems.forEach(item => {
+                const normId = normalizePartId(item.part_id);
+                const card = document.createElement('div');
+                card.id = `bom-item-${normId}`;
+                card.className = 'bom-item';
+                card.style.cursor = 'pointer';
+
+                const snotBadge = item.is_snot ? '<span class="badge-snot">SNOT</span>' : '';
+                const transBadge = item.is_transparent ? '<span class="badge-trans">TRANSPARENT</span>' : '';
+
+                card.innerHTML = `
+                    <div class="bom-item-left">
+                        <div class="color-swatch" style="background-color: ${item.hex_color};" title="${item.color_name} (${item.hex_color})"></div>
+                        <div class="part-info">
+                            <div class="part-title">${item.part_name}</div>
+                            <div class="part-subtitle">ID: ${item.part_id} &bull; ${item.color_name}</div>
+                        </div>
+                    </div>
+                    <div class="bom-item-right">
+                        ${snotBadge}
+                        ${transBadge}
+                        <span class="qty-badge">x${item.count}</span>
+                    </div>
+                `;
+
+                // Wire up click event listener to highlight parts in 3D scene
+                card.addEventListener('click', () => {
+                    const wasActive = card.classList.contains('active-sparkle-border');
+
+                    document.querySelectorAll('.bom-item').forEach(el => {
+                        el.classList.remove('active-sparkle-border');
+                    });
+
+                    if (wasActive) {
+                        highlightPart(normId, false); // toggles off
+                    } else {
+                        card.classList.add('active-sparkle-border');
+                        highlightPart(normId, true); // force highlight on
+                    }
+                });
+
+                listContainer.appendChild(card);
+            });
+        }
+
+        // BOM Search Input Listener
+        document.getElementById('bom-search-input').addEventListener('input', (e) => {
+            if (currentBomData) {
+                renderBomDrawer(currentBomData, e.target.value);
+            }
+        });
+
+        // BOM Drawer Toggle Handlers
+        const bomModal = document.getElementById('bom-modal');
+        document.getElementById('toggle-bom-btn').addEventListener('click', () => {
+            bomModal.classList.toggle('open');
+        });
+        document.getElementById('close-bom-btn').addEventListener('click', () => {
+            bomModal.classList.remove('open');
+        });
+
+        // 3D Scene Highlight Pipeline & Camera Focusing
+        let highlightedPartId = null;
+
+        function highlightPart(selectedPartId, forceOn = false) {
+            const normSelectedId = normalizePartId(selectedPartId);
+            // 1. Reset any previously highlighted parts
+            activeBricksGroup.traverse((child) => {
+                if (child.isInstancedMesh) {
+                    child.userData.isHighlighted = false;
+                    if (child.material && child.material.emissive) {
+                        child.material.emissive.setHex(0x000001); // Reset to base minimal emissive state
+                        child.material.emissiveIntensity = 1.0;
+                        if (child.material.color) {
+                            child.material.color.setHex(0xffffff); // Restore full diffuse base color
+                        }
+                        // Restore original material properties if they were stored
+                        if (typeof child.userData.originalRoughness !== 'undefined') {
+                            child.material.roughness = child.userData.originalRoughness;
+                            child.material.metalness = child.userData.originalMetalness;
+                            child.material.clearcoat = child.userData.originalClearcoat;
+                            child.material.clearcoatRoughness = child.userData.originalClearcoatRoughness;
+                        }
+                        child.material.toneMapped = true; // Re-enable tone mapping
+                        child.material.needsUpdate = true; // Force shader recompilation
+                    }
+                }
+            });
+
+            if (!forceOn && normalizePartId(highlightedPartId) === normSelectedId) {
+                highlightedPartId = null;
+                if (composer) {
+                    composer.render();
+                } else {
+                    renderer.render(scene, camera);
+                }
+                return;
+            }
+
+            highlightedPartId = normSelectedId;
+
+            // 2. Search scene graph for meshes matching userData.partId
+            let targetMeshes = [];
+            activeBricksGroup.traverse((child) => {
+                if (child.isInstancedMesh && normalizePartId(child.userData.partId) === normSelectedId) {
+                    targetMeshes.push(child);
+                }
+            });
+
+            if (targetMeshes.length === 0) return;
+
+            // 3. Apply temporary emissive color
+            targetMeshes.forEach(mesh => {
+                if (mesh.material && mesh.material.emissive) {
+                    // Store original material properties if not already stored
+                    if (typeof mesh.userData.originalRoughness === 'undefined') {
+                        mesh.userData.originalRoughness = mesh.material.roughness;
+                        mesh.userData.originalMetalness = mesh.material.metalness;
+                        mesh.userData.originalClearcoat = mesh.material.clearcoat || 0;
+                        mesh.userData.originalClearcoatRoughness = mesh.material.clearcoatRoughness || 0;
+                    }
+
+                    mesh.material.emissive.setHex(0x00FFFF); // Electric Cyan selection glow (LEGO style)
+                    mesh.material.emissiveIntensity = 6.0; // Initialized to mid-point of breathing range [4.0, 8.0] over 2.0 threshold
+                    if (mesh.material.color) {
+                        mesh.material.color.setHex(0x000000); // Black out diffuse to prevent color washout
+                    }
+                    mesh.material.roughness = 1.0; // Disable specular highlights
+                    mesh.material.metalness = 0.0;
+                    mesh.material.clearcoat = 0.0; // Disable clearcoat reflections
+                    mesh.material.clearcoatRoughness = 1.0;
+                    mesh.material.toneMapped = false; // Disable tone mapping to preserve HDR intensity for bloom
+                    mesh.material.needsUpdate = true; // Force shader recompilation
+                    mesh.userData.isHighlighted = true;
+                }
+            });
+
+            // 4. Smoothly pan/zoom the camera to center the highlighted part
+            const box = new THREE.Box3();
+            const tempBox = new THREE.Box3();
+            const tempMatrix = new THREE.Matrix4();
+
+            targetMeshes.forEach(mesh => {
+                if (mesh.geometry) {
+                    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+                    for (let i = 0; i < mesh.count; i++) {
+                        mesh.getMatrixAt(i, tempMatrix);
+                        tempBox.copy(mesh.geometry.boundingBox).applyMatrix4(tempMatrix);
+                        box.union(tempBox);
+                    }
+                }
+            });
+
+            if (!box.isEmpty()) {
+                const center = new THREE.Vector3();
+                box.getCenter(center);
+                
+                // Add the group offset to get world position
+                center.add(activeBricksGroup.position);
+
+                const startTarget = controls.target.clone();
+                const endTarget = center.clone();
+
+                const duration = 600; // ms
+                const startTime = performance.now();
+
+                function animateCamera(now) {
+                    const elapsed = now - startTime;
+                    const progress = Math.min(elapsed / duration, 1.0);
+                    
+                    // Ease-in-out cubic
+                    const ease = progress < 0.5 
+                        ? 4 * progress * progress * progress 
+                        : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+
+                    controls.target.lerpVectors(startTarget, endTarget, ease);
+                    controls.update();
+
+                    if (progress < 1.0) {
+                        requestAnimationFrame(animateCamera);
+                    }
+                }
+                requestAnimationFrame(animateCamera);
+            } else {
+                renderer.render(scene, camera);
+            }
+        }
+
+        // Mass Ingestion Asynchronous Operations
+        let ingestionInterval = null;
+
+        async function startMassIngestion() {
+            const startBtn = document.getElementById('start-ingest-btn');
+            const statusVal = document.getElementById('ingest-status-val');
+            const progressContainer = document.getElementById('ingest-progress-container');
+            
+            startBtn.disabled = true;
+            startBtn.innerText = "⚡ Starting...";
+            progressContainer.style.display = 'block';
+
+            try {
+                const res = await fetch('/api/ingest', { method: 'POST' });
+                if (!res.ok) throw new Error("Backend ingestion initiation failed.");
+                
+                statusVal.innerText = "Running";
+                statusVal.style.color = "#38bdf8";
+                
+                // Start polling status every 1 second
+                if (ingestionInterval) clearInterval(ingestionInterval);
+                ingestionInterval = setInterval(pollIngestionStatus, 1000);
+            } catch (err) {
+                showError("Failed to initiate ingestion: " + err.message, err);
+                startBtn.disabled = false;
+                startBtn.innerText = "⚡ Start Ingestion";
+                statusVal.innerText = "Error";
+                statusVal.style.color = "#ff4444";
+            }
+        }
+
+        async function pollIngestionStatus() {
+            const startBtn = document.getElementById('start-ingest-btn');
+            const statusVal = document.getElementById('ingest-status-val');
+            const currentFile = document.getElementById('ingest-current-file');
+            const progressText = document.getElementById('ingest-progress-text');
+            const progressBar = document.getElementById('ingest-progress-bar');
+
+            try {
+                const res = await fetch('/api/ingest/status');
+                if (!res.ok) throw new Error("Failed to fetch ingestion status.");
+                const data = await res.json();
+
+                if (data.status === "running") {
+                    statusVal.innerText = "Running";
+                    statusVal.style.color = "#38bdf8";
+                    currentFile.innerText = data.current_model || "Processing...";
+                    progressText.innerText = `${data.processed_count}/${data.total_count}`;
+                    progressBar.style.width = `${data.progress_pct}%`;
+                } else if (data.status === "completed") {
+                    clearInterval(ingestionInterval);
+                    ingestionInterval = null;
+                    
+                    statusVal.innerText = "Completed";
+                    statusVal.style.color = "#00ffaa";
+                    currentFile.innerText = "All models ingested!";
+                    progressText.innerText = `${data.total_count}/${data.total_count}`;
+                    progressBar.style.width = "100%";
+                    
+                    startBtn.disabled = false;
+                    startBtn.innerText = "⚡ Start Ingestion";
+                    
+                    // Reload models list dropdown
+                    await loadModelList();
+                } else if (data.status === "error") {
+                    clearInterval(ingestionInterval);
+                    ingestionInterval = null;
+                    
+                    statusVal.innerText = "Error";
+                    statusVal.style.color = "#ff4444";
+                    currentFile.innerText = data.error_message || "Ingestion failed.";
+                    startBtn.disabled = false;
+                    startBtn.innerText = "⚡ Start Ingestion";
+                }
+            } catch (err) {
+                console.error("Polling error:", err);
+            }
+        }
+
+        document.getElementById('start-ingest-btn').addEventListener('click', startMassIngestion);
+
+        // Model Search Filter Implementation
+        let uniqueThemes = new Set();
+
+        function populateThemeFilter() {
+            const themeFilterSelect = document.getElementById('theme-filter');
+            themeFilterSelect.innerHTML = '<option value="all" style="color: #ddd;">All Themes</option>';
+            
+            const themeStats = {};
+            allModelsList.forEach(m => {
+                if (m.theme) {
+                    if (!themeStats[m.theme]) {
+                        themeStats[m.theme] = { total: 0, owned: 0 };
+                    }
+                    themeStats[m.theme].total += 1;
+                    if (m.is_downloaded) {
+                        themeStats[m.theme].owned += 1;
+                    }
+                }
+            });
+            
+            const sortedThemes = Object.keys(themeStats).sort();
+            sortedThemes.forEach(theme => {
+                const stats = themeStats[theme];
+                const pct = Math.round((stats.owned / stats.total) * 100);
+                
+                const opt = document.createElement('option');
+                opt.value = theme;
+                opt.textContent = `${theme} [${stats.owned}/${stats.total} sets available] ${pct}%`;
+                
+                if (stats.owned === 0) {
+                    opt.style.color = '#f87171'; // Red
+                } else if (stats.owned === stats.total) {
+                    opt.style.color = '#4ade80'; // Green
+                } else {
+                    opt.style.color = '#ffffff'; // White/Inbetween
+                }
+                
+                themeFilterSelect.appendChild(opt);
+            });
+        }
+
+        function populateModelSelectOptions(preserveSelection = true) {
+            const select = document.getElementById('model-select');
+            const currentVal = select.value;
+            select.innerHTML = '<option value="">-- Choose Model --</option>';
+
+            const query = document.getElementById('model-search').value.toLowerCase().trim();
+            const sortBy = document.getElementById('sort-select').value;
+            const statusFilter = document.getElementById('status-select').value;
+            const themeFilter = document.getElementById('theme-filter').value;
+
+            // Filter models
+            let filtered = allModelsList.filter(m => {
+                // Search query
+                const searchStr = `${m.model_name} ${m.clean_name || ''} ${m.theme || ''} ${m.subtheme || ''}`.toLowerCase();
+                if (query && !searchStr.includes(query)) return false;
+
+                // Download status filter
+                if (statusFilter === 'downloaded' && !m.is_downloaded) return false;
+                if (statusFilter === 'omr' && (!m.omr_available || m.is_downloaded)) return false;
+
+                // Theme filter
+                if (themeFilter !== 'all' && m.theme !== themeFilter) return false;
+
+                return true;
+            });
+
+            // Sort models
+            filtered.sort((a, b) => {
+                if (sortBy === 'year-desc') {
+                    return (b.year || 0) - (a.year || 0);
+                } else if (sortBy === 'year-asc') {
+                    return (a.year || 0) - (b.year || 0);
+                } else if (sortBy === 'name-asc') {
+                    return (a.clean_name || '').localeCompare(b.clean_name || '');
+                } else if (sortBy === 'complexity-desc') {
+                    return (b.complexity_score || 0.0) - (a.complexity_score || 0.0);
+                }
+                return 0;
+            });
+
+            filtered.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m.model_name;
+                
+                // Add indicator badges to the option text
+                let badge = "";
+                if (m.is_downloaded) {
+                    badge = "✓ Ready";
+                } else if (m.omr_available) {
+                    badge = "☁ OMR";
+                } else {
+                    badge = "✖ Catalog";
+                }
+                
+                const yearStr = m.year ? ` (${m.year})` : "";
+                const themeStr = m.theme ? ` ; ${m.theme}` : "";
+                opt.textContent = `${m.model_name.startsWith('#') ? '' : '#'}${m.set_id || ''} - ${m.clean_name || m.model_name}${yearStr}${themeStr} [${badge}]`;
+                
+                if (preserveSelection && m.model_name === currentVal) {
+                    opt.selected = true;
+                }
+                select.appendChild(opt);
+            });
+
+            const filteredModels = filtered;
+            const totalModels = allModelsList.length;
+            const countBadge = document.getElementById('setCountLabel');
+            if (countBadge) {
+                countBadge.innerText = `Showing ${filteredModels.length} of ${totalModels} sets`;
+            }
+        }
+
+        // Add event listeners for filters
+        document.getElementById('model-search').addEventListener('input', () => populateModelSelectOptions());
+        document.getElementById('sort-select').addEventListener('change', () => populateModelSelectOptions());
+        document.getElementById('status-select').addEventListener('change', () => populateModelSelectOptions());
+        document.getElementById('theme-filter').addEventListener('change', () => populateModelSelectOptions());
+
+        // Check alternate builds and download button status when a model is selected
+        function handleModelSelection(modelName) {
+            if (!modelName) {
+                document.getElementById('download-set-btn').style.display = 'none';
+                document.getElementById('alt-build-container').style.display = 'none';
+                return;
+            }
+
+            const modelData = allModelsList.find(m => m.model_name === modelName);
+            if (!modelData) return;
+
+            // Handle alternate builds grouping
+            const setId = modelData.set_id;
+            const altBuildContainer = document.getElementById('alt-build-container');
+            const altBuildSelect = document.getElementById('alt-build-select');
+            
+            if (setId) {
+                // Find all sets sharing the same prefix/set ID (alternate builds)
+                const alternateBuilds = allModelsList.filter(m => m.set_id === setId);
+                if (alternateBuilds.length > 1) {
+                    altBuildContainer.style.display = 'block';
+                    altBuildSelect.innerHTML = '';
+                    
+                    alternateBuilds.forEach(alt => {
+                        const opt = document.createElement('option');
+                        opt.value = alt.model_name;
+                        
+                        let altType = "Main Model";
+                        const mName = alt.model_name.toLowerCase();
+                        if (mName.includes("b-model") || mName.includes("_b")) altType = "Model B";
+                        else if (mName.includes("c-model") || mName.includes("_c")) altType = "Model C";
+                        else if (mName.includes("balance") || mName.includes("tractor") || mName.includes("alternative")) altType = "Alternative Model";
+                        
+                        opt.textContent = `${altType}: ${alt.clean_name || alt.model_name}`;
+                        if (alt.model_name === modelName) {
+                            opt.selected = true;
+                        }
+                        altBuildSelect.appendChild(opt);
+                    });
+                } else {
+                    altBuildContainer.style.display = 'none';
+                }
+            } else {
+                altBuildContainer.style.display = 'none';
+            }
+
+            // Update source badge
+            const badgeEl = document.getElementById('model-source-badge');
+            if (badgeEl) {
+                const source = modelData.source_badge || "OMR";
+                badgeEl.innerText = source;
+                badgeEl.style.display = "inline-block";
+                
+                if (source === "OMR") {
+                    badgeEl.style.background = "#ff9900";
+                    badgeEl.style.color = "#000";
+                } else if (source === "EUROBRICKS") {
+                    badgeEl.style.background = "#3b82f6";
+                    badgeEl.style.color = "#fff";
+                } else if (source === "STUDIO") {
+                    badgeEl.style.background = "#ec4899";
+                    badgeEl.style.color = "#fff";
+                } else if (source === "MECABRICKS") {
+                    badgeEl.style.background = "#10b981";
+                    badgeEl.style.color = "#fff";
+                } else {
+                    badgeEl.style.background = "#6b7280";
+                    badgeEl.style.color = "#fff";
+                }
+            }
+
+            // Check download status
+            const downloadBtn = document.getElementById('download-set-btn');
+            if (modelData.is_downloaded) {
+                downloadBtn.style.display = 'none';
+                loadInstancedLDrawModel(modelName);
+            } else {
+                if (modelData.omr_available) {
+                    downloadBtn.style.display = 'block';
+                    downloadBtn.innerText = `📥 Download & Render ${modelData.set_id || ''}`;
+                } else {
+                    downloadBtn.style.display = 'none';
+                }
+                
+                // Clear previous scene so we don't display stale model
+                scene.remove(activeBricksGroup);
+                activeBricksGroup = new THREE.Group();
+                scene.add(activeBricksGroup);
+                
+                const statusTag = document.getElementById('engine-status');
+                if (statusTag) {
+                    statusTag.innerHTML = '<span style="color:#ff9900; font-weight:bold;">Available to download from OMR</span>';
+                }
+            }
+        }
+
+        // On-demand OMR downloader trigger
+        document.getElementById('download-set-btn').addEventListener('click', async () => {
+            const select = document.getElementById('model-select');
+            const modelName = select.value;
+            if (!modelName) return;
+
+            const modelData = allModelsList.find(m => m.model_name === modelName);
+            if (!modelData) return;
+
+            const downloadBtn = document.getElementById('download-set-btn');
+            const progressContainer = document.getElementById('download-progress-container');
+            const progressBar = document.getElementById('download-progress-bar');
+            const progressPercentage = document.getElementById('download-percentage');
+            const progressTitle = document.getElementById('download-progress-title');
+
+            downloadBtn.disabled = true;
+            downloadBtn.innerText = "📥 Downloading OMR payload...";
+            
+            if (progressContainer) {
+                progressTitle.innerText = `Downloading & Ingesting Set #${modelData.set_id}...`;
+                progressContainer.style.display = 'block';
+                progressBar.style.width = '20%';
+                progressPercentage.innerText = '20%';
+            }
+
+            try {
+                // Trigger POST to start the JIT download and ingestion
+                progressBar.style.width = '45%';
+                progressPercentage.innerText = '45%';
+                
+                const res = await fetch(`/api/models/${encodeURIComponent(modelName)}/download`, {
+                    method: 'POST'
+                });
+                
+                if (!res.ok) {
+                    const detail = await res.text();
+                    throw new Error(detail || "Download failed.");
+                }
+                
+                progressBar.style.width = '85%';
+                progressPercentage.innerText = '85%';
+                
+                const data = await res.json();
+                
+                progressBar.style.width = '100%';
+                progressPercentage.innerText = '100%';
+                
+                // Mark as downloaded in client cache
+                modelData.is_downloaded = true;
+                
+                setTimeout(() => {
+                    if (progressContainer) progressContainer.style.display = 'none';
+                    downloadBtn.disabled = false;
+                    downloadBtn.style.display = 'none';
+                    
+                    // Reload options list and load model
+                    populateModelSelectOptions(true);
+                    loadInstancedLDrawModel(modelName);
+                }, 400);
+                
+            } catch (err) {
+                showError(`Failed to download OMR model: ${err.message}`, err);
+                downloadBtn.disabled = false;
+                downloadBtn.innerText = "📥 Retry Download";
+                if (progressContainer) progressContainer.style.display = 'none';
+            }
+        });
+
+        // Listeners for alternate build selection changes
+        document.getElementById('alt-build-select').addEventListener('change', (e) => {
+            const select = document.getElementById('model-select');
+            select.value = e.target.value;
+            handleModelSelection(e.target.value);
+        });
+
+        // Fetch Ingested Models List
+        async function loadModelList() {
+            try {
+                const recentOnly = document.getElementById('recent-only-chk').checked;
+                const source = document.getElementById('sourceFilter').value;
+                let url = `/api/models?recent_only=${recentOnly}`;
+                if (source !== 'all') {
+                    url += `&source=${source}`;
+                }
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+                const data = await res.json();
+                allModelsList = data.models || [];
+                
+                populateThemeFilter();
+                populateModelSelectOptions();
+
+                // Auto-load the first downloaded model if available
+                if (allModelsList.length > 0) {
+                    const select = document.getElementById('model-select');
+                    // Find a classic iconic model that is already downloaded
+                    const defaultModel = allModelsList.find(m => m.is_downloaded && (m.model_name.includes("Speedster") || m.model_name.includes("speedster") || m.model_name.includes("Star Destroyer") || m.model_name.includes("Falcon"))) 
+                                      || allModelsList.find(m => m.is_downloaded)
+                                      || allModelsList[0];
+                                      
+                    select.value = defaultModel.model_name;
+                    handleModelSelection(defaultModel.model_name);
+                }
+            } catch (err) {
+                showError("Failed to load model list from server: " + err.message, err);
+            }
+        }
+
+        document.getElementById('recent-only-chk').addEventListener('change', loadModelList);
+        document.getElementById('sourceFilter').addEventListener('change', loadModelList);
+
+        document.getElementById('model-select').addEventListener('change', (e) => {
+            handleModelSelection(e.target.value);
+        });
+
+        loadModelList();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            const elapsedTime = clock.getElapsedTime();
+
+            // Modulate emissive intensity for a calm, breathing glow effect on highlighted parts
+            activeBricksGroup.traverse((child) => {
+                if (child.isInstancedMesh && child.userData.isHighlighted) {
+                    if (child.material && child.material.emissive) {
+                        // Smooth breathing pulse between 4.0 (soft glow) and 8.0 (stronger bloom) at ~0.24Hz
+                        // Kept strictly above 2.0 threshold to prevent hard pop-off flashing.
+                        child.material.emissiveIntensity = 6.0 + Math.sin(elapsedTime * 1.5) * 2.0;
+                    }
+                }
+            });
+
+            if (composer) {
+                composer.render();
+            } else {
+                renderer.render(scene, camera);
+            }
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            if (composer) {
+                composer.setSize(window.innerWidth, window.innerHeight);
+            }
+        });
+
+        // 4. Raycaster & Bidirectional BOM Interaction Setup
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let isDragging = false;
+        let startX = 0;
+        let startY = 0;
+
+        renderer.domElement.addEventListener('mousedown', (event) => {
+            isDragging = false;
+            startX = event.clientX;
+            startY = event.clientY;
+        });
+
+        renderer.domElement.addEventListener('mouseup', (event) => {
+            const deltaX = Math.abs(event.clientX - startX);
+            const deltaY = Math.abs(event.clientY - startY);
+            if (deltaX > 3 || deltaY > 3) {
+                isDragging = true;
+            }
+        });
+
+        renderer.domElement.addEventListener('click', (event) => {
+            if (isDragging) return; // Skip clicks if orbiting/dragging camera
+
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            // Raycast only against instanced meshes in our active model group
+            const intersects = raycaster.intersectObjects(activeBricksGroup.children, true);
+            if (intersects.length > 0) {
+                const hitObject = intersects[0].object;
+                if (hitObject.isInstancedMesh && hitObject.userData.partId) {
+                    const partId = hitObject.userData.partId;
+
+                    // Toggle or highlight in the 3D scene
+                    highlightPart(partId);
+
+                    // Sync state to BOM UI components
+                    const bomModal = document.getElementById('bom-modal');
+                    if (highlightedPartId === partId) {
+                        // Open the BOM Drawer Modal if it's currently closed
+                        if (bomModal && !bomModal.classList.contains('open')) {
+                            bomModal.classList.add('open');
+                        }
+
+                        // Clear any previous BOM card selections
+                        document.querySelectorAll('.bom-item').forEach(el => {
+                            el.classList.remove('active-sparkle-border');
+                        });
+
+                        // Select the DOM card and scroll it to the center of view
+                        const domElement = document.getElementById(`bom-item-${partId}`);
+                        if (domElement) {
+                            domElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            domElement.classList.add('active-sparkle-border');
+                        }
+                    } else {
+                        // Toggled highlight off
+                        document.querySelectorAll('.bom-item').forEach(el => {
+                            el.classList.remove('active-sparkle-border');
+                        });
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>

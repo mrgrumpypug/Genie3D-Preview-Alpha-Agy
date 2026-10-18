@@ -1,0 +1,531 @@
+"""File-backed project library. Removal moves one validated project to local trash."""
+import json
+import os
+import re
+import shutil
+import tempfile
+import uuid
+import zipfile
+import io
+import threading
+from functools import lru_cache
+from pathlib import Path
+import time
+import urllib.parse
+from typing import Optional, List
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+
+router = APIRouter(prefix="/project/library")
+_thumbnail_lock = threading.Lock()
+
+
+@lru_cache(maxsize=64)
+def subject_thumbnail(path: str, modified_ns: int, size: int) -> bytes:
+    """Read saved assets only; never run segmentation when browsing projects."""
+    from PIL import Image, ImageChops
+    with zipfile.ZipFile(path) as archive:
+        def read(entry, limit):
+            info = archive.getinfo(entry)
+            if info.file_size > limit:
+                raise ValueError("Thumbnail asset exceeds preview limit")
+            return archive.read(info)
+
+        document = json.loads(read("project.json", 16 * 1024 * 1024))
+        concepts = document.get("concepts", [])
+        concept = next((c for c in concepts if c.get("id") == document.get("active_concept_id")), None)
+        concept = concept or (concepts[-1] if concepts else {})
+        source = document.get("source", {})
+        image_path = concept.get("path") or source.get("original")
+        mask_path = concept.get("mask_path") if concept.get("path") else source.get("mask")
+        if not image_path:
+            image_path = next((m["preview_path"] for m in reversed(document.get("meshes", [])) if m.get("preview_path")), None)
+        if not image_path:
+            raise ValueError("No saved preview image")
+
+        def decode(entry):
+            with Image.open(io.BytesIO(read(entry, 32 * 1024 * 1024))) as image:
+                if image.width * image.height > 25_000_000:
+                    raise ValueError("Image exceeds preview pixel limit")
+                image.thumbnail((768, 768), Image.Resampling.LANCZOS)
+                return image.copy()
+
+        image = decode(image_path).convert("RGBA")
+        if mask_path:
+            mask = decode(mask_path)
+            # Editor masks are RGBA cutouts; legacy binary masks use luminance.
+            alpha = mask.getchannel("A") if "A" in mask.getbands() else mask.convert("L")
+            alpha = alpha.resize(image.size, Image.Resampling.LANCZOS)
+            image.putalpha(ImageChops.multiply(image.getchannel("A"), alpha))
+        bounds = image.getchannel("A").getbbox()
+        if not bounds:
+            raise ValueError("Subject mask is empty")
+        image = image.crop(bounds)
+        image.thumbnail((240, 180), Image.Resampling.LANCZOS)
+        output = io.BytesIO()
+        image.save(output, "PNG")
+        return output.getvalue()
+
+
+@router.get("/thumbnail")
+def read_thumbnail(path: str, revision: str = ""):
+    try:
+        source = project_file(path)
+        stat = source.stat()
+        with _thumbnail_lock:
+            png = subject_thumbnail(str(source), stat.st_mtime_ns, stat.st_size)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=0, must-revalidate"})
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
+        raise HTTPException(404, str(error))
+
+
+def project_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_absolute() or path.suffix.lower() != ".genie3d" or path.is_symlink():
+        raise ValueError("Choose a saved .genie3d project file.")
+    path = path.resolve(strict=True)
+    if not path.is_file():
+        raise ValueError("Project file is missing.")
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo("manifest.json")
+        if info.file_size > 1024 * 1024:
+            raise ValueError("Invalid project manifest.")
+        manifest = json.loads(archive.read(info))
+        if manifest.get("format") != "Genie3D Project" or "project.json" not in archive.namelist():
+            raise ValueError("Invalid project container.")
+    return path
+
+
+def item(path: Path) -> dict:
+    stat = path.stat()
+    return dict(id=str(path).casefold(), path=str(path), name=path.stem,
+                modifiedAt=stat.st_mtime * 1000, createdAt=stat.st_ctime * 1000)
+
+
+def clean_name(name: str) -> str:
+    name = name.strip()
+    if not name or len(name) > 120 or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith((".", " ")):
+        raise ValueError("Use 1–120 characters without filename punctuation or trailing dots.")
+    if name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
+        raise ValueError("That name is reserved by Windows.")
+    return name
+
+
+@router.post("/list")
+def list_projects(folder: str = Form(""), known_paths: str = Form("[]")):
+    try:
+        known = json.loads(known_paths)
+        if not isinstance(known, list) or len(known) > 2000 or any(not isinstance(p, str) for p in known):
+            raise ValueError("Invalid project list.")
+        root = Path(folder) if folder else Path.home() / "Documents" / "Genie 3D" / "Projects"
+        if not root.is_absolute():
+            raise ValueError("Project folder must be absolute.")
+        candidates = [*root.glob("*.genie3d"), *(Path(p) for p in known)]
+        projects = {}
+        for candidate in candidates:
+            try:
+                entry = item(project_file(str(candidate)))
+                projects[entry["id"]] = entry
+            except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+                continue
+        return {"projects": list(projects.values()), "folder": str(root)}
+    except (ValueError, OSError) as error:
+        raise HTTPException(422, str(error))
+
+
+@router.get("/file")
+def read_project(path: str):
+    try:
+        source = project_file(path)
+        return FileResponse(source, filename=source.name, media_type="application/octet-stream")
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        raise HTTPException(404, str(error))
+
+
+@router.post("/rename")
+def rename_project(path: str = Form(...), name: str = Form(...)):
+    try:
+        source = project_file(path)
+        destination = source.with_name(clean_name(name) + ".genie3d")
+        if source == destination:
+            return item(source)
+        if destination.exists():
+            raise ValueError("A project with that name already exists.")
+        # Keep the document title consistent when opened through File > Open too.
+        # Stream assets through disk; never load the whole mesh history into RAM.
+        fd, temporary = tempfile.mkstemp(prefix=".rename-", suffix=".tmp", dir=source.parent)
+        os.close(fd)
+        try:
+            with zipfile.ZipFile(source) as original, zipfile.ZipFile(temporary, "w", allowZip64=True) as updated:
+                for info in original.infolist():
+                    if info.filename == "project.json":
+                        if info.file_size > 16 * 1024 * 1024:
+                            raise ValueError("Project metadata is too large.")
+                        document = json.loads(original.read(info))
+                        document["name"] = name.strip()
+                        updated.writestr(info, json.dumps(document))
+                    else:
+                        with original.open(info) as reader, updated.open(info, "w", force_zip64=True) as writer:
+                            shutil.copyfileobj(reader, writer, 1024 * 1024)
+            # Exclusively publish the new name. Original survives any conversion error.
+            if os.name == "nt":
+                Path(temporary).rename(destination)
+            else:
+                os.link(temporary, destination)
+            try:
+                source.unlink()
+            except OSError:
+                destination.unlink()
+                raise
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return item(destination)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        raise HTTPException(409, str(error))
+
+
+@router.post("/delete")
+def delete_project(path: str = Form(...)):
+    try:
+        source = project_file(path)
+        trash = source.parent / ".trash"
+        if trash.is_symlink():
+            raise ValueError("Project trash must be a local directory.")
+        trash.mkdir(exist_ok=True)
+        destination = trash / f"{source.stem}-{uuid.uuid4().hex}.genie3d"
+        source.rename(destination)
+        return {"status": "deleted", "trash_path": str(destination)}
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        raise HTTPException(409, str(error))
+
+
+@router.post("/trash/list")
+def list_trash(folder: str = Form("")):
+    try:
+        root = Path(folder) if folder else Path.home() / "Documents" / "Genie 3D" / "Projects"
+        trash = root / ".trash"
+        items = []
+        if trash.is_dir():
+            for p in trash.glob("*.genie3d"):
+                try:
+                    stem = p.stem
+                    m = re.match(r"^(.*?)-[0-9a-f]{32}$", stem, re.IGNORECASE)
+                    orig_name = m.group(1) if m else stem
+                    stat = p.stat()
+                    items.append({
+                        "id": str(p).casefold(),
+                        "path": str(p),
+                        "name": orig_name.replace("_", " "),
+                        "rawName": orig_name,
+                        "deletedAt": stat.st_mtime * 1000,
+                        "size": stat.st_size
+                    })
+                except OSError:
+                    continue
+        items.sort(key=lambda x: x["deletedAt"], reverse=True)
+        return {"items": items, "count": len(items)}
+    except Exception as error:
+        raise HTTPException(500, str(error))
+
+
+@router.post("/trash/restore")
+def restore_trash(path: str = Form(...)):
+    try:
+        p = Path(path)
+        if not p.is_file() or p.suffix.lower() != ".genie3d":
+            raise ValueError("Choose a valid trash file.")
+        parent_projects = p.parent.parent
+        stem = p.stem
+        m = re.match(r"^(.*?)-[0-9a-f]{32}$", stem, re.IGNORECASE)
+        base_name = m.group(1) if m else stem
+        target = parent_projects / f"{base_name}.genie3d"
+        count = 1
+        while target.exists():
+            target = parent_projects / f"{base_name} ({count}).genie3d"
+            count += 1
+        p.rename(target)
+        return item(target)
+    except Exception as error:
+        raise HTTPException(409, str(error))
+
+
+@router.post("/trash/empty")
+def empty_trash(folder: str = Form("")):
+    try:
+        root = Path(folder) if folder else Path.home() / "Documents" / "Genie 3D" / "Projects"
+        trash = root / ".trash"
+        deleted_count = 0
+        if trash.is_dir():
+            for p in trash.glob("*.genie3d"):
+                try:
+                    p.unlink()
+                    deleted_count += 1
+                except OSError:
+                    continue
+        return {"status": "ok", "deleted_count": deleted_count}
+    except Exception as error:
+        raise HTTPException(500, str(error))
+
+
+@router.get("/autosave/check")
+def check_autosave(folder: str = ""):
+    try:
+        root = Path(folder) if folder else Path.home() / "Documents" / "Genie 3D" / "Projects"
+        autosave = root / ".autosave" / "autosave.genie3d"
+        if not autosave.is_file():
+            return {"hasAutosave": False}
+        stat = autosave.stat()
+        with zipfile.ZipFile(autosave) as archive:
+            info = archive.getinfo("project.json")
+            doc = json.loads(archive.read(info))
+            name = doc.get("name", "Untitled project")
+        return {
+            "hasAutosave": True,
+            "path": str(autosave),
+            "name": name,
+            "modifiedAt": stat.st_mtime * 1000
+        }
+    except Exception:
+        return {"hasAutosave": False}
+
+
+@router.post("/autosave/discard")
+def discard_autosave(folder: str = Form("")):
+    try:
+        root = Path(folder) if folder else Path.home() / "Documents" / "Genie 3D" / "Projects"
+        autosave = root / ".autosave" / "autosave.genie3d"
+        if autosave.is_file():
+            autosave.unlink()
+        return {"status": "ok"}
+    except Exception as error:
+        raise HTTPException(500, str(error))
+
+
+# ── Media & Asset Library ────────────────────────────────────────────────────
+
+from genie3d_api.runtime_paths import OUTPUT
+_MEDIA_DIR = OUTPUT / 'media_library'
+
+
+_media_lock = threading.RLock()
+_MEDIA_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
+
+
+def _get_file_hash(content: bytes) -> str:
+    """Stable photo identity, independent of filename and embedded metadata."""
+    import hashlib
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            image = ImageOps.exif_transpose(image).convert('RGBA')
+            digest = hashlib.sha256(str(image.size).encode() + image.tobytes())
+            return digest.hexdigest()
+    except (UnidentifiedImageError, OSError, ValueError):
+        return hashlib.sha256(content).hexdigest()
+
+
+def _read_media_index():
+    try:
+        return json.loads((_MEDIA_DIR / '.metadata.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {'version': 1, 'files': {}, 'assets': {}, 'projects': {}}
+
+
+def _write_media_index(index):
+    _MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = _MEDIA_DIR / '.metadata.tmp'
+    temporary.write_text(json.dumps(index, ensure_ascii=False), encoding='utf-8')
+    os.replace(temporary, _MEDIA_DIR / '.metadata.json')
+
+
+def _index_media_files(index):
+    """Adopt legacy files without deleting them; cache identities by file revision."""
+    files = index['files']
+    present = set()
+    for path in sorted(_MEDIA_DIR.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in _MEDIA_EXTENSIONS:
+            continue
+        present.add(path.name)
+        stat = path.stat()
+        revision = [stat.st_size, stat.st_mtime_ns]
+        if files.get(path.name, {}).get('revision') != revision:
+            files[path.name] = {'id': _get_file_hash(path.read_bytes()), 'revision': revision}
+    for name in set(files) - present:
+        del files[name]
+
+
+def _register_media(index, content, name, role='original', reference=None):
+    identity = _get_file_hash(content)
+    asset = index['assets'].setdefault(identity, {'roles': [], 'references': []})
+    if role not in asset['roles']:
+        asset['roles'].append(role)
+    if reference and reference not in asset['references']:
+        asset['references'].append(reference)
+    # Derivatives are provenance only, never new library files.
+    if role != 'original':
+        return identity
+    existing = next((name for name, info in index['files'].items() if info['id'] == identity), None)
+    if existing:
+        return identity
+    safe_name = Path(name.replace('\\', '/')).name
+    if Path(safe_name).suffix.lower() not in _MEDIA_EXTENSIONS:
+        safe_name += '.png'
+    target = _MEDIA_DIR / safe_name
+    if target.exists():
+        target = target.with_name(f'{target.stem}_{identity[:12]}{target.suffix}')
+    target.write_bytes(content)
+    stat = target.stat()
+    index['files'][target.name] = {'id': identity, 'revision': [stat.st_size, stat.st_mtime_ns]}
+    return identity
+
+
+def extract_pictures_from_archive(project_path: Path, stem: Optional[str] = None):
+    """Use archive metadata to relate originals/derivatives to shared photo identities."""
+    with _media_lock:
+        _MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+        index = _read_media_index()
+        _index_media_files(index)
+        try:
+            stat = project_path.stat()
+            project_key = str(project_path.resolve())
+            revision = [stat.st_size, stat.st_mtime_ns]
+            if index['projects'].get(project_key) == revision:
+                return
+            with zipfile.ZipFile(project_path) as archive:
+                names = set(archive.namelist())
+                document = json.loads(archive.read('project.json')) if 'project.json' in names else {}
+                source = document.get('source', {})
+                originals = set()
+                derivatives = set()
+                if source.get('original'):
+                    originals.add(source['original'])
+                elif 'source/original.png' in names:
+                    originals.add('source/original.png')
+                for entry in document.get('multi_sources', []):
+                    if entry.get('path'):
+                        (derivatives if entry.get('role') in ('mask', 'masked', 'edited') else originals).add(entry['path'])
+                for entry in document.get('concepts', []):
+                    if entry.get('path'):
+                        originals.add(entry['path'])
+                    derivatives.update(entry.get(key) for key in ('mask_path', 'edited_path', 'preview_path') if entry.get(key))
+                derivatives.update(source.get(key) for key in ('mask', 'edited') if source.get(key))
+                # Legacy archives still have explicit source/concept conventions.
+                originals.update(n for n in names if n.startswith('source/original') or (n.startswith('concepts/') and n.endswith('/image.png')))
+                if document.get('multi_sources'):
+                    # Multi-photo projects save the reconstruction cutout in the
+                    # single-source slot; multi_sources owns the original inputs.
+                    reconstruction_previews = {n for n in originals if n.startswith('source/')}
+                    originals.difference_update(reconstruction_previews)
+                    derivatives.update(reconstruction_previews)
+                derivatives.update(n for n in names if n.startswith(('source/', 'multi/', 'concepts/')) and Path(n).suffix.lower() in _MEDIA_EXTENSIONS and n not in originals)
+                for entry in sorted(originals | derivatives):
+                    if entry not in names:
+                        continue
+                    role = 'original' if entry in originals else 'derivative'
+                    ref = {'project': project_key, 'entry': entry, 'role': role}
+                    base = re.sub(r'[<>:"/\\|?*\s]+', '_', stem or project_path.stem)
+                    filename = f'{base}_source{Path(entry).suffix}' if entry.startswith('source/original') else f'{base}_{Path(entry).name}'
+                    _register_media(index, archive.read(entry), filename, role, ref)
+            index['projects'][project_key] = revision
+            _write_media_index(index)
+        except (OSError, ValueError, zipfile.BadZipFile, KeyError):
+            # A single unavailable/malformed project must not prevent library access.
+            return
+
+
+def _sync_project_pictures_to_library(specific_path: Optional[Path] = None):
+    if specific_path and specific_path.is_file():
+        extract_pictures_from_archive(specific_path)
+        return
+    projects_dir = Path.home() / 'Documents' / 'Genie 3D' / 'Projects'
+    if projects_dir.is_dir():
+        for project_path in projects_dir.glob('*.genie3d'):
+            extract_pictures_from_archive(project_path)
+
+
+def _ensure_media_library():
+    _MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    _sync_project_pictures_to_library()
+
+
+def _media_items(index):
+    items = []
+    seen = set()
+    for name, info in index['files'].items():
+        identity = info['id']
+        roles = index['assets'].get(identity, {}).get('roles', [])
+        if identity in seen or (roles and 'original' not in roles):
+            continue
+        path = _MEDIA_DIR / name
+        if not path.is_file():
+            continue
+        seen.add(identity)
+        stat = path.stat()
+        items.append({'id': identity, 'name': name, 'path': str(path),
+                      'url': f'http://127.0.0.1:8765/project/library/media/file?name={urllib.parse.quote(name)}',
+                      'size': stat.st_size, 'modifiedAt': int(stat.st_mtime * 1000), 'role': 'original'})
+    return sorted(items, key=lambda item: item['modifiedAt'], reverse=True)
+
+
+@router.get('/media/list')
+def list_media():
+    with _media_lock:
+        _ensure_media_library()
+        index = _read_media_index()
+        _index_media_files(index)
+        _write_media_index(index)
+        items = _media_items(index)
+        return {'items': items, 'count': len(items)}
+
+
+@router.get("/media/file")
+def get_media_file(name: str):
+    _ensure_media_library()
+    safe_name = os.path.basename(name)
+    target = _MEDIA_DIR / safe_name
+    if not target.is_file():
+        raise HTTPException(404, "Media file not found")
+    media_type = {".png": "image/png", ".webp": "image/webp"}.get(target.suffix.lower(), "image/jpeg")
+    return FileResponse(
+        target,
+        media_type=media_type,
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+            "Access-Control-Allow-Headers": "*",
+            "Access-Control-Expose-Headers": "*",
+            "Vary": "Origin",
+            "Cache-Control": "no-cache, must-revalidate",
+        },
+    )
+
+
+@router.post('/media/save')
+async def save_media(file: UploadFile = File(...)):
+    content = await file.read()
+    with _media_lock:
+        _ensure_media_library()
+        index = _read_media_index()
+        _index_media_files(index)
+        identity = _register_media(index, content, file.filename or 'upload.jpg', reference={'origin': 'import'})
+        _write_media_index(index)
+        return {'status': 'ok', 'item': next(item for item in _media_items(index) if item['id'] == identity)}
+
+
+@router.post('/media/delete')
+def delete_media(name: str = Form(...)):
+    with _media_lock:
+        _ensure_media_library()
+        index = _read_media_index()
+        _index_media_files(index)
+        identity = index['files'].get(os.path.basename(name), {}).get('id')
+        # Remove the entire library identity so hidden legacy duplicates cannot reappear.
+        # Saved project archives remain independent and keep their photo bytes.
+        for filename, info in list(index['files'].items()):
+            if info['id'] == identity:
+                (_MEDIA_DIR / filename).unlink(missing_ok=True)
+                del index['files'][filename]
+        _write_media_index(index)
+    return {'status': 'ok'}
