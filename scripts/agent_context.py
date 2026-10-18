@@ -5,6 +5,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -35,13 +36,17 @@ SOURCE_FILES = ("launch.ps1", "start_services.ps1", "requirements.txt",
 def sources():
     paths = {ROOT / name for name in SOURCE_FILES if (ROOT / name).is_file()}
     for name in SOURCE_DIRS:
-        paths.update(p for p in (ROOT / name).rglob("*")
-                     if p.is_file() and p.suffix in SUFFIXES and "__pycache__" not in p.parts)
+        for directory, children, files in os.walk(ROOT / name):
+            children[:] = [child for child in children if child != '__pycache__'
+                           and not (Path(directory) == ROOT / 'genie3d_api' and child == 'models')]
+            paths.update(Path(directory) / file for file in files if Path(file).suffix in SUFFIXES)
     return sorted(paths)
 
 
 def fingerprints():
-    return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+    # Git can convert source line endings on Windows. Track semantic text drift,
+    # while model/vendor integrity checks continue to hash exact original bytes.
+    return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
             for p in sources()}
 
 

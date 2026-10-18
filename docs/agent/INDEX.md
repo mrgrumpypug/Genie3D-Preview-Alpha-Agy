@@ -35,7 +35,7 @@ python scripts/agent_context.py refresh
 
 Topics: `overview`, `backend`, `frontend`, `operations`, `providers`. Packets print curated text to stdout, with a default 24,000-character ceiling. Oversized packets fail rather than silently omit instructions. A character count is not an exact model token count. Redirect to a local temporary file when useful; avoid saving duplicate packets as maintained documentation.
 
-`refresh` rebuilds route/file inventory and SHA-256 fingerprints of active source/configuration code. It does not import the app or record configuration values. Review affected docs **before** refreshing: a new fingerprint only acknowledges a baseline, not correctness. `check` detects drift, missing local links in maintained docs, and excessive entry-point size. It does not audit runtime behavior.
+`refresh` rebuilds route/file inventory and SHA-256 fingerprints of active source/configuration code, normalizing CRLF to LF for Windows clone portability. Downloaded `genie3d_api/models` code is excluded; model/vendor integrity checks separately require exact bytes. It does not import the app or record configuration values. Review affected docs **before** refreshing: a new fingerprint only acknowledges a baseline, not correctness. `check` detects drift, missing local links in maintained docs, and excessive entry-point size. It does not audit runtime behavior.
 
 ## Moving between IDEs and providers
 

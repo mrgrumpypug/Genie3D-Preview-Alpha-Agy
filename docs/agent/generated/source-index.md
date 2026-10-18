@@ -204,9 +204,6 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d_api/hunyuan_memory.py`
 - `genie3d_api/installer_setup.py`
 - `genie3d_api/isolated_worker.py`
-- `genie3d_api/models/birefnet/models--ZhengPeng7--BiRefNet/snapshots/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/birefnet.py`
-- `genie3d_api/models/birefnet/models--ZhengPeng7--BiRefNet/snapshots/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/BiRefNet_config.py`
-- `genie3d_api/models/birefnet/models--ZhengPeng7--BiRefNet/snapshots/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/config.json`
 - `genie3d_api/normal_estimator.py`
 - `genie3d_api/orchestrator/__init__.py`
 - `genie3d_api/orchestrator/base_adapter.py`

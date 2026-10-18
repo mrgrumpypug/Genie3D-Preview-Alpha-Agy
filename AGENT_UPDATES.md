@@ -897,3 +897,7 @@ Task record:
 ## 2026-10-18 — Codex Preview Alpha — source published and audit complete
 - New private origin Genie3D-Preview-Alpha/main created; initial remote/local tree7294ca92 matches. Legacy checkpoint also pushed; all original local history preserved. Full workspace audit124.33GiB logical, zero links/errors and four internal configured paths. Protected folders untouched; no deletion.
 - Preview title labels, source preparation helper, storage/dependency guide and installer report written. Frontend build/37 focused Python tests/vendor parity check PASS. Current full40step/256 shape worker active under output/verification/preview-alpha-shape-20261018-a (session60696); user freed RAM, initial admission4.10GiB. Next full inference/reopen, DA3 verification and bounded cleanup only after gates.
+
+## 2026-10-18 — Codex Preview Alpha — fresh clone portability fixes
+- Fresh clone exposed vendor CRLF conversion breaking exact provenance. .gitattributes now preserves raw vendor bytes; restaged original snapshot bytes (no code changes), committed/pushed d17cf7f. Second real remote clone materialized155 vendor files and parity check PASS.
+- Fresh-clone context check then exposed mixed source line endings and three downloaded BiRefNet cache files in the source baseline. Harness now normalizes source CRLF and prunes downloaded API model caches; exact model/vendor checks unchanged. Added two behavioral portability regressions. All13 mandatory model file hashes PASS. Real shape worker still active (40steps/256); no deletion.

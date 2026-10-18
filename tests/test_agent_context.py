@@ -47,6 +47,17 @@ class ContextHarnessTests(unittest.TestCase):
         (self.root / "README.md").write_text("[bad](missing.md)")
         self.assertIn("Broken local link", self.run_tool("check").stderr)
 
+    def test_windows_clone_line_endings_preserve_source_fingerprints(self):
+        source = self.root / 'genie3d_api/server.py'
+        source.write_bytes(source.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
+        self.assertEqual(self.run_tool('check').returncode, 0)
+
+    def test_downloaded_model_code_is_not_source_baseline(self):
+        cached = self.root / 'genie3d_api/models/birefnet/private-cache.py'
+        cached.parent.mkdir(parents=True)
+        cached.write_text('# downloaded model code, absent from fresh clones\n')
+        self.assertEqual(self.run_tool('check').returncode, 0)
+
     def test_packet_budget_does_not_emit_partial_context(self):
         self.assertEqual(self.run_tool("packet").returncode, 0)
         result = self.run_tool("packet", "--max-chars", "1")
