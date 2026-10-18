@@ -901,3 +901,7 @@ Task record:
 ## 2026-10-18 — Codex Preview Alpha — fresh clone portability fixes
 - Fresh clone exposed vendor CRLF conversion breaking exact provenance. .gitattributes now preserves raw vendor bytes; restaged original snapshot bytes (no code changes), committed/pushed d17cf7f. Second real remote clone materialized155 vendor files and parity check PASS.
 - Fresh-clone context check then exposed mixed source line endings and three downloaded BiRefNet cache files in the source baseline. Harness now normalizes source CRLF and prunes downloaded API model caches; exact model/vendor checks unchanged. Added two behavioral portability regressions. All13 mandatory model file hashes PASS. Real shape worker still active (40steps/256); no deletion.
+
+## 2026-10-18 — Codex Preview Alpha — verification and cleanup plan
+- Fresh remote clone b source/vendor hydration and context267 checks PASS without baseline refresh. Six context-harness tests PASS via direct script (host unittest module form initially hit a tests-namespace import error). Local/GitHub main517413f equality/private status verified.
+- Both original+converted Hunyuan pairs have pinned hashes; current loader and installer reuse require only retained converted copies. Planned explicit cleanup: two redundant CKPT containers, obsolete target/multiview-fix and idle debug incremental cache, about20.76GiB logical. No removal until real shape/reopen and DA3 gates pass. Installer runtime/stages/projects and all old/protected folders retained.
