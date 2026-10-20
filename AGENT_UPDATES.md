@@ -947,3 +947,7 @@ Task record:
 - Active TREE3 independent of three desktop old folders; archive backup should be retained. Nothing deleted or source/UI changed. Task/guide/state/changelog corrected to user-confirmed cloud presence. No backup check remains authorized/pending; rectangle bug remains separate and unresolved.
 
 - Record correction: optional local MD5 had already completed when stop was delivered; exit0/hash recorded in task. No further hashing or cloud comparison performed.
+
+## 2026-10-20 — Codex — rectangle diagnosis resumed, no speculative patch
+- Re-read current pointer controller, React surface/rendering, global events/styles and native drag configuration; source contains marquee state/rendering and13 controller checks still PASS. No claim of native success. No source/UI changes or visual automation.
+- Current routes intentionally skip marquee on selected-body native drag and checkbox sweep; ordinary unselected/blank drag should publish it. Need actual symptom distinction before assigning root cause: photos selecting invisibly vs no selection. Async question sent; awaiting user response. Old folders ruled out by completed audit. Owned task2026-10-20-media-box-selection updated; next trace relevant native event/render path based on answer, not another unsupported fix.

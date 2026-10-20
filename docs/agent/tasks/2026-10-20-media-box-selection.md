@@ -36,3 +36,12 @@
 - PASS24 focused controller/library checks; PASS frontend build (existing warnings only); PASS context267 and diff checks.
 - Source review confirms selection slot is out of normal layout and existing toolbar retains its dimensions; long press no longer changes marquee kind. Tests verify long-press selection then non-null box on movement, capture before movement, and selected-body native transfer exemption.
 - No UI automation performed. User visual/native acceptance is explicitly pending; no success claim for the running native UI. Source/docs ready for logical Guardian checkpoint. No owned background process. Next: user checks normal/held drag and spacing in their native app; inspect concrete event evidence if still failing.
+
+## Resumed: rectangle still absent after independence audit
+- Status: active; owner Codex. User asks to resume selection diagnosis; no old-folder cause found. Current baseline clean main7ddf6da. No backup checks or UI visual automation.
+- Re-read gesture/rendering/global event code. Need distinguish photos selected without overlay from gestures never starting; async question sent. Next reproduce actual integration failure internally before further patch. Earlier controller tests alone missed user's native failure; do not claim native success from them.
+
+## Diagnosis checkpoint
+- Current source traced through controller, ProjectHubContent, main/global pointer/drag handling, hover preview, global CSS and Tauri drag configuration. No proven remaining root cause. Existing13 controller tests PASS; they do not reproduce the native failure.
+- Normal blank/unselected-card drags publish marquee; selected bodies intentionally bypass it for native transfer, and check circles sweep. Rendering still uses a positioned rectangle inside the scroll/fade surface. Need know whether native photos select at all to separate event-route failure from missing overlay.
+- No source change or UI automation. Waiting for user's async symptom answer; next isolate that event/render path before patching. Earlier claims about hold timer/gutters were insufficient to establish the remaining defect.
