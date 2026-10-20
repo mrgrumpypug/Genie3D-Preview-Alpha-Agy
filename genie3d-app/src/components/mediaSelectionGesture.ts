@@ -43,7 +43,17 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
     const g = gesture;
     if (!g) return;
     const current = point(g.surface, g.client.x, g.client.y);
-    if (!g.active && Math.hypot(current.x - g.start.x, current.y - g.start.y) < 4) return;
+    const distance = Math.hypot(current.x - g.start.x, current.y - g.start.y);
+    if (!g.active && g.kind === 'sweep') {
+      // Moving before the hold completes cancels arming, rather than turning
+      // the same thumbnail gesture into an immediate sweep or a rectangle.
+      if (distance >= 4) {
+        window.clearTimeout(holdTimer); holdTimer = 0;
+        suppressClick = true;
+      }
+      return;
+    }
+    if (!g.active && distance < 4) return;
     window.clearTimeout(holdTimer); holdTimer = 0;
     g.active = true;
     suppressClick = true;
@@ -120,10 +130,10 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
       if (id && base.includes(id) && !checkbox) return; // Selected body keeps native Omnibox drag.
       if (id && event.shiftKey && !checkbox) return; // Preserve Shift-click range selection.
       const start = point(surface, event.clientX, event.clientY);
-      // A normal drag draws an Explorer-style rectangle, even over a card.
-      // Only check circles opt into sweeping; holding a card must keep the box.
-      gesture = { surface, pointerId: event.pointerId, kind: checkbox ? 'sweep' : 'marquee', start, last: start,
-        client: { x: event.clientX, y: event.clientY }, base: checkbox || event.ctrlKey || event.metaKey || event.shiftKey ? base : [],
+      // Choose once from the starting target: blank space boxes; cards hold
+      // then sweep. Neither path changes mode when it crosses the other target.
+      gesture = { surface, pointerId: event.pointerId, kind: id ? 'sweep' : 'marquee', start, last: start,
+        client: { x: event.clientX, y: event.clientY }, base: id || event.ctrlKey || event.metaKey || event.shiftKey ? base : [],
         visited: new Set(id ? [id] : []), remove: Boolean(checkbox && id && base.includes(id)), active: Boolean(checkbox) };
       event.preventDefault();
       if (id) { setAnchor(id); (checkbox as HTMLElement | null ?? card)?.focus?.({ preventScroll: true }); }
@@ -136,13 +146,12 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
           if (!gesture) return;
           gesture.base = base;
           gesture.active = true;
-          suppressClick = true;
-          publish([...new Set([...base, id])]);
+          sample();
         }, MEDIA_LONG_PRESS_MS);
       }
-      // Own the pointer before any movement/selection rerender can initiate an
-      // HTML drag. Selected bodies returned above still use native group drag.
-      surface.setPointerCapture(event.pointerId);
+      // Keep ordinary card clicks targeted at their card. Capture transfers to
+      // the surface only after the hold activates; blank drags capture now.
+      if (!id) surface.setPointerCapture(event.pointerId);
       window.addEventListener('pointermove', move, { passive: false });
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', cancelPointer);

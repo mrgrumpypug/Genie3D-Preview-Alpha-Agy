@@ -45,3 +45,17 @@
 - Current source traced through controller, ProjectHubContent, main/global pointer/drag handling, hover preview, global CSS and Tauri drag configuration. No proven remaining root cause. Existing13 controller tests PASS; they do not reproduce the native failure.
 - Normal blank/unselected-card drags publish marquee; selected bodies intentionally bypass it for native transfer, and check circles sweep. Rendering still uses a positioned rectangle inside the scroll/fade surface. Need know whether native photos select at all to separate event-route failure from missing overlay.
 - No source change or UI automation. Waiting for user's async symptom answer; next isolate that event/render path before patching. Earlier claims about hold timer/gutters were insufficient to establish the remaining defect.
+
+## User clarified two independent gestures
+- User confirms box selection now works. Remaining defect is phone-like click/hold/sweep mixing with rectangle. Earlier missing-box diagnosis superseded by this direct clarification.
+- Goal: blank-space drag draws box; unselected-thumbnail stationary350ms hold activates visited-photo sweep with no box; pre-hold movement must not activate a selection or switch mode. Circles retain immediate toggle/sweep; selected bodies retain native group transfer. Keep current compact toolbar/width.
+- Source cause: previous change assigns marquee kind to unselected cards, and hold callback no longer changes it. Immediate capture also retargets ordinary short-click release to surface; restore deferred capture on card hold activation. Scope controller/tests/docs only; no UI automation.
+- Next implement explicit start-based modes and timing regressions, then internal checks/build.
+
+## Separate gesture implementation
+- Implemented fixed start-target modes: blank→marquee; unselected card→pending350ms hold→sweep; circle→immediate sweep. Pre-hold movement cancels timer and suppresses release click without creating a rectangle. Deferred card capture until activation preserves click target; selected bodies still use native transfer.
+-24 focused checks PASS. New behavior checks prove sweep retains visited photos on reversal without box, blank rectangle crosses cards/shrinks after timer duration without changing mode, and movement before350ms starts neither mode. Build pending. No layout changes or visual automation.
+
+## Final separated-mode checkpoint
+- PASS24: node --test --test-isolation=none genie3d-app/tests/media-selection-gesture.test.mjs genie3d-app/tests/media-library-interactions.test.mjs genie3d-app/tests/project-library.test.mjs. PASS npm run build --prefix genie3d-app (existing warnings), context267 and git diff --check.
+- User-confirmed box behavior preserved; hold/sweep now distinct by starting target and activation time. No layout/UI automation/restart/media writes. Maintained state/operations/changelog corrected to latest user clarification. Implementation ready; user visual/native sweep acceptance pending. No owned process. Next user checks held sweep in their application; any further work must retain both distinct modes.

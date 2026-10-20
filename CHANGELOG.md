@@ -2,6 +2,8 @@
 
 ## 2026-10-20
 
+- Separated working blank-space rectangle selection from thumbnail hold-and-sweep after user clarification. Thumbnail350ms hold activates visited-photo sweeping without a box; early movement cancels arming. Deferred card capture preserves ordinary clicks. Internal24 checks/build pass; user visual acceptance pending.
+
 - Rechecked active workspace independence after old Genie folders moved to desktop contingency. Verified no reverse links/runtime use; local RAR integrity and27 unique assets pass. Cloud backup presence user-confirmed; further checking stopped at user request. Nothing deleted.
 
 - Media selection follow-up: removed empty38px selection-toolbar gap and held-thumbnail switch to invisible sweep; selection actions now use the import/view toolbar row and selection captures pointers immediately.24 internal checks/build pass; native visual acceptance remains with the user.

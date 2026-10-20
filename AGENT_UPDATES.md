@@ -951,3 +951,11 @@ Task record:
 ## 2026-10-20 — Codex — rectangle diagnosis resumed, no speculative patch
 - Re-read current pointer controller, React surface/rendering, global events/styles and native drag configuration; source contains marquee state/rendering and13 controller checks still PASS. No claim of native success. No source/UI changes or visual automation.
 - Current routes intentionally skip marquee on selected-body native drag and checkbox sweep; ordinary unselected/blank drag should publish it. Need actual symptom distinction before assigning root cause: photos selecting invisibly vs no selection. Async question sent; awaiting user response. Old folders ruled out by completed audit. Owned task2026-10-20-media-box-selection updated; next trace relevant native event/render path based on answer, not another unsupported fix.
+
+## 2026-10-20 — Codex — user clarified working box vs mixed hold sweep
+- User confirms rectangle works; remaining issue is phone-like hold/sweep mixing with marquee. Previous ordinary-card-marquee change caused this directly. Start target now fixes mode: blank-space drag rectangle; unselected-card350ms stationary hold sweep; circles immediate toggle/sweep; selected bodies native group transfer. Early card movement cancels hold arming without switching modes.
+- Deferred card pointer capture until hold activation to preserve normal click targeting. Current compact toolbar/width unchanged.24 focused controller/library checks PASS, including sweep visited-retention/reversal vs rectangle shrinking and timing separation; build pending. No UI automation or app restart. Next docs/context/Guardian checkpoint and user visual acceptance.
+
+## 2026-10-20 — Codex — distinct selection modes verified internally
+- Final24 focused checks,frontend build,context267 and diff PASS. Blank-space rectangle unchanged; held thumbnail sweep retains visited photos on reversal and never draws box; early movement before350ms cancels activation; ordinary card clicks keep target. No layout/native/backend changes,UI automation or owned process.
+- User confirms box works. Latest hold/sweep repair implemented; user visual/native acceptance pending. Operations/state/changelog/task reflect clarified two-mode contract. Next user check; Guardian checkpoint now.

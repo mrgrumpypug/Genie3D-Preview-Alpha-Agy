@@ -50,12 +50,12 @@ function harness(selected = []) {
   };
 }
 
-test('holding an unselected card box-selects skipped rows and preserves prior selections', () => {
+test('holding an unselected card sweeps skipped rows and preserves prior selections without a box', () => {
   const h = harness(['a']);
   h.controller.start(h.pointer(40, 50, {id: 'b'}));
   h.advance(h.holdMs);
   h.move(h.pointer(40, 125));
-  assert.ok(h.box());
+  assert.equal(h.box(), null);
   assert.deepEqual(h.selection(), ['a', 'b', 'c', 'd']);
   assert.equal(h.capture(), 1);
   h.up(h.pointer(40, 125));
@@ -149,7 +149,7 @@ test('a stationary long press selects the starting image before dragging or rele
   assert.equal(h.capture(), 1);
   h.move(h.pointer(40, 80));
   assert.deepEqual(h.selection(), ['a', 'b', 'c']);
-  assert.ok(h.box(), 'long press must not switch the card to an invisible sweep');
+  assert.equal(h.box(), null, 'thumbnail hold uses sweep, never rectangle');
   h.up(h.pointer(40, 80));
   let prevented = false;
   h.controller.consumeClick({preventDefault() { prevented = true; }, stopPropagation() {}});
@@ -157,11 +157,13 @@ test('a stationary long press selects the starting image before dragging or rele
   assert.deepEqual(h.selection(), ['a', 'b', 'c']);
 });
 
-test('unselected cards capture immediately, while selected bodies leave native drag untouched', () => {
+test('card clicks retain their target until hold activation; selected bodies retain native drag', () => {
   const h = harness(['a']);
   h.controller.start(h.pointer(40, 20, {id: 'a'}));
   assert.equal(h.capture(), null);
   h.controller.start(h.pointer(40, 50, {id: 'b'}));
+  assert.equal(h.capture(), null);
+  h.advance(h.holdMs);
   assert.equal(h.capture(), 1);
   assert.equal(h.box(), null);
   h.controller.dispose();
@@ -183,37 +185,44 @@ test('short release, cancellation, blur and view disposal cancel pending long pr
   }
 });
 
-test('ordinary card dragging draws a rectangle; a stationary blank-space hold never paints a box', () => {
+test('movement before thumbnail hold activation cancels arming without starting either selection mode', () => {
   const h = harness();
   h.controller.start(h.pointer(40, 20, {id: 'a'}));
+  h.advance(h.holdMs - 1);
   h.move(h.pointer(110, 50));
-  assert.deepEqual(h.selection(), ['a', 'b']);
-  assert.equal(h.box().width, 70);
-  h.up(h.pointer(110, 50));
-  h.advance(h.holdMs);
-  h.controller.start(h.pointer(5, 5));
-  h.advance(h.holdMs);
+  assert.deepEqual(h.selection(), []);
   assert.equal(h.box(), null);
-  assert.deepEqual(h.selection(), ['a', 'b']);
-  h.controller.dispose();
+  assert.equal(h.capture(), null);
+  h.advance(h.holdMs);
+  h.move(h.pointer(40, 80));
+  assert.equal(h.box(), null);
+  assert.deepEqual(h.selection(), []);
+  h.up(h.pointer(40, 80));
+  let suppressed = false;
+  h.controller.consumeClick({preventDefault() { suppressed = true; }, stopPropagation() {}});
+  assert.equal(suppressed, true, 'moving before activation must not become a release click');
 });
 
-test('card marquee replaces prior selection, shrinks geometrically, and cancels the hold timer', () => {
+test('held sweep retains visited photos when reversing, instead of shrinking like a rectangle', () => {
   const h = harness(['d']);
   h.controller.start(h.pointer(40, 20, {id: 'a'}));
-  h.move(h.pointer(110, 90));
-  assert.deepEqual(h.selection(), ['a', 'b', 'c']);
   h.advance(h.holdMs);
-  assert.ok(h.box());
-  h.move(h.pointer(110, 36));
-  assert.deepEqual(h.selection(), ['a']);
-  h.up(h.pointer(110, 36));
+  h.move(h.pointer(40, 80));
+  assert.deepEqual(h.selection(), ['d', 'a', 'b', 'c']);
+  h.move(h.pointer(40, 20));
+  assert.deepEqual(h.selection(), ['d', 'a', 'b', 'c']);
+  assert.equal(h.box(), null);
+  h.up(h.pointer(40, 20));
 });
 
-test('Ctrl card marquee preserves existing selection', () => {
+test('blank-space rectangle stays a rectangle when crossing thumbnails and after the hold delay', () => {
   const h = harness(['d']);
-  h.controller.start(h.pointer(40, 20, {id: 'a', ctrlKey: true}));
-  h.move(h.pointer(110, 66));
-  assert.deepEqual(h.selection(), ['d', 'a', 'b']);
+  h.controller.start(h.pointer(5, 5));
+  h.move(h.pointer(90, 80, {id: 'c'}));
+  assert.deepEqual(h.selection(), ['a', 'b', 'c']);
+  h.advance(h.holdMs);
+  h.move(h.pointer(90, 30, {id: 'a'}));
+  assert.deepEqual(h.selection(), ['a']);
+  assert.ok(h.box());
   h.controller.dispose();
 });

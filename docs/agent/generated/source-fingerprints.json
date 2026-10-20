@@ -22,7 +22,7 @@
   "genie3d-app/src/components/HardwareMeter.tsx": "8d64b1224a501cf058a5842a48ace700ea902586bbcdae98bc5819a1a7636c8d",
   "genie3d-app/src/components/icons/ToolIcons.tsx": "136974c77eb0bc14108d0b1ee3977737d8e78e16d6d6fc1517db548b440bb2f6",
   "genie3d-app/src/components/mediaLibraryInteractions.ts": "2fd389581a271a2abce32d9c9e5cd9539cfc41cc9a4cae685e1d86566e0cd9b9",
-  "genie3d-app/src/components/mediaSelectionGesture.ts": "4fc7b7a3fe761adf230aa2ecceff8078ce89b520c68e0ca3da30a4f0b11521d1",
+  "genie3d-app/src/components/mediaSelectionGesture.ts": "bf85c3dbb5d4846d7b334ee7b885c6f0f4e074a3c4ec1e54b16933ff91fe2de4",
   "genie3d-app/src/components/MemoryCleanup.tsx": "e68ac4b3fd97978bb6e30356e4f8e277ee202f7a1877adc22d3b7f4397a49fab",
   "genie3d-app/src/components/meshPreview.ts": "dd8f42e93530fc508e10812d0aaa21b65ed5f62ee8e27754c1a5ccc0aa10a81e",
   "genie3d-app/src/components/ModelPicker.tsx": "63890a7aba1b7f105dbbc37bdeb05024a4d84d319f41c084f08254a9bcd70c77",
