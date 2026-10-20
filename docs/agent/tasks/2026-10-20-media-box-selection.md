@@ -1,6 +1,6 @@
 # 2026-10-20-media-box-selection
 
-- Status: complete
+- Status: implemented; user visual/native acceptance pending
 - Owner: Codex
 - Goal: restore discoverable Explorer-style box selection and widen media rows/tiles to approach the selected-count bar in sidebar list/grid.
 - Scope: mediaSelectionGesture.ts, ProjectHubContent.tsx if needed, WorkspaceShell.css, focused tests, maintained docs. No media writes, model work or app restart.
@@ -21,3 +21,18 @@
 - Operations/state/changelog updated. Next context fingerprint refresh/check, diff review and logical Git Guardian checkpoint; no owned process running.
 
 - Final documentation check PASS267 fingerprints; git diff --check PASS. Active native app22488 uses target/debug/app.exe; development Vite is already running. Native interaction itself was not automated. Ready for Guardian checkpoint; no restart required for Vite frontend updates.
+
+## Follow-up: user-reported native failure and blank gap
+- Status: active; owner Codex. User prefers code/internal inspection and leaves visual acceptance to them; no browser/UI automation for this follow-up.
+- Screenshot shows blank space above first row. Source reserves38px for an absent selection bar.350ms timer also changes rectangle into a no-box sweep, so a held thumbnail cannot produce the requested rectangle. Earlier isolated browser verification did not establish native acceptance.
+- Scope: gesture/controller, media toolbar markup/CSS and focused tests/docs. Replace empty slot with a contextual toolbar sharing the import-controls row; keep thumbnail hold feedback without switching away from rectangle. Capture selection pointers immediately, retaining selected-body native transfer.
+- Next: implement source-grounded fixes and internal regression tests/build. User owns visual acceptance.
+
+## Follow-up implementation checkpoint
+-24 focused checks PASS. Added held-card rectangle regression; immediate capture verified while selected bodies retain native drag. Empty selection slot now absolute within an existing toolbar row, whose normal controls stay in layout while selection actions are shown.
+- No browser, DOM inspection, screenshot or native UI automation run. Build pending. Earlier complete status is superseded: source repair implemented; user visual/native acceptance pending.
+
+## Follow-up completion
+- PASS24 focused controller/library checks; PASS frontend build (existing warnings only); PASS context267 and diff checks.
+- Source review confirms selection slot is out of normal layout and existing toolbar retains its dimensions; long press no longer changes marquee kind. Tests verify long-press selection then non-null box on movement, capture before movement, and selected-body native transfer exemption.
+- No UI automation performed. User visual/native acceptance is explicitly pending; no success claim for the running native UI. Source/docs ready for logical Guardian checkpoint. No owned background process. Next: user checks normal/held drag and spacing in their native app; inspect concrete event evidence if still failing.

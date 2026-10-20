@@ -925,3 +925,11 @@ Task record:
 ## 2026-10-20 — Codex — media rectangle and width verified
 - Final23 focused media/project tests and frontend build PASS (existing warnings only). Actual browser card drags select list1–5, grid1–6, expanded grid1,2,3,7,8,9; observed actual marquee DOM. Sidebar rows214px vs232px selected bar,24px wider than previous padding.
 - Synthetic-only fixture/tab removed; screenshots output/verification/media-box-20261020. No user-media writes, model run or app/backend restart. Task/operations/state/changelog updated; next context/diff check and logical Guardian checkpoint. Packaged native rebuild/acceptance unrun.
+
+## 2026-10-20 — Codex — native feedback correction, internal checks only
+- User reports rectangle still fails and large blank gap; previous isolated browser evidence was insufficient for native acceptance. User requests source/internal inspection and reserves visual checks for themselves; no UI automation in this follow-up.
+- Removed350ms card-hold switch to invisible sweep (hold feedback remains; circles still sweep), capture selection pointer immediately, and replace38px empty slot with contextual selection actions sharing the import/view toolbar row. Files no longer move when selection changes.
+-24 focused media/project checks PASS, including held-card rectangle and immediate-capture/native-group distinction. Frontend build pending. Next docs/context/Guardian checkpoint; user owns native visual acceptance. No app restart/user-media writes.
+
+## 2026-10-20 — Codex — media follow-up source checkpoint ready
+- Final24 internal media/project checks, production frontend build, context267 and diff checks PASS. Updated maintained state/operations/changelog/task to mark native visual acceptance pending and preserve user's internal-verification preference. No browser/UI automation, app restart or user-media writes. Next user visual check; save Guardian source/docs checkpoint now.

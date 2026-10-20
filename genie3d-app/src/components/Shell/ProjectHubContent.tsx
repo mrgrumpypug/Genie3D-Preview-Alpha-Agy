@@ -481,6 +481,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   };
 
   const mediaPanel = <>
+          <div className={`media-toolbar ${mediaSelectedIds.length ? 'has-selection' : ''}`}>
           <div className="sidebar-submenu-toolbar">
             <input ref={mediaFileInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp" hidden
               onChange={async (event) => {
@@ -626,6 +627,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                 </button>
               </div>
             )}
+            </div>
             </div>
             <div
               ref={mediaScrollRef}

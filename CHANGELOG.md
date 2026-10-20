@@ -2,6 +2,8 @@
 
 ## 2026-10-20
 
+- Media selection follow-up: removed empty38px selection-toolbar gap and held-thumbnail switch to invisible sweep; selection actions now use the import/view toolbar row and selection captures pointers immediately.24 internal checks/build pass; native visual acceptance remains with the user.
+
 - Media library now draws an Explorer-style selection rectangle when dragging an unselected card as well as blank space. Hold-and-sweep and selected-group transfer remain available. Widened sidebar list rows and grid tiles by reducing horizontal padding.
 
 ## 2026-10-18

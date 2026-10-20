@@ -50,11 +50,12 @@ function harness(selected = []) {
   };
 }
 
-test('holding an unselected card sweeps across skipped rows and preserves prior selections', () => {
+test('holding an unselected card box-selects skipped rows and preserves prior selections', () => {
   const h = harness(['a']);
   h.controller.start(h.pointer(40, 50, {id: 'b'}));
   h.advance(h.holdMs);
   h.move(h.pointer(40, 125));
+  assert.ok(h.box());
   assert.deepEqual(h.selection(), ['a', 'b', 'c', 'd']);
   assert.equal(h.capture(), 1);
   h.up(h.pointer(40, 125));
@@ -148,11 +149,23 @@ test('a stationary long press selects the starting image before dragging or rele
   assert.equal(h.capture(), 1);
   h.move(h.pointer(40, 80));
   assert.deepEqual(h.selection(), ['a', 'b', 'c']);
+  assert.ok(h.box(), 'long press must not switch the card to an invisible sweep');
   h.up(h.pointer(40, 80));
   let prevented = false;
   h.controller.consumeClick({preventDefault() { prevented = true; }, stopPropagation() {}});
   assert.equal(prevented, true);
   assert.deepEqual(h.selection(), ['a', 'b', 'c']);
+});
+
+test('unselected cards capture immediately, while selected bodies leave native drag untouched', () => {
+  const h = harness(['a']);
+  h.controller.start(h.pointer(40, 20, {id: 'a'}));
+  assert.equal(h.capture(), null);
+  h.controller.start(h.pointer(40, 50, {id: 'b'}));
+  assert.equal(h.capture(), 1);
+  assert.equal(h.box(), null);
+  h.controller.dispose();
+  assert.equal(h.capture(), null);
 });
 
 test('short release, cancellation, blur and view disposal cancel pending long presses', () => {

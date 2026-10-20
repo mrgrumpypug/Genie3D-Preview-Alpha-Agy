@@ -1124,8 +1124,12 @@
 .media-library-dialog .sidebar-submenu-scroll-area { mask-image: none; }
 
 
-/* Reserve the toolbar height so selection cannot move its own pointer origin. */
-.media-selection-slot { height: 38px; flex-shrink: 0; }
+/* Contextual selection actions share the import/view toolbar's existing row.
+   Neither an empty selection nor selection changes insert a gap above files. */
+.media-toolbar { position: relative; flex-shrink: 0; min-height: 38px; }
+.media-toolbar.has-selection > .sidebar-submenu-toolbar { visibility: hidden; }
+.media-selection-slot { position: absolute; inset: 0; pointer-events: none; }
+.media-selection-slot > .sidebar-media-selection { pointer-events: auto; }
 .sidebar-submenu-scroll-area.media-selection-surface {
   padding: 8px 4px 24px;
   min-height: 120px;

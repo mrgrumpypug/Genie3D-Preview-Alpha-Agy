@@ -121,7 +121,7 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
       if (id && event.shiftKey && !checkbox) return; // Preserve Shift-click range selection.
       const start = point(surface, event.clientX, event.clientY);
       // A normal drag draws an Explorer-style rectangle, even over a card.
-      // Check circles and a stationary long press explicitly opt into sweeping.
+      // Only check circles opt into sweeping; holding a card must keep the box.
       gesture = { surface, pointerId: event.pointerId, kind: checkbox ? 'sweep' : 'marquee', start, last: start,
         client: { x: event.clientX, y: event.clientY }, base: checkbox || event.ctrlKey || event.metaKey || event.shiftKey ? base : [],
         visited: new Set(id ? [id] : []), remove: Boolean(checkbox && id && base.includes(id)), active: Boolean(checkbox) };
@@ -134,13 +134,15 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
         holdTimer = window.setTimeout(() => {
           holdTimer = 0;
           if (!gesture) return;
-          gesture.kind = 'sweep';
           gesture.base = base;
           gesture.active = true;
-          sample();
+          suppressClick = true;
+          publish([...new Set([...base, id])]);
         }, MEDIA_LONG_PRESS_MS);
       }
-      if (!id) surface.setPointerCapture(event.pointerId);
+      // Own the pointer before any movement/selection rerender can initiate an
+      // HTML drag. Selected bodies returned above still use native group drag.
+      surface.setPointerCapture(event.pointerId);
       window.addEventListener('pointermove', move, { passive: false });
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', cancelPointer);
