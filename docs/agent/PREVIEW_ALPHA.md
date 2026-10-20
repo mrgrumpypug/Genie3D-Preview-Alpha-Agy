@@ -179,3 +179,13 @@ ZIP and runtime/source archives have recorded October17 Drive upload/readback
 evidence; this follow-up did not repeat archive hashes or establish fresh server-side
 backup verification. Do not treat the folder name or GitHub source upload as proof
 that all of its user data and runtime backups can be discarded.
+
+## Current relocation audit — October20
+
+The three old directories now reside under Desktop/Genie3D contigency. A fresh read-only audit of current TREE3 found zero links/junctions and zero inventory errors; its four configured source/model/output paths all exist inside TREE3. The running native app, Vite server and API use TREE3 (with system Python C:/Python314); loaded-module checks found no old-folder modules. Active UI/API/native/launcher source has no old-root dependency. Historical manual recovery scripts still have old default paths, but the normal application does not invoke them. This establishes independence from the old versions, not portability without system Python/Node/WebView/GPU prerequisites. The missing selection rectangle remains unresolved and no old-folder cause was found; no selection code changed during this audit.
+
+Old Alpha still contains27 mesh/project assets (716949742bytes) without matching files in current output. Its links point into current TREE3 or obsolete old locations; TREE3 has no reverse link. Never traverse old junction targets during removal. Nothing was deleted or renamed.
+
+The local Desktop/Genie3D contigency.rar (49577472546bytes) passed the full UnRAR integrity test (exit0). All16512 regular old files match archive member names/sizes; all27 unique assets were streamed from the RAR and match original SHA256+size. This verifies local archive integrity and those unique assets, not byte-for-byte parity of every old file. Keep this archive if removing the extracted old folders. User subsequently confirmed the RAR on Google Drive with a screenshot and requested no further checking. Cloud presence is user-confirmed; no independent cloud checksum/readback claim. No direct link is needed.
+
+Detailed task: [contingency independence audit](tasks/2026-10-20-contingency-independence-audit.md). Local reports: output/verification/contingency-audit-20261020/ (current/old inventories, archive member parity, unique-asset SHA256 verification, integrity result).

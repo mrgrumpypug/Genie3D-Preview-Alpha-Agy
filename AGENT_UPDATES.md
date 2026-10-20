@@ -933,3 +933,15 @@ Task record:
 
 ## 2026-10-20 — Codex — media follow-up source checkpoint ready
 - Final24 internal media/project checks, production frontend build, context267 and diff checks PASS. Updated maintained state/operations/changelog/task to mark native visual acceptance pending and preserve user's internal-verification preference. No browser/UI automation, app restart or user-media writes. Next user visual check; save Guardian source/docs checkpoint now.
+
+## 2026-10-20 — Codex — relocated contingency folders audit checkpoint
+- Owned task2026-10-20-contingency-independence-audit; selection edits paused. Current full TREE3 metadata inventory119162534972bytes,zero links/errors; all4 configured model/output/source paths internal; physical Git common dir. Running app30552/Vite24552/API30280 originate TREE3/system Python,none under desktop contingency. Active source/import/launcher checks find no dependency on old roots; historical manual recovery scripts still contain old defaults.
+- Desktop old folders contain23 links, including old Alpha→current DA3/BiRefNet (direction is old→active); no reverse link.27 previously unmatched assets still unmatched in active output (716949742bytes). Desktop RAR covers all16512 regular source files by name/size with zero missing/mismatch; all27 unique assets streamed from RAR match original SHA256/size. Full RAR integrity test still running (exec81415), no deletion/extraction/app restart/UI automation. Next wait for integrity and write bounded deletion assessment.
+
+## 2026-10-20 — Codex — local contingency backup verified, Drive link requested
+- Local RAR full integrity PASS exit0; all16512 regular files match archived names/sizes,all27 unique mesh/project assets match decompressed SHA256+size. Current TREE3 has0links/errors,internal model paths,and no runtime/native/module dependency on the relocated old folders. Old→active links exist; never follow their targets for removal. No deletion/source change/restart/UI automation.
+- User says backup should be on Drive. Connected searches/root listing did not expose it (not proof of absence); asked for direct file link. Cloud readback pending; keep local RAR. Task/Preview Alpha guide record exact limits. MD5 session92352 pending; next checksum result and Drive metadata once link supplied.
+
+## 2026-10-20 — Codex — contingency audit complete; user confirmed Drive archive
+- User confirmed RAR on Google Drive via screenshot and explicitly stopped further checking. No more Drive reads/link requests. Optional local MD5 computation stopped; cloud byte-identity is not claimed. Already completed local integrity/27-asset SHA256 checks retained.
+- Active TREE3 independent of three desktop old folders; archive backup should be retained. Nothing deleted or source/UI changed. Task/guide/state/changelog corrected to user-confirmed cloud presence. No backup check remains authorized/pending; rectangle bug remains separate and unresolved.
