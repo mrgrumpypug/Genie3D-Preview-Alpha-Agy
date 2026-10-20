@@ -24,5 +24,5 @@
 
 ## User closed cloud verification
 - User explicitly stopped further backup checking and confirmed the RAR on Google Drive, with their screenshot. No further Drive reads/checks; no direct link required. Cloud backup presence is user-confirmed, not independently checksum-verified by this audit.
-- Stopped optional local MD5 command session92352 at user request; no checksum-comparison claim. Local archive integrity and27 unique-asset SHA256 checks were already complete.
+- Sent stop to optional local MD5 session92352 at user request; it had already finished successfully (MD5 D565B3F5FA12387707363635A86565F3). No cloud checksum comparison performed. Local archive integrity and27 unique-asset SHA256 checks were already complete.
 - Runtime/dependency audit complete: active TREE3 does not depend on the three desktop old folders. Keep the RAR/cloud backup if removing those extracted old copies. Nothing deleted; no source/UI changes. Missing rectangle remains a separate unresolved issue.

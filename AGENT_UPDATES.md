@@ -945,3 +945,5 @@ Task record:
 ## 2026-10-20 — Codex — contingency audit complete; user confirmed Drive archive
 - User confirmed RAR on Google Drive via screenshot and explicitly stopped further checking. No more Drive reads/link requests. Optional local MD5 computation stopped; cloud byte-identity is not claimed. Already completed local integrity/27-asset SHA256 checks retained.
 - Active TREE3 independent of three desktop old folders; archive backup should be retained. Nothing deleted or source/UI changed. Task/guide/state/changelog corrected to user-confirmed cloud presence. No backup check remains authorized/pending; rectangle bug remains separate and unresolved.
+
+- Record correction: optional local MD5 had already completed when stop was delivered; exit0/hash recorded in task. No further hashing or cloud comparison performed.
