@@ -63,6 +63,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/components/GlobalTooltips.tsx`
 - `genie3d-app/src/components/HardwareMeter.tsx`
 - `genie3d-app/src/components/icons/ToolIcons.tsx`
+- `genie3d-app/src/components/libraryView.ts`
 - `genie3d-app/src/components/mediaLibraryInteractions.ts`
 - `genie3d-app/src/components/mediaSelectionGesture.ts`
 - `genie3d-app/src/components/MemoryCleanup.tsx`
@@ -81,6 +82,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/components/SettingsTipPopup.tsx`
 - `genie3d-app/src/components/SetupWizard.tsx`
 - `genie3d-app/src/components/Shell/index.ts`
+- `genie3d-app/src/components/Shell/LibraryBrowserControls.tsx`
 - `genie3d-app/src/components/Shell/NavigationHoverPreview.tsx`
 - `genie3d-app/src/components/Shell/NavigationUnderlay.tsx`
 - `genie3d-app/src/components/Shell/ProjectHubContent.tsx`

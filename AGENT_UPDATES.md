@@ -976,3 +976,11 @@ Task record:
 ## 2026-10-20 — Codex — full-area quick box/held sweep internally verified
 - Final30 focused checks/build/context267/diff PASS. Full hub/dialog event/overlay region separated from real inner scroll area; starts tested from top/side/bottom margins, scrollbar exclusion and scrolled hit/overlay geometry. Quick unselected-card drag locks box;350ms hold locks sweep without rectangle. Clear cleanup retained.
 - Touch-action scope expanded with active region; buttons/project cards/scrollbars and selected-group native transfer preserved. Docs updated. No UI automation,app/backend restart,media writes or owned process. User visual/native acceptance pending; Guardian checkpoint now.
+
+## 2026-10-20 — Codex — temporary intake/shared browser implementation
+- Owned task2026-10-20-library-staging-controls. stageImages no longer persists dropped/pasted/picked files; existing explicit Continue App callbacks and Import images retain intentionally used media. Removed unused persistence flag, preserving internal library staging.
+- Shared sort/list/grid/expand controls and expanded dialog for media/projects; media visible order drives range/group selection. Added functional Projects expanded view; dialog glass blur/saturation now inside window,backdrop only lightly dims. Frontend build PASS (existing warnings). Next internal staging/Continue/sort/control regressions,focus review/docs/context. No UI automation,backend/native restart or existing-media deletion.
+
+## 2026-10-20 — Codex — staging/browser regressions pass
+- Final49 focused staging/Continue,shared controls/sorting,expanded dialog focus/Escape,media gesture/Clear and project tests PASS; production frontend build PASS (existing warnings). React review fixed duplicate project-expand ref and skips hidden/disabled focus targets. Shared view controls remain available beside compact media selection actions.
+- No backend/native changes,UI automation or existing-media deletion. State/operations/architecture/changelog/task updated; next context/diff review and Guardian checkpoint. User owns visual/native acceptance.

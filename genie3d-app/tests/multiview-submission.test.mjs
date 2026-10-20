@@ -63,9 +63,10 @@ test('drop staging preserves whole pictures and repeated delivery adds no duplic
   const source = readFileSync(new URL('../src/components/multiImageFiles.ts', import.meta.url), 'utf8');
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports, crypto: webcrypto });
   let files = [];
+  let libraryWrites = 0;
   const stage = callback('../src/components/DropZone.tsx', 'stageImages', {
     isGeneratingConcept: false,
-    useMediaLibraryStore: { getState: () => ({ importFiles: async () => {} }) },
+    useMediaLibraryStore: { getState: () => ({ importFiles: async () => { libraryWrites++; } }) },
     appendMultiImageFiles: exports.appendMultiImageFiles,
     identifyImageFiles: exports.identifyImageFiles,
     setPendingIntake() {}, setIntakeError(message) { assert.equal(message, ""); },
@@ -86,6 +87,23 @@ test('drop staging preserves whole pictures and repeated delivery adds no duplic
     new Uint8Array(await files[1].arrayBuffer()),
     new Uint8Array(await second.arrayBuffer()),
   );
+  files = []; // Removing the temporary intake must leave no library entry.
+  assert.equal(libraryWrites, 0);
+});
+
+test('deliberate single and multi Continue callbacks retain the chosen images', () => {
+  const photo = new File(['photo'], 'photo.png', {type: 'image/png'});
+  const writes = [];
+  const context = {
+    useProjectStore: {getState: () => ({clearProjectSession() {}, setProjectName() {}, setSourceAsset() {}, recordConceptIteration() {}, setMultiFiles() {}})},
+    useMediaLibraryStore: {getState: () => ({importFiles: async files => { writes.push(files); }})},
+    setState() {},
+  };
+  callback('../src/App.tsx', 'handleImageDropped', context)(photo, 'blob:test');
+  assert.deepEqual([...writes[0]], [photo]);
+  const multiple = [photo, new File(['other'], 'other.png', {type: 'image/png'})];
+  callback('../src/App.tsx', 'handleMultipleImages', context)(multiple);
+  assert.equal(writes[1], multiple);
 });
 
 function reconstruction(modelId = 'hunyuan3d-2.1', legacyGeneration = false, fusion25 = true) {

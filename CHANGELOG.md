@@ -2,6 +2,8 @@
 
 ## 2026-10-20
 
+- Omnibox images stay temporary until Continue,preventing accidental drops cleared from intake from appearing in Media Library. Media/Projects share sort,list,grid,expand controls; added expanded Projects. Expanded windows use translucent glass panels with an unblurred surrounding backdrop.49 internal checks/build pass; visual acceptance pending.
+
 - Enlarged media box-selection start/overlay region from narrow inner-list gutters to full hub/dialog background. Restored quick thumbnail drag→rectangle and stationary hold→sweep timing; kept mode locked after activation, real inner-list scrolling, control/scrollbar exclusions and Clear cleanup.30 internal checks/build pass; user visual acceptance pending.
 
 - Clear now cancels media gestures, resets stale Omnibox drag-hover feedback, and hides inactive image toggles. Added drag termination/Escape/blur/pointer cleanup. Kept outside-image box and on-image hold/sweep independent of input device; no gesture-routing change in this repair.27 internal checks/build pass; user visual acceptance pending.

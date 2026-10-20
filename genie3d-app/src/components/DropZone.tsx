@@ -233,7 +233,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     [onImageDropped]
   );
 
-  const stageImages = useCallback(async (incoming: File[], persistToLibrary = true) => {
+  const stageImages = useCallback(async (incoming: File[]) => {
     if (!incoming.length || isGeneratingConcept) return;
     // A dropped file is one camera view. Disconnected subject parts are not
     // evidence of additional views; never silently split a user's picture.
@@ -242,9 +242,8 @@ export const DropZone: React.FC<DropZoneProps> = ({
     try {
       const identified = await identifyImageFiles(incoming);
       setStagedFiles(current => appendMultiImageFiles(current, identified).files);
-      // Library-originated files are already persisted; external drops, picks,
-      // clipboard images and phone transfers are retained for later reuse.
-      if (persistToLibrary) void useMediaLibraryStore.getState().importFiles(identified);
+      // Staging is temporary. App's explicit Continue handlers retain the
+      // chosen files; removing a staged mistake must not create library media.
     } catch (error) {
       setIntakeError(`Could not read image: ${String(error)}`);
     } finally {
@@ -256,7 +255,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     const handleLoadMedia = (e: Event) => {
       const customEvent = e as CustomEvent<{ files: File[] }>;
       if (customEvent.detail?.files?.length) {
-        void stageImages(customEvent.detail.files, false);
+        void stageImages(customEvent.detail.files);
       }
     };
     window.addEventListener('genie:load-media', handleLoadMedia);
@@ -519,7 +518,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     const ids = parseMediaDragIds(encodedIds);
     if (!ids.length) return;
     void useMediaLibraryStore.getState().filesForIds(ids)
-      .then(files => stageImages(files, false))
+      .then(files => stageImages(files))
       .catch(error => setIntakeError(error instanceof Error ? error.message : String(error)));
   }, [stageImages, isGeneratingConcept]);
 

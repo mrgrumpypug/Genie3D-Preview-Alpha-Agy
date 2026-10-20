@@ -1111,7 +1111,7 @@
 .media-library-backdrop {
   position: fixed; inset: 0; z-index: 11000;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,.55); backdrop-filter: blur(8px);
+  background: rgba(3, 5, 12, .2);
 }
 .media-library-dialog {
   position: relative;
@@ -1119,9 +1119,11 @@
   display: flex; flex-direction: column;
   width: min(1000px, 90vw); height: min(760px, 86vh);
   padding: 20px; box-sizing: border-box;
-  background: #121923; color: #e2e8f0;
-  border: 1px solid rgba(255,255,255,.15); border-radius: 16px;
-  box-shadow: 0 24px 100px #0009;
+  background: linear-gradient(145deg, rgba(26, 34, 49, .78), rgba(10, 15, 26, .72)); color: #e2e8f0;
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(210,225,255,.2); border-radius: 16px;
+  box-shadow: 0 24px 100px #0009, inset 0 1px 0 rgba(255,255,255,.08);
 }
 .project-hub-content.has-media-library,
 .media-library-dialog { touch-action: none; }
@@ -1131,13 +1133,19 @@
 .media-library-dialog .sidebar-media-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
 .media-library-dialog .sidebar-media-grid-thumb { width: 100%; height: 130px; }
 .media-library-dialog .sidebar-submenu-scroll-area { mask-image: none; }
+.media-library-dialog .project-grid-container { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.projects-expanded-toolbar { display: flex; justify-content: flex-end; flex-shrink: 0; margin-bottom: 12px; }
+.projects-browser-area { flex: 1; min-height: 0; overflow-y: auto; }
+.library-sort-menu { font-size: 12px; }
+.library-sort-menu button { background: transparent; border: 0; font: inherit; text-align: left; }
+.library-sort-menu button:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }
 
 
 /* Contextual selection actions share the import/view toolbar's existing row.
    Neither an empty selection nor selection changes insert a gap above files. */
 .media-toolbar { position: relative; flex-shrink: 0; min-height: 38px; }
-.media-toolbar.has-selection > .sidebar-submenu-toolbar { visibility: hidden; }
-.media-selection-slot { position: absolute; inset: 0; pointer-events: none; }
+.media-toolbar.has-selection > .sidebar-submenu-toolbar > button { visibility: hidden; }
+.media-selection-slot { position: absolute; inset: 0 110px 0 0; pointer-events: none; }
 .media-selection-slot > .sidebar-media-selection { pointer-events: auto; }
 .sidebar-submenu-scroll-area.media-selection-surface {
   padding: 8px 4px 24px;

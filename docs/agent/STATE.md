@@ -1,5 +1,7 @@
 # Current state
 
+- [Temporary intake and matching library controls](tasks/2026-10-20-library-staging-controls.md): Omnibox staging no longer imports visibly; Continue/explicit Import images retains inputs. Shared sort/list/grid/expand and glass expanded windows for media/projects,with unblurred backdrop.49 internal checks/build pass; user visual acceptance pending. No restart or existing-media deletion.
+
 - [Desktop contingency independence audit](tasks/2026-10-20-contingency-independence-audit.md): current TREE3 has no links/old-folder runtime dependencies. Local RAR integrity passes; all27 unique Alpha assets match archived SHA256. Google Drive copy user-confirmed; further verification stopped at user request. Retain archive backup. No deletion or UI/source changes.
 
 - [Media box selection](tasks/2026-10-20-media-box-selection.md): latest area/timing clarification implemented: full hub/dialog background starts boxes; quick unselected-card drag boxes,350ms item hold sweeps without box. Separate region/inner-scroll coordinates keep broad overlay and scrolling correct. Clear cleanup preserved.30 internal checks/build pass; user visual acceptance pending. No UI automation/restart.
