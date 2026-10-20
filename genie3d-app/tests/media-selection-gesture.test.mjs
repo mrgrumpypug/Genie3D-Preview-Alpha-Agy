@@ -45,6 +45,7 @@ function harness(selected = []) {
     }
   };
   return {controller, pointer, surface, listeners, frames, advance, holdMs: exports.MEDIA_LONG_PRESS_MS,
+    clearSelection: () => { selection = []; },
     move: event => listeners.get('pointermove')?.(event), up: event => listeners.get('pointerup')?.(event),
     selection: () => selection, box: () => box, capture: () => capture,
   };
@@ -225,4 +226,21 @@ test('blank-space rectangle stays a rectangle when crossing thumbnails and after
   assert.deepEqual(h.selection(), ['a']);
   assert.ok(h.box());
   h.controller.dispose();
+});
+
+test('Clear cancels an armed or active sweep so later movement and timers cannot reselect photos', () => {
+  for (const active of [false, true]) {
+    const h = harness(['d']);
+    h.controller.start(h.pointer(40, 20, {id: 'a'}));
+    if (active) h.advance(h.holdMs);
+    h.controller.cancel(); // Clear cancels the controller before clearing the store.
+    h.clearSelection();
+    h.advance(h.holdMs);
+    h.move(h.pointer(40, 80));
+    assert.deepEqual(h.selection(), []);
+    assert.equal(h.box(), null);
+    assert.equal(h.capture(), null);
+    assert.equal(h.listeners.size, 0);
+    assert.equal(h.frames.size, 0);
+  }
 });

@@ -1090,7 +1090,11 @@
   justify-content: center;
   cursor: pointer;
   box-sizing: border-box;
+  opacity: 0;
+  pointer-events: none;
 }
+.has-media-selection .media-check,
+.media-check:focus-visible { opacity: 1; pointer-events: auto; }
 .media-check.is-checked { background: #2584ef; border-color: white; }
 .media-check:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 .sidebar-media-row { padding-left: 30px; }

@@ -59,3 +59,18 @@
 ## Final separated-mode checkpoint
 - PASS24: node --test --test-isolation=none genie3d-app/tests/media-selection-gesture.test.mjs genie3d-app/tests/media-library-interactions.test.mjs genie3d-app/tests/project-library.test.mjs. PASS npm run build --prefix genie3d-app (existing warnings), context267 and git diff --check.
 - User-confirmed box behavior preserved; hold/sweep now distinct by starting target and activation time. No layout/UI automation/restart/media writes. Maintained state/operations/changelog corrected to latest user clarification. Implementation ready; user visual/native sweep acceptance pending. No owned process. Next user checks held sweep in their application; any further work must retain both distinct modes.
+
+## New report: gesture separation and stale Clear feedback
+- User says previous target-based split still combines intended mouse/touch selections; requested explicit input contract through async question before changing gesture routing again. Choice pending; no assumption treated as approved.
+- Independent bug scope: Clear leaves Omnibox release-to-add indicator and per-image selection circles. Source DropZone library hover flag only resets on drop/inner dragleave, not global dragend/cancel/selection clear. Circles render unconditionally. Need cancel active selection on Clear, reset internal drag feedback on lifecycle boundaries, hide inactive circles while preserving keyboard selection.
+- Owner Codex; scope controller/hub/dropzone/helpers/CSS/focused tests/docs. Baseline clean mainf7e8b72. No UI automation, native/backend restart or media writes. Next independent clear regression repair while waiting for input-contract response.
+
+## Authoritative latest instruction and Clear implementation
+- User overrides the mouse/touch answer: input-independent start target chooses behavior, outside images/arrow boxes; on-image hold activates sweep without rectangle until release. No gesture-controller change in this follow-up. Do not reinterpret as input-device routing.
+- Clear reset version handles even empty selections, cancels pending/active gestures, and resets Omnibox internal drag feedback. Global drag end/drop/cancel/blur/Escape/new pointer resets prevent stale hover after native cancellation. Inactive image circles hidden, preserving keyboard focus access.
+-27 focused checks PASS; build pending. New tests exercise actual reset listener cleanup/store reset propagation and cancel pending/active timers before Clear. React checklist: primitive store subscription,disposed listeners,stable effect dependencies,keyboard checkbox access; no new dependency. Next final checks/docs/context and checkpoint, no visual automation.
+
+## Latest Clear repair completion
+- PASS27 focused media/project checks; PASS frontend production build (existing warnings only); PASS context267 and git diff --check. React checklist reviewed listener disposal,effect dependencies,primitive store subscription and keyboard focus access.
+- No gesture-controller source changes. Latest authoritative rule remains outside images→box/on-image hold→sweep without box, not input-device routing. Clear state cancellation/drop-hover reset/inactive-circle hiding implemented; visual/native acceptance remains user's. No UI automation,app/backend restart,media writes or owned running process.
+- Maintained state/operations/changelog updated; next Guardian checkpoint then user visual check. Earlier async mouse/touch answer is explicitly superseded and must not be reapplied.

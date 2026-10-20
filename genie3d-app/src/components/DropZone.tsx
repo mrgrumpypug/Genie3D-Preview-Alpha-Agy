@@ -7,7 +7,7 @@ import { appendMultiImageFiles, createBoundedPreview, imageIntakeRoute, identify
 import { GenieLinkPanel, type GenieLinkPanelHandle } from './GenieLinkPanel';
 import { useMediaLibraryStore } from '../store/useMediaLibraryStore';
 import { useProjectStore } from '../store/useProjectStore';
-import { MEDIA_LIBRARY_DRAG_TYPE, parseMediaDragIds } from './mediaLibraryInteractions';
+import { MEDIA_LIBRARY_DRAG_TYPE, parseMediaDragIds, listenForMediaDragReset } from './mediaLibraryInteractions';
 
 interface DropZoneProps {
   onImageDropped: (file: File, previewUrl: string) => void;
@@ -524,6 +524,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
   }, [stageImages, isGeneratingConcept]);
 
   const [isLibraryDragActive, setIsLibraryDragActive] = useState(false);
+  const mediaSelectionResetVersion = useMediaLibraryStore(state => state.selectionResetVersion);
+  useEffect(() => { setIsLibraryDragActive(false); }, [mediaSelectionResetVersion]);
+  useEffect(() => listenForMediaDragReset(window, () => setIsLibraryDragActive(false)), []);
   const handleLibraryDragOver = (event: React.DragEvent<HTMLElement>) => {
     if (!Array.from(event.dataTransfer.types).includes(MEDIA_LIBRARY_DRAG_TYPE)) return;
     event.preventDefault();

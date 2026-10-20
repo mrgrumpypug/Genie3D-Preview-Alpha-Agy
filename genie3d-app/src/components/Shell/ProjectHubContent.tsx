@@ -149,6 +149,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const {
     items: mediaItems,
     selectedIds: mediaSelectedIds,
+    selectionResetVersion: mediaSelectionResetVersion,
     refresh: refreshMedia,
     setSelection: setMediaSelection,
     clearSelection: clearMediaSelection,
@@ -216,6 +217,10 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
     setAnchor: id => { mediaSelectionAnchorRef.current = id; },
   }), [setMediaSelection]);
   useEffect(() => () => mediaGesture.dispose(), [mediaGesture, mediaExpanded, mediaViewMode, showMediaLibrary]);
+  useEffect(() => {
+    mediaGesture.cancel();
+    suppressMediaClickRef.current = false;
+  }, [mediaGesture, mediaSelectionResetVersion]);
 
   useEffect(() => {
     if (!mediaExpanded) return;
@@ -569,7 +574,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                   <span style={{ color: 'rgba(148, 163, 184, 0.4)', fontSize: 10, userSelect: 'none' }}>•</span>
                   <button
                     type="button"
-                    onClick={() => clearMediaSelection()}
+                    onClick={() => { mediaGesture.cancel(); clearMediaSelection(); }}
                     style={{
                       background: 'none',
                       border: 'none',
@@ -631,7 +636,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
             </div>
             <div
               ref={mediaScrollRef}
-              className={`sidebar-submenu-scroll-area media-selection-surface ${mediaFadeClass}`.trim()}
+              className={`sidebar-submenu-scroll-area media-selection-surface ${mediaSelectedIds.length ? 'has-media-selection' : ''} ${mediaFadeClass}`.trim()}
               onScroll={updateMediaScrollState}
               onPointerDown={mediaGesture.start}
               onClickCapture={mediaGesture.consumeClick}

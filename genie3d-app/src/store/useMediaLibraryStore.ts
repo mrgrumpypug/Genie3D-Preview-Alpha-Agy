@@ -15,6 +15,7 @@ const API = mediaLibraryApiBase();
 interface MediaLibraryState {
   items: MediaItem[];
   selectedIds: string[];
+  selectionResetVersion: number;
   isLoading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
@@ -32,6 +33,7 @@ interface MediaLibraryState {
 export const useMediaLibraryStore = create<MediaLibraryState>((set, get) => ({
   items: [],
   selectedIds: [],
+  selectionResetVersion: 0,
   isLoading: false,
   error: null,
 
@@ -68,7 +70,9 @@ export const useMediaLibraryStore = create<MediaLibraryState>((set, get) => ({
   },
 
   clearSelection: () => {
-    set({ selectedIds: [] });
+    // A Clear request also cancels transient drag/selection feedback, even if
+    // the selected-ID list was already empty.
+    set(state => ({ selectedIds: [], selectionResetVersion: state.selectionResetVersion + 1 }));
   },
 
   importFiles: async (files: File[]) => {

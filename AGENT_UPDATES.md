@@ -959,3 +959,12 @@ Task record:
 ## 2026-10-20 — Codex — distinct selection modes verified internally
 - Final24 focused checks,frontend build,context267 and diff PASS. Blank-space rectangle unchanged; held thumbnail sweep retains visited photos on reversal and never draws box; early movement before350ms cancels activation; ordinary card clicks keep target. No layout/native/backend changes,UI automation or owned process.
 - User confirms box works. Latest hold/sweep repair implemented; user visual/native acceptance pending. Operations/state/changelog/task reflect clarified two-mode contract. Next user check; Guardian checkpoint now.
+
+## 2026-10-20 — Codex — authoritative gesture contract retained; Clear cleanup repaired
+- Latest user instruction overrides earlier mouse/touch answer: outside images (arrow)→box; on image hold→sweep without box until release, regardless input type. No gesture-controller routing changes made in this follow-up; previous two-mode source retained. No further clarification questions/UI automation.
+- Clear now publishes reset version, cancels hub gesture and suppression; Omnibox resets internal drag hover on Clear,dragend/drop,blur,Escape,new pointer interaction/cancellation/release. Selection circles hidden when no selected photos except explicit keyboard focus. Scoped helper/store/hub/dropzone/CSS/tests only; no native/backend restart/media writes.
+-27 focused checks PASS; frontend build pending. Next final internal checks,React checklist/docs/context and Guardian checkpoint. User visual acceptance remains theirs.
+
+## 2026-10-20 — Codex — Clear cleanup internally verified
+- Final27 focused tests,frontend build,context267,diff PASS; React checklist reviewed. Clear cancels pending/active gesture and resets stale drop indicator; circles hidden when no selected IDs (keyboard focus accessible). Added event listener disposal and empty-Clear regressions.
+- Gesture-controller source untouched: user's latest outside-image box/on-image hold/sweep rule retained for mouse/touch alike. Maintained docs record superseded device-split answer. No UI automation,restart or owned process. Visual/native acceptance pending user; Guardian checkpoint now.

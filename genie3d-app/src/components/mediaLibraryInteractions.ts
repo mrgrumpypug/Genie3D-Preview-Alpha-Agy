@@ -1,5 +1,17 @@
 export const MEDIA_LIBRARY_DRAG_TYPE = 'application/x-genie3d-media-library';
 
+/** End hover feedback even when an internal drag is cancelled outside the drop target. */
+export function listenForMediaDragReset(target: Pick<Window, 'addEventListener' | 'removeEventListener'>, reset: () => void) {
+  const events = ['dragend', 'drop', 'blur', 'pointerdown', 'pointerup', 'pointercancel'] as const;
+  const escape = (event: Event) => { if ((event as KeyboardEvent).key === 'Escape') reset(); };
+  for (const name of events) target.addEventListener(name, reset, true);
+  target.addEventListener('keydown', escape, true);
+  return () => {
+    for (const name of events) target.removeEventListener(name, reset, true);
+    target.removeEventListener('keydown', escape, true);
+  };
+}
+
 export interface MediaSelectionModifiers {
   toggle: boolean;
   range: boolean;

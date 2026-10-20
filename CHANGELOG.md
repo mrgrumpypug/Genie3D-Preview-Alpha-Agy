@@ -2,6 +2,8 @@
 
 ## 2026-10-20
 
+- Clear now cancels media gestures, resets stale Omnibox drag-hover feedback, and hides inactive image toggles. Added drag termination/Escape/blur/pointer cleanup. Kept outside-image box and on-image hold/sweep independent of input device; no gesture-routing change in this repair.27 internal checks/build pass; user visual acceptance pending.
+
 - Separated working blank-space rectangle selection from thumbnail hold-and-sweep after user clarification. Thumbnail350ms hold activates visited-photo sweeping without a box; early movement cancels arming. Deferred card capture preserves ordinary clicks. Internal24 checks/build pass; user visual acceptance pending.
 
 - Rechecked active workspace independence after old Genie folders moved to desktop contingency. Verified no reverse links/runtime use; local RAR integrity and27 unique assets pass. Cloud backup presence user-confirmed; further checking stopped at user request. Nothing deleted.

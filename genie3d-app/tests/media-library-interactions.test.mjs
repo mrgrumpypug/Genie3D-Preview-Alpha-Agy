@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { create } from 'zustand';
 
 const source = readFileSync(new URL('../src/components/mediaLibraryInteractions.ts', import.meta.url), 'utf8');
 const exports = {};
@@ -95,4 +96,50 @@ test('library hover accepts copy-only drags, rejects busy intake, and leaves fil
     handlers.hover(event);
     assert.equal(prevented, false);
   }
+});
+
+test('drag hover resets on cancellation/end/new interaction and removes every listener on disposal', () => {
+  const listeners = new Map();
+  const target = {
+    addEventListener(name, fn, capture) { assert.equal(capture, true); listeners.set(name, fn); },
+    removeEventListener(name, fn, capture) { assert.equal(capture, true); assert.equal(listeners.get(name), fn); listeners.delete(name); },
+  };
+  let active = true;
+  const dispose = exports.listenForMediaDragReset(target, () => { active = false; });
+  for (const name of ['dragend', 'drop', 'blur', 'pointerdown', 'pointerup', 'pointercancel']) {
+    active = true;
+    listeners.get(name)({});
+    assert.equal(active, false, name);
+  }
+  active = true;
+  listeners.get('keydown')({key: 'a'});
+  assert.equal(active, true);
+  listeners.get('keydown')({key: 'Escape'});
+  assert.equal(active, false);
+  dispose();
+  assert.equal(listeners.size, 0);
+});
+
+test('Clear publishes a reset even for already-empty selections and cancels stuck drag feedback', () => {
+  const compiled = ts.transpileModule(readFileSync(new URL('../src/store/useMediaLibraryStore.ts', import.meta.url), 'utf8'), {
+    compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022},
+  }).outputText;
+  const module = {};
+  vm.runInNewContext(compiled, {exports: module, require: name => name === 'zustand'
+    ? {create} : {mediaLibraryApiBase: () => '/test-api', mediaLibraryFileUrl: () => ''}});
+  const store = module.useMediaLibraryStore;
+  let active = true;
+  const unsubscribe = store.subscribe((state, previous) => {
+    if (state.selectionResetVersion !== previous.selectionResetVersion) active = false;
+  });
+  store.setState({selectedIds: ['one']});
+  store.getState().clearSelection();
+  assert.equal(store.getState().selectedIds.length, 0);
+  assert.equal(active, false);
+  assert.equal(store.getState().selectionResetVersion, 1);
+  active = true;
+  store.getState().clearSelection();
+  assert.equal(active, false);
+  assert.equal(store.getState().selectionResetVersion, 2);
+  unsubscribe();
 });
