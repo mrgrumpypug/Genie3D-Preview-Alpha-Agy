@@ -329,6 +329,7 @@
 }
 
 .project-hub-content {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -1113,6 +1114,8 @@
   background: rgba(0,0,0,.55); backdrop-filter: blur(8px);
 }
 .media-library-dialog {
+  position: relative;
+  overflow: hidden;
   display: flex; flex-direction: column;
   width: min(1000px, 90vw); height: min(760px, 86vh);
   padding: 20px; box-sizing: border-box;
@@ -1120,6 +1123,8 @@
   border: 1px solid rgba(255,255,255,.15); border-radius: 16px;
   box-shadow: 0 24px 100px #0009;
 }
+.project-hub-content.has-media-library,
+.media-library-dialog { touch-action: none; }
 .media-library-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .media-library-dialog h2 { margin: 0; font-size: 18px; }
 .media-library-dialog header button { background: none; border: 0; color: inherit; font-size: 28px; cursor: pointer; }

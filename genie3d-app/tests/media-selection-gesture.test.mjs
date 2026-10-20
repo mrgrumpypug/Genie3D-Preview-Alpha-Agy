@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function harness(selected = []) {
+function harness(selected = [], expandedRegion = false) {
   const listeners = new Map(), frames = new Map(), timers = new Map();
   let now = 0, next = 0, selection = [...selected], box = null, capture = null;
   const host = {
@@ -27,8 +27,12 @@ function harness(selected = []) {
     setPointerCapture: id => { capture = id; }, releasePointerCapture: () => { capture = null; },
     querySelectorAll: () => positions.map(p => ({dataset: {mediaId: p.id}, getBoundingClientRect: () => ({left: 100 + p.left, top: 100 + p.top - surface.scrollTop, width: 80, height: 25})})),
   };
+  const region = expandedRegion ? {
+    ...surface, clientWidth: 180,
+    getBoundingClientRect: () => ({left: 80, top: 60, right: 260, bottom: 240}),
+  } : surface;
   const controller = exports.createMediaSelectionGesture({
-    getSurface: () => surface, getSelectedIds: () => selection,
+    getSurface: () => region, getScrollSurface: () => surface, getSelectedIds: () => selection,
     setSelection: ids => { selection = [...ids]; }, setBox: value => { box = value; }, setAnchor() {},
   });
   const pointer = (x, y, {id, check = false, button = 0, ctrlKey = false, pointerId = 1} = {}) => ({
@@ -44,7 +48,7 @@ function harness(selected = []) {
       timers.delete(ready[0]); ready[1].fn();
     }
   };
-  return {controller, pointer, surface, listeners, frames, advance, holdMs: exports.MEDIA_LONG_PRESS_MS,
+  return {controller, pointer, surface, region, listeners, frames, advance, holdMs: exports.MEDIA_LONG_PRESS_MS,
     clearSelection: () => { selection = []; },
     move: event => listeners.get('pointermove')?.(event), up: event => listeners.get('pointerup')?.(event),
     selection: () => selection, box: () => box, capture: () => capture,
@@ -186,22 +190,58 @@ test('short release, cancellation, blur and view disposal cancel pending long pr
   }
 });
 
-test('movement before thumbnail hold activation cancels arming without starting either selection mode', () => {
+test('quick thumbnail drag commits to rectangle and cannot change to sweep after the deadline', () => {
   const h = harness();
   h.controller.start(h.pointer(40, 20, {id: 'a'}));
   h.advance(h.holdMs - 1);
   h.move(h.pointer(110, 50));
-  assert.deepEqual(h.selection(), []);
-  assert.equal(h.box(), null);
-  assert.equal(h.capture(), null);
+  assert.deepEqual(h.selection(), ['a', 'b']);
+  assert.ok(h.box());
+  assert.equal(h.capture(), 1);
   h.advance(h.holdMs);
-  h.move(h.pointer(40, 80));
-  assert.equal(h.box(), null);
-  assert.deepEqual(h.selection(), []);
-  h.up(h.pointer(40, 80));
+  h.move(h.pointer(110, 30));
+  assert.ok(h.box());
+  assert.deepEqual(h.selection(), ['a']);
+  h.up(h.pointer(110, 30));
   let suppressed = false;
   h.controller.consumeClick({preventDefault() { suppressed = true; }, stopPropagation() {}});
-  assert.equal(suppressed, true, 'moving before activation must not become a release click');
+  assert.equal(suppressed, true, 'rectangle release must not become a card click');
+});
+
+test('full-container margins start a box outside the inner list, including its top and right sides', () => {
+  for (const start of [[-10, -20], [150, -20], [150, 120]]) {
+    const h = harness([], true);
+    h.controller.start(h.pointer(...start));
+    assert.equal(h.controller.isSelecting(), true);
+    h.move(h.pointer(50, 50));
+    assert.ok(h.box());
+    assert.ok(h.selection().includes('b'));
+    h.controller.dispose();
+  }
+});
+
+test('a separate inner scroll surface updates hits and overlay position without scrolling the container', () => {
+  const h = harness([], true);
+  h.controller.start(h.pointer(-10, -20));
+  h.move(h.pointer(110, 66));
+  assert.deepEqual(h.selection(), ['a', 'b']);
+  assert.equal(h.box().top, 20);
+  h.surface.scrollTop = 30;
+  h.move(h.pointer(110, 66));
+  assert.deepEqual(h.selection(), ['a', 'b', 'c']);
+  assert.equal(h.box().top, -10);
+  assert.equal(h.region.scrollTop, 0);
+  h.controller.dispose();
+});
+
+test('inner native scrollbar remains excluded while the outer right margin stays usable', () => {
+  const h = harness([], true);
+  h.surface.clientWidth = 130;
+  h.controller.start(h.pointer(135, 20));
+  assert.equal(h.controller.isSelecting(), false);
+  h.controller.start(h.pointer(150, 20));
+  assert.equal(h.controller.isSelecting(), true);
+  h.controller.dispose();
 });
 
 test('held sweep retains visited photos when reversing, instead of shrinking like a rectangle', () => {

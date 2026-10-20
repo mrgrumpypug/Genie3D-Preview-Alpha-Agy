@@ -968,3 +968,11 @@ Task record:
 ## 2026-10-20 — Codex — Clear cleanup internally verified
 - Final27 focused tests,frontend build,context267,diff PASS; React checklist reviewed. Clear cancels pending/active gesture and resets stale drop indicator; circles hidden when no selected IDs (keyboard focus accessible). Added event listener disposal and empty-Clear regressions.
 - Gesture-controller source untouched: user's latest outside-image box/on-image hold/sweep rule retained for mouse/touch alike. Maintained docs record superseded device-split answer. No UI automation,restart or owned process. Visual/native acceptance pending user; Guardian checkpoint now.
+
+## 2026-10-20 — Codex — full-container selection area implementation
+- Latest user clarification identifies tiny inner-scroll gutters and restores timing distinction: quick unselected-card drag→box; stationary350ms hold→sweep. Expanded activation/overlay to full hub/dialog; scroll surface stays inner list for hit coordinates/autoscroll. Buttons,project cards and native scrollbars excluded; selected group transfer and Clear cleanup retained.
+- First30 focused checks:29pass/1fail because new right-margin fixture ended its rectangle entirely to the right of the photos; corrected test drag endpoint to intersect the intended row. No source bug attributed to that assertion. Build pending; next final tests/build and docs. No visual automation/app restart/media writes.
+
+## 2026-10-20 — Codex — full-area quick box/held sweep internally verified
+- Final30 focused checks/build/context267/diff PASS. Full hub/dialog event/overlay region separated from real inner scroll area; starts tested from top/side/bottom margins, scrollbar exclusion and scrolled hit/overlay geometry. Quick unselected-card drag locks box;350ms hold locks sweep without rectangle. Clear cleanup retained.
+- Touch-action scope expanded with active region; buttons/project cards/scrollbars and selected-group native transfer preserved. Docs updated. No UI automation,app/backend restart,media writes or owned process. User visual/native acceptance pending; Guardian checkpoint now.

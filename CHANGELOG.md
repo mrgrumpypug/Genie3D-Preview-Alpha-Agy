@@ -2,6 +2,8 @@
 
 ## 2026-10-20
 
+- Enlarged media box-selection start/overlay region from narrow inner-list gutters to full hub/dialog background. Restored quick thumbnail drag→rectangle and stationary hold→sweep timing; kept mode locked after activation, real inner-list scrolling, control/scrollbar exclusions and Clear cleanup.30 internal checks/build pass; user visual acceptance pending.
+
 - Clear now cancels media gestures, resets stale Omnibox drag-hover feedback, and hides inactive image toggles. Added drag termination/Escape/blur/pointer cleanup. Kept outside-image box and on-image hold/sweep independent of input device; no gesture-routing change in this repair.27 internal checks/build pass; user visual acceptance pending.
 
 - Separated working blank-space rectangle selection from thumbnail hold-and-sweep after user clarification. Thumbnail350ms hold activates visited-photo sweeping without a box; early movement cancels arming. Deferred card capture preserves ordinary clicks. Internal24 checks/build pass; user visual acceptance pending.

@@ -177,6 +177,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   };
 
   const mediaScrollRef = useRef<HTMLDivElement>(null);
+  const hubSelectionRef = useRef<HTMLDivElement>(null);
   const [canScrollMediaDown, setCanScrollMediaDown] = useState(false);
   const [canScrollMediaUp, setCanScrollMediaUp] = useState(false);
 
@@ -210,12 +211,13 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const suppressMediaClickRef = useRef(false);
   const [marquee, setMarquee] = useState<SelectionBox | null>(null);
   const mediaGesture = useMemo(() => createMediaSelectionGesture({
-    getSurface: () => mediaScrollRef.current,
+    getSurface: () => mediaExpanded ? mediaDialogRef.current : hubSelectionRef.current,
+    getScrollSurface: () => mediaScrollRef.current,
     getSelectedIds: () => useMediaLibraryStore.getState().selectedIds,
     setSelection: setMediaSelection,
     setBox: setMarquee,
     setAnchor: id => { mediaSelectionAnchorRef.current = id; },
-  }), [setMediaSelection]);
+  }), [setMediaSelection, mediaExpanded]);
   useEffect(() => () => mediaGesture.dispose(), [mediaGesture, mediaExpanded, mediaViewMode, showMediaLibrary]);
   useEffect(() => {
     mediaGesture.cancel();
@@ -638,11 +640,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
               ref={mediaScrollRef}
               className={`sidebar-submenu-scroll-area media-selection-surface ${mediaSelectedIds.length ? 'has-media-selection' : ''} ${mediaFadeClass}`.trim()}
               onScroll={updateMediaScrollState}
-              onPointerDown={mediaGesture.start}
-              onClickCapture={mediaGesture.consumeClick}
-              onLostPointerCapture={event => { if (event.target === event.currentTarget) mediaGesture.cancel(); }}
             >
-              {marquee && <div className="media-marquee" style={marquee} />}
               {mediaItems.length === 0 ? (
                 <div className="drawer-empty-search" style={{ lineHeight: 1.5 }}>
                   Media library is empty<br />
@@ -810,7 +808,11 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
 
   return (
     <div
-      className={`project-hub-content ${isPreview ? 'is-preview' : ''}`}
+      ref={hubSelectionRef}
+      className={`project-hub-content ${showMediaLibrary ? 'has-media-library' : ''} ${isPreview ? 'is-preview' : ''}`}
+      onPointerDown={event => { if (showMediaLibrary && !mediaExpanded) mediaGesture.start(event); }}
+      onClickCapture={event => { if (!mediaExpanded) mediaGesture.consumeClick(event); }}
+      onLostPointerCapture={event => { if (event.target === event.currentTarget) mediaGesture.cancel(); }}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -822,6 +824,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
         userSelect: 'none',
       }}
     >
+      {!mediaExpanded && marquee && <div className="media-marquee" style={marquee} />}
       {/* ── Top Area: Search Control ──────────────────────────── */}
       <div className="drawer-search-container">
         <svg
@@ -914,7 +917,10 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
       <SidebarFolderContent id={`${submenuId}-media`} open={showMediaLibrary}>
         {mediaExpanded ? createPortal(
           <div className="media-library-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) setMediaExpanded(false); }}>
-            <div ref={mediaDialogRef} className="media-library-dialog" role="dialog" aria-modal="true" aria-label="Media library" tabIndex={-1}>
+            <div ref={mediaDialogRef} className="media-library-dialog" role="dialog" aria-modal="true" aria-label="Media library" tabIndex={-1}
+              onPointerDown={mediaGesture.start} onClickCapture={mediaGesture.consumeClick}
+              onLostPointerCapture={event => { if (event.target === event.currentTarget) mediaGesture.cancel(); }}>
+              {marquee && <div className="media-marquee" style={marquee} />}
               <header><h2>Media Library</h2><button type="button" aria-label="Close media library" onClick={() => setMediaExpanded(false)}>×</button></header>
               {mediaPanel}
             </div>

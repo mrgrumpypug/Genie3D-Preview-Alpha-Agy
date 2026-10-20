@@ -16,24 +16,25 @@ export function segmentHitsBox(from: Point, to: Point, box: SelectionBox): boole
   return true;
 }
 
-export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSelection, setBox, setAnchor }: {
+export function createMediaSelectionGesture({ getSurface, getScrollSurface, getSelectedIds, setSelection, setBox, setAnchor }: {
   getSurface: () => HTMLDivElement | null;
+  getScrollSurface?: () => HTMLDivElement | null;
   getSelectedIds: () => string[];
   setSelection: (ids: string[]) => void;
   setBox: (box: SelectionBox | null) => void;
   setAnchor: (id: string) => void;
 }) {
   let gesture: {
-    surface: HTMLDivElement; pointerId: number; kind: 'sweep' | 'marquee'; start: Point; last: Point;
+    surface: HTMLDivElement; scrollSurface: HTMLDivElement; pointerId: number; kind: 'sweep' | 'marquee'; start: Point; last: Point;
     client: Point; base: string[]; visited: Set<string>; remove: boolean; active: boolean;
   } | null = null;
   let suppressClick = false;
   let frame = 0;
   let clickTimer = 0;
   let holdTimer = 0;
-  const point = (surface: HTMLDivElement, x: number, y: number): Point => {
+  const point = (surface: HTMLDivElement, x: number, y: number, scrollSurface = surface): Point => {
     const rect = surface.getBoundingClientRect();
-    return { x: x - rect.left + surface.scrollLeft, y: y - rect.top + surface.scrollTop };
+    return { x: x - rect.left + scrollSurface.scrollLeft, y: y - rect.top + scrollSurface.scrollTop };
   };
   const publish = (ids: string[]) => {
     const current = getSelectedIds();
@@ -42,29 +43,22 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
   const sample = () => {
     const g = gesture;
     if (!g) return;
-    const current = point(g.surface, g.client.x, g.client.y);
+    const current = point(g.surface, g.client.x, g.client.y, g.scrollSurface);
     const distance = Math.hypot(current.x - g.start.x, current.y - g.start.y);
-    if (!g.active && g.kind === 'sweep') {
-      // Moving before the hold completes cancels arming, rather than turning
-      // the same thumbnail gesture into an immediate sweep or a rectangle.
-      if (distance >= 4) {
-        window.clearTimeout(holdTimer); holdTimer = 0;
-        suppressClick = true;
-      }
-      return;
-    }
     if (!g.active && distance < 4) return;
     window.clearTimeout(holdTimer); holdTimer = 0;
     g.active = true;
     suppressClick = true;
     if (!g.surface.hasPointerCapture(g.pointerId)) g.surface.setPointerCapture(g.pointerId);
     const box = { left: Math.min(current.x, g.start.x), top: Math.min(current.y, g.start.y), width: Math.abs(current.x - g.start.x), height: Math.abs(current.y - g.start.y) };
-    if (g.kind === 'marquee') setBox(box);
+    if (g.kind === 'marquee') setBox(g.scrollSurface === g.surface ? box : {
+      ...box, left: box.left - g.scrollSurface.scrollLeft, top: box.top - g.scrollSurface.scrollTop,
+    });
     const selected = new Set(g.base);
     const rect = g.surface.getBoundingClientRect();
     g.surface.querySelectorAll<HTMLElement>('[data-media-id]').forEach(card => {
       const r = card.getBoundingClientRect();
-      const bounds = { left: r.left - rect.left + g.surface.scrollLeft, top: r.top - rect.top + g.surface.scrollTop, width: r.width, height: r.height };
+      const bounds = { left: r.left - rect.left + g.scrollSurface.scrollLeft, top: r.top - rect.top + g.scrollSurface.scrollTop, width: r.width, height: r.height };
       const id = card.dataset.mediaId!;
       if (g.kind === 'sweep') {
         if (segmentHitsBox(g.last, current, bounds)) g.visited.add(id);
@@ -78,11 +72,11 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
     frame = 0;
     const g = gesture;
     if (!g?.active) return;
-    const rect = g.surface.getBoundingClientRect();
+    const rect = g.scrollSurface.getBoundingClientRect();
     if (g.client.x >= rect.left && g.client.x <= rect.right) {
       const delta = g.client.y < rect.top + 24 ? -Math.min(14, Math.max(0, (rect.top + 24 - g.client.y) / 2))
         : g.client.y > rect.bottom - 24 ? Math.min(14, Math.max(0, (g.client.y - rect.bottom + 24) / 2)) : 0;
-      if (delta) { g.surface.scrollTop += delta; sample(); }
+      if (delta) { g.scrollSurface.scrollTop += delta; sample(); }
     }
     frame = window.requestAnimationFrame(autoScroll);
   };
@@ -120,20 +114,26 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
       if (event.button !== 0 || gesture) return;
       const surface = getSurface();
       const target = event.target as Element;
-      if (!surface || !target.closest || target.closest('button, input, select, textarea, .project-actions')) return;
-      const rect = surface.getBoundingClientRect();
-      if (event.clientX >= rect.left + surface.clientWidth) return; // Native scrollbar.
+      if (!surface || !target.closest || target.closest('button, input, select, textarea, .project-actions, .project-grid-tile:not([data-media-id]), .project-list-row:not([data-media-id])')) return;
+      const scrollSurface = getScrollSurface?.() ?? surface;
+      const rect = scrollSurface.getBoundingClientRect();
+      if (event.clientY >= rect.top && event.clientY <= rect.bottom && event.clientX >= rect.left + scrollSurface.clientWidth && event.clientX <= rect.right) return; // Native scrollbar only; outer margins remain usable.
+      const outerScroll = target.closest<HTMLElement>('.project-hub-scroll-area');
+      if (outerScroll) {
+        const outer = outerScroll.getBoundingClientRect();
+        if (event.clientX >= outer.left + outerScroll.clientWidth && event.clientX <= outer.right) return;
+      }
       const card = target.closest<HTMLElement>('[data-media-id]');
       const id = card?.dataset.mediaId;
       const checkbox = target.closest('.media-check');
       const base = [...getSelectedIds()];
       if (id && base.includes(id) && !checkbox) return; // Selected body keeps native Omnibox drag.
       if (id && event.shiftKey && !checkbox) return; // Preserve Shift-click range selection.
-      const start = point(surface, event.clientX, event.clientY);
-      // Choose once from the starting target: blank space boxes; cards hold
-      // then sweep. Neither path changes mode when it crosses the other target.
-      gesture = { surface, pointerId: event.pointerId, kind: id ? 'sweep' : 'marquee', start, last: start,
-        client: { x: event.clientX, y: event.clientY }, base: id || event.ctrlKey || event.metaKey || event.shiftKey ? base : [],
+      const start = point(surface, event.clientX, event.clientY, scrollSurface);
+      // Movement before the hold deadline commits to a box; a stationary card
+      // hold commits to sweep. Once active, neither mode can become the other.
+      gesture = { surface, scrollSurface, pointerId: event.pointerId, kind: checkbox ? 'sweep' : 'marquee', start, last: start,
+        client: { x: event.clientX, y: event.clientY }, base: checkbox || event.ctrlKey || event.metaKey || event.shiftKey ? base : [],
         visited: new Set(id ? [id] : []), remove: Boolean(checkbox && id && base.includes(id)), active: Boolean(checkbox) };
       event.preventDefault();
       if (id) { setAnchor(id); (checkbox as HTMLElement | null ?? card)?.focus?.({ preventScroll: true }); }
@@ -144,6 +144,7 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
         holdTimer = window.setTimeout(() => {
           holdTimer = 0;
           if (!gesture) return;
+          gesture.kind = 'sweep';
           gesture.base = base;
           gesture.active = true;
           sample();

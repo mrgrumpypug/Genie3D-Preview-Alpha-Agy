@@ -74,3 +74,17 @@
 - PASS27 focused media/project checks; PASS frontend production build (existing warnings only); PASS context267 and git diff --check. React checklist reviewed listener disposal,effect dependencies,primitive store subscription and keyboard focus access.
 - No gesture-controller source changes. Latest authoritative rule remains outside images→box/on-image hold→sweep without box, not input-device routing. Clear state cancellation/drop-hover reset/inactive-circle hiding implemented; visual/native acceptance remains user's. No UI automation,app/backend restart,media writes or owned running process.
 - Maintained state/operations/changelog updated; next Guardian checkpoint then user visual check. Earlier async mouse/touch answer is explicitly superseded and must not be reapplied.
+
+## Latest correction: enlarge region and restore quick-drag/hold timing
+- User identifies tiny blank start gutters as the practical failure and clarifies quick click-and-drag boxes, while long press on an item then drag activates sweep. This supersedes the strict no-early-card-drag rule. Both must remain available; no input-device split.
+- Scope: controller activation region/scroll surface separation, hub/dialog event coverage and overlay, existing Clear lifecycle preserved, focused behavioral tests/docs. Extend activation to entire hub/dialog noninteractive background and quick drags on unselected cards; keep buttons, scrollbar,project actions and selected-group native drag excluded.
+- Baseline clean main12f370c. No UI automation,app/backend restart or user-media writes. Next implement bounded region/scroll coordinate handling and timing checks; user visual acceptance remains theirs.
+
+## Full-region implementation checkpoint
+- Controller separates full selection region from inner scroll surface. Hub/dialog roots receive starts/click suppression/capture loss and own overlay. Inner scroll offsets feed card hit testing and overlay translation; actual scroll target alone autoscrolls. Buttons/project cards/native scrollbars excluded. Quick movement locks marquee; timer-before-movement locks sweep. Clear changes preserved.
+- First30 checks29pass/1fail: right-margin test endpoint did not cross card x-range; corrected fixture endpoint. Build pending. Next final checks/build/source review and maintained docs; no visual automation.
+
+## Full-area/timing final checkpoint
+- PASS30 focused media/project checks; PASS final npm run build --prefix genie3d-app (existing warnings only); PASS context267 and git diff --check.
+- Tested top/side/bottom region-margin starts outside inner list, native-scrollbar exclusion vs usable outer margin, separate scroll-surface coordinate/hit/overlay translation, quick-card rectangle locking after350ms, held sweep visited retention/no box, and Clear lifecycle.
+- Source review confirms root/dialog event coverage and region overlay outside faded/scroll-clipped list; scroll target remains inner list. Extended touch-action exclusion to active full region to avoid native panning cancelling margin starts. Control/project-card exclusions and existing native selected-group transfer retained. No UI automation or native/backend restart/user-media writes; no owned process. Maintained docs updated; user visual/native acceptance pending. Next Guardian checkpoint and user's visual check.
