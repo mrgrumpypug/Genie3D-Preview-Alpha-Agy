@@ -917,3 +917,11 @@ Task record:
 ## 2026-10-18 — Codex Preview Alpha — other-folder deletion assessment
 - Read-only follow-up: no active source/runtime import paths or running executables under old Hunyuan/Alpha/recovery roots. Hunyuan remnants4.20GiB; Alpha3.23GiB plus links; recovery45.43GiB backup/intermediate material. No folder deletion/rename.
 - Content comparison126 Alpha output assets:99 active-output duplicates;27 unmatched (19GLB,6FBX,2Genie3D projects),716949742bytes. Preserve these before any old-Alpha deletion. Recovery archives have recorded prior backup evidence; fresh independent verification not performed. Guide/task/changelog updated; context check and Guardian report checkpoint next. Claude unchanged; only root link/config references checked, no full runtime audit.
+
+## 2026-10-20 — Codex — media rectangle and width implementation
+- Owned task2026-10-20-media-box-selection. Ordinary unselected-card drag now draws a rectangle;350ms hold/circles retain sweep and selected bodies retain native group transfer. Horizontal media padding reduced16px to4px for wider rows/tiles.
+- First23-check run caught a short-click selection mutation in the new card marquee path (22pass/1fail); corrected inactive release to clear only blank-space starts. Build pending; next rerun focused checks and browser pointer/layout verification. No user media writes or app restart.
+
+## 2026-10-20 — Codex — media rectangle and width verified
+- Final23 focused media/project tests and frontend build PASS (existing warnings only). Actual browser card drags select list1–5, grid1–6, expanded grid1,2,3,7,8,9; observed actual marquee DOM. Sidebar rows214px vs232px selected bar,24px wider than previous padding.
+- Synthetic-only fixture/tab removed; screenshots output/verification/media-box-20261020. No user-media writes, model run or app/backend restart. Task/operations/state/changelog updated; next context/diff check and logical Guardian checkpoint. Packaged native rebuild/acceptance unrun.

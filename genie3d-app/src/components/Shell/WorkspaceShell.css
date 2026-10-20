@@ -1127,7 +1127,7 @@
 /* Reserve the toolbar height so selection cannot move its own pointer origin. */
 .media-selection-slot { height: 38px; flex-shrink: 0; }
 .sidebar-submenu-scroll-area.media-selection-surface {
-  padding: 10px 16px 24px;
+  padding: 8px 4px 24px;
   min-height: 120px;
   touch-action: none;
   user-select: none;

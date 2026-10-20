@@ -99,7 +99,7 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
   const up = (event: PointerEvent) => {
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     move(event);
-    if (!gesture.active && gesture.kind === 'marquee') publish(gesture.base);
+    if (!gesture.active && gesture.kind === 'marquee' && !gesture.visited.size) publish(gesture.base);
     cleanup();
   };
   const cancelPointer = (event: PointerEvent) => { if (gesture?.pointerId === event.pointerId) cleanup(); };
@@ -120,8 +120,10 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
       if (id && base.includes(id) && !checkbox) return; // Selected body keeps native Omnibox drag.
       if (id && event.shiftKey && !checkbox) return; // Preserve Shift-click range selection.
       const start = point(surface, event.clientX, event.clientY);
-      gesture = { surface, pointerId: event.pointerId, kind: id ? 'sweep' : 'marquee', start, last: start,
-        client: { x: event.clientX, y: event.clientY }, base: id || event.ctrlKey || event.metaKey || event.shiftKey ? base : [],
+      // A normal drag draws an Explorer-style rectangle, even over a card.
+      // Check circles and a stationary long press explicitly opt into sweeping.
+      gesture = { surface, pointerId: event.pointerId, kind: checkbox ? 'sweep' : 'marquee', start, last: start,
+        client: { x: event.clientX, y: event.clientY }, base: checkbox || event.ctrlKey || event.metaKey || event.shiftKey ? base : [],
         visited: new Set(id ? [id] : []), remove: Boolean(checkbox && id && base.includes(id)), active: Boolean(checkbox) };
       event.preventDefault();
       if (id) { setAnchor(id); (checkbox as HTMLElement | null ?? card)?.focus?.({ preventScroll: true }); }
@@ -132,6 +134,8 @@ export function createMediaSelectionGesture({ getSurface, getSelectedIds, setSel
         holdTimer = window.setTimeout(() => {
           holdTimer = 0;
           if (!gesture) return;
+          gesture.kind = 'sweep';
+          gesture.base = base;
           gesture.active = true;
           sample();
         }, MEDIA_LONG_PRESS_MS);

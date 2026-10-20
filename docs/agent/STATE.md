@@ -1,5 +1,7 @@
 # Current state
 
+- [Media box selection](tasks/2026-10-20-media-box-selection.md): ordinary unselected-card drag draws a rectangle; stationary350ms hold/circles retain sweep. Reduced horizontal padding widens sidebar rows/tiles24px. All23 focused checks/build and actual browser list/grid/expanded-grid drags pass; native packaged rebuild/acceptance unrun.
+
 - [Preview Alpha migration](tasks/2026-10-18-preview-alpha.md): private [Genie3D-Preview-Alpha](https://github.com/mrgrumpypug/Genie3D-Preview-Alpha) source mirrored on main; independent physical Git/runtime/model paths and zero links verified. [Storage/dependency guide](PREVIEW_ALPHA.md) and [installer report](INSTALLER_STATUS_2026-10-18.md). Fresh40step/256 Hunyuan export/reopen, DA3 evidence and cached real Fusion2.5 replay pass;13 model hashes/fresh clone/context pass. Removed14.73GB redundant original checkpoint containers after rechecking retained converted copies. Bulk cache cleanup blocked by automatic approval review; caches/old repos/protected folders remain. Installer qualification and optional-feature limits remain explicit.
 
 - [Media drag selection](tasks/2026-10-18-media-drag-selection.md): 350 ms stationary-hold feedback and sweep on unselected cards/circles, usable gap marquee, stable toolbar and retained selected-group transfer. Frontend build/21 focused timer/gesture tests pass; actual browser sidebar list/grid and expanded grid mouse gestures pass. No app/backend restart or user-media writes.

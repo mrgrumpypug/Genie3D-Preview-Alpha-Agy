@@ -53,6 +53,7 @@ function harness(selected = []) {
 test('holding an unselected card sweeps across skipped rows and preserves prior selections', () => {
   const h = harness(['a']);
   h.controller.start(h.pointer(40, 50, {id: 'b'}));
+  h.advance(h.holdMs);
   h.move(h.pointer(40, 125));
   assert.deepEqual(h.selection(), ['a', 'b', 'c', 'd']);
   assert.equal(h.capture(), 1);
@@ -169,16 +170,37 @@ test('short release, cancellation, blur and view disposal cancel pending long pr
   }
 });
 
-test('movement can activate sweep early, and a stationary blank-space hold never paints a box', () => {
+test('ordinary card dragging draws a rectangle; a stationary blank-space hold never paints a box', () => {
   const h = harness();
   h.controller.start(h.pointer(40, 20, {id: 'a'}));
-  h.move(h.pointer(40, 50));
+  h.move(h.pointer(110, 50));
   assert.deepEqual(h.selection(), ['a', 'b']);
-  h.up(h.pointer(40, 50));
+  assert.equal(h.box().width, 70);
+  h.up(h.pointer(110, 50));
   h.advance(h.holdMs);
   h.controller.start(h.pointer(5, 5));
   h.advance(h.holdMs);
   assert.equal(h.box(), null);
   assert.deepEqual(h.selection(), ['a', 'b']);
+  h.controller.dispose();
+});
+
+test('card marquee replaces prior selection, shrinks geometrically, and cancels the hold timer', () => {
+  const h = harness(['d']);
+  h.controller.start(h.pointer(40, 20, {id: 'a'}));
+  h.move(h.pointer(110, 90));
+  assert.deepEqual(h.selection(), ['a', 'b', 'c']);
+  h.advance(h.holdMs);
+  assert.ok(h.box());
+  h.move(h.pointer(110, 36));
+  assert.deepEqual(h.selection(), ['a']);
+  h.up(h.pointer(110, 36));
+});
+
+test('Ctrl card marquee preserves existing selection', () => {
+  const h = harness(['d']);
+  h.controller.start(h.pointer(40, 20, {id: 'a', ctrlKey: true}));
+  h.move(h.pointer(110, 66));
+  assert.deepEqual(h.selection(), ['d', 'a', 'b']);
   h.controller.dispose();
 });

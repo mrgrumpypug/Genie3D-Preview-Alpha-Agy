@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-10-20
+
+- Media library now draws an Explorer-style selection rectangle when dragging an unselected card as well as blank space. Hold-and-sweep and selected-group transfer remain available. Widened sidebar list rows and grid tiles by reducing horizontal padding.
+
 ## 2026-10-18
 
 - Audited the remaining old Genie folders read-only: active Preview Alpha has no observed runtime references to them. Found27 old-Alpha mesh/project assets without identical active-output copies; retained all old folders and documented recovery-backup/deletion constraints.
