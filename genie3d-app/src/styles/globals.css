@@ -42,8 +42,8 @@
   --transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 
   /* ── Off-Canvas Underlay Reveal System ──────────────────────────── */
-  --drawer-width: 280px;
-  --drawer-reveal-target: 280px;
+  --drawer-width: 288px;
+  --drawer-reveal-target: var(--drawer-width);
   --min-workspace-width: 640px;
   --drawer-reveal: min(var(--drawer-reveal-target), max(180px, calc(100vw - var(--min-workspace-width))));
   --workspace-right-inset: 0px;

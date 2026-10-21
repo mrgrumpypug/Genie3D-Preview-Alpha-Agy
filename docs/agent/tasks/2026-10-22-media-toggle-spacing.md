@@ -33,3 +33,8 @@
 - Status: active; user confirms horizontal alignment but reports half circles. Source identifies navigation overflow-x:hidden and animated folder overflow:hidden outside the compensated inner scroller. Expand both outer clip bounds14px into existing hub padding, compensating with14px left padding; preserve approved row/toggle positions. Scope CSS and folder class marker only. No overflow removal or animation change. Next build/context checks.
 
 - Outer clipping repair complete: production build PASS (existing warnings),context269 PASS,diff PASS. No UI automation/native visual acceptance claim. Scoped source/task/context checkpoint; shared pre-existing docs preserved. No owned process; next user native check.
+
+## Final spacing refinement
+- User accepts gutter/clipping fix; requests slightly smaller toggle, few extra sidebar pixels and expanded-view breathing room. Owner Codex; scope shared CSS widths/toggle styling and expanded-only list inset. Decision:16px toggle/10px glyph, preserve sidebar toggle center, sidebar280→288px, expanded list12px further inward. No gesture changes. Next build/context checks.
+
+- Final refinement complete:16px toggles/10px glyph,288px sidebar with reveal target linked to drawer width, expanded list12px inward. Final production build PASS(existing warnings),context269 PASS,diff PASS. No new tests for styling-only change. Native visual acceptance pending; no owned process. Shared docs preserved outside scoped checkpoint.

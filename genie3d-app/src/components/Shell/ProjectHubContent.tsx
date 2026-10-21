@@ -877,7 +877,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        width: 'var(--drawer-width, 280px)',
+        width: 'var(--drawer-width, 288px)',
         height: '100%',
         boxSizing: 'border-box',
         padding: '16px 14px',

@@ -9,8 +9,8 @@
 
 :root {
   /* Tunable dimensions & animation parameters */
-  --drawer-width: 280px;
-  --drawer-reveal-target: 280px;
+  --drawer-width: 288px;
+  --drawer-reveal-target: var(--drawer-width);
   --min-workspace-width: 640px;
   --drawer-reveal: min(var(--drawer-reveal-target), max(180px, calc(100vw - var(--min-workspace-width))));
   --workspace-right-inset: 0px;
@@ -307,7 +307,7 @@
   top: 8px;
   bottom: 8px;
   left: 8px;
-  width: var(--drawer-width, 280px);
+  width: var(--drawer-width, 288px);
   max-width: calc(100vw - 16px);
   z-index: 50;
   display: flex;
@@ -1080,8 +1080,8 @@
   top: 7px;
   left: 7px;
   z-index: 2;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border: 1.5px solid rgba(255,255,255,.8);
   border-radius: 50%;
   background: rgba(15,23,42,.55);
@@ -1096,12 +1096,12 @@
 }
 .has-media-selection .media-check,
 .media-check:focus-visible { opacity: 1; pointer-events: auto; }
-.media-check svg { width: 11px; height: 11px; }
+.media-check svg { width: 10px; height: 10px; }
 .media-check.is-checked { background: #2584ef; border-color: white; }
 .media-check:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 /* Keep the original thumbnail inset; checks occupy the existing outer gutter. */
 .sidebar-media-row.project-list-row { padding-left: 8px; }
-.sidebar-media-row .media-check { top: 50%; transform: translateY(-50%); left: -22px; }
+.sidebar-media-row .media-check { top: 50%; transform: translateY(-50%); left: -21px; }
 .media-marquee {
   position: absolute;
   pointer-events: none;
@@ -1168,4 +1168,9 @@
 .sidebar-folder-content:has(.media-selection-surface > .project-list-container) {
   margin-left: -14px;
   padding-left: 14px;
+}
+
+/* Expanded lists have no sidebar indentation: retain more of the dialog inset. */
+.media-library-dialog .sidebar-submenu-scroll-area.media-selection-surface:has(> .project-list-container) {
+  margin-left: -14px;
 }
