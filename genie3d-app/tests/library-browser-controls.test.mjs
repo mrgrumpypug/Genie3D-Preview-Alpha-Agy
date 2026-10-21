@@ -87,3 +87,39 @@ test('expanded focus cycling skips disabled or hidden controls', () => {
   c.document.activeElement=first;c.listeners.get('keydown')({key:'Tab',shiftKey:true,preventDefault(){}});
   assert.equal(firstFocused,1);assert.equal(lastFocused,1);cleanup();
 });
+
+test('expanded search toolbar uses accessible shared styling and controlled query/clear callbacks', () => {
+  for (const label of ['Media Library', 'Projects']) {
+    const c = components(), queries = [];
+    const controls = {type:'icons',props:{}}, actions = {type:'import',props:{}};
+    const props = {label, query:'car', onQueryChange:value=>queries.push(value), controls, actions};
+    const tree = c.exports.ExpandedViewToolbar(props);
+    const input = c.nodes(tree).find(node=>node.type==='input');
+    assert.equal(input.props['aria-label'], `Search ${label.toLowerCase()}`);
+    assert.equal(input.props.role, 'searchbox');
+    assert.equal(input.props.value, 'car');
+    input.props.onChange({target:{value:'blue'}});
+    const clear = c.nodes(tree).find(node=>node.type==='button');
+    clear.props.onClick();
+    assert.deepEqual(queries, ['blue','']);
+    assert.ok(c.nodes(tree).includes(controls));
+    assert.ok(c.nodes(tree).includes(actions));
+    assert.equal(tree.props.children[0].props.className, 'drawer-search-container expanded-view-search');
+    assert.equal(c.nodes(c.exports.ExpandedViewToolbar({...props,query:''})).filter(node=>node.type==='button').length, 0);
+  }
+});
+
+test('name search trims query,ignores case,handles no results and keeps sorting and range order', () => {
+  const items = [{id:'a',name:'Red CAR.png',modifiedAt:2}, {id:'b',name:'Blue car.jpg',modifiedAt:3}, {id:'c',name:'Boat.png',modifiedAt:1}];
+  const matches = sorting.filterLibraryItems(items, ' CAR ');
+  assert.deepEqual(matches.map(item=>item.id), ['a','b']);
+  assert.equal(sorting.filterLibraryItems(items, 'missing').length, 0);
+  assert.equal(sorting.filterLibraryItems(items, '  ').length, 3);
+  assert.equal(items.length, 3);
+  const visible = sorting.sortLibraryItems(matches,'recent').map(item=>item.id);
+  assert.deepEqual([...visible], ['b','a']);
+  const selection = {};
+  vm.runInNewContext(compile('../src/components/mediaLibraryInteractions.ts'), {exports: selection});
+  assert.deepEqual([...selection.nextMediaSelection(visible,['b'],'a','b',{toggle:false,range:true}).selectedIds], ['b','a']);
+  assert.deepEqual([...selection.mediaDragIds(visible,['a','b','c'],'a')], ['b','a']);
+});

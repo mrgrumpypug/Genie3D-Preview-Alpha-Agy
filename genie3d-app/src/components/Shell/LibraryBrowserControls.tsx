@@ -55,6 +55,26 @@ export function LibraryViewControls({ label, sort, onSort, view, onView, expande
   </div>;
 }
 
+/** Shared toolbar for expanded browsers: search on the left, actions on the right. */
+export function ExpandedViewToolbar({ label, query, onQueryChange, actions, controls }: {
+  label: string; query: string; onQueryChange: (query: string) => void;
+  actions?: ReactNode; controls: ReactNode;
+}) {
+  return <div className="expanded-view-toolbar">
+    <div className="drawer-search-container expanded-view-search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input type="text" role="searchbox" className="drawer-search-input" placeholder="Search" aria-label={`Search ${label.toLowerCase()}`} spellCheck={false}
+        value={query} onChange={event => onQueryChange(event.target.value)} />
+      {query && <button type="button" className="expanded-search-clear" aria-label={`Clear ${label.toLowerCase()} search`} title="Clear search" onClick={() => onQueryChange('')}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      </button>}
+    </div>
+    <div className="expanded-view-actions">{actions}{controls}</div>
+  </div>;
+}
+
 export function ExpandedLibraryDialog({ label, onClose, dialogRef, returnFocusRef, children, ...events }: {
   label: string; onClose: () => void; dialogRef: RefObject<HTMLDivElement | null>;
   returnFocusRef: RefObject<HTMLButtonElement | null>; children: ReactNode;

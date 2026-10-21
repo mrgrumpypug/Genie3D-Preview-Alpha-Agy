@@ -14,3 +14,8 @@ export function sortLibraryItems<T extends { name: string; modifiedAt: number }>
     return sort === 'oldest' ? a.modifiedAt - b.modifiedAt : b.modifiedAt - a.modifiedAt;
   });
 }
+
+export function filterLibraryItems<T extends { name: string }>(items: T[], query: string): T[] {
+  const needle = query.trim().toLowerCase();
+  return items.filter(item => item.name.toLowerCase().includes(needle));
+}

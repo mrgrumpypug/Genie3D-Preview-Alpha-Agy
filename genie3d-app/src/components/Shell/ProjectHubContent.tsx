@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
-import { LibraryViewControls, ExpandedLibraryDialog } from './LibraryBrowserControls';
-import { sortLibraryItems } from '../libraryView';
+import { LibraryViewControls, ExpandedLibraryDialog, ExpandedViewToolbar } from './LibraryBrowserControls';
+import { sortLibraryItems, filterLibraryItems } from '../libraryView';
 import type { LibrarySort } from '../libraryView';
 import React, { useState, useRef, useEffect, useMemo, useCallback, useId } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -131,6 +131,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const [mediaExpanded, setMediaExpanded] = useState(false);
   const [projectsExpanded, setProjectsExpanded] = useState(false);
   const [mediaSort, setMediaSort] = useState<LibrarySort>('recent');
+  const [mediaSearch, setMediaSearch] = useState('');
   const projectsDialogRef = useRef<HTMLDivElement>(null);
   const expandProjectsButtonRef = useRef<HTMLButtonElement>(null);
   const closeMediaExpanded = useCallback(() => setMediaExpanded(false), []);
@@ -169,7 +170,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
 
   useEffect(() => { void refreshMedia(); }, [refreshMedia]);
 
-  const displayedMedia = useMemo(() => sortLibraryItems(mediaItems, mediaSort), [mediaItems, mediaSort]);
+  const displayedMedia = useMemo(() => sortLibraryItems(filterLibraryItems(mediaItems, mediaExpanded ? mediaSearch : ''), mediaSort), [mediaItems, mediaSort, mediaExpanded, mediaSearch]);
 
   const handleMediaSelection = (
     itemId: string,
@@ -208,7 +209,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
     const observer = new ResizeObserver(() => updateMediaScrollState());
     observer.observe(el);
     return () => observer.disconnect();
-  }, [updateMediaScrollState, mediaItems.length, mediaViewMode, showMediaLibrary, mediaExpanded]);
+  }, [updateMediaScrollState, displayedMedia.length, mediaViewMode, showMediaLibrary, mediaExpanded]);
 
   const mediaFadeClass = canScrollMediaUp && canScrollMediaDown
     ? 'has-fade-both'
@@ -405,17 +406,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   }, [libraryError, projectFolder, refresh]);
 
   // Filter and sort projects
-  const displayedProjects = useMemo(() => {
-    let result = [...projects];
-
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase().trim();
-      result = result.filter((p) => p.name.toLowerCase().includes(query));
-    }
-
-    return sortLibraryItems(result, sortOption);
-  }, [projects, searchQuery, sortOption]);
+  const displayedProjects = useMemo(() => sortLibraryItems(filterLibraryItems(projects, searchQuery), sortOption), [projects, searchQuery, sortOption]);
 
   const handleNewProjectClick = () => {
     if (onStartNew) {
@@ -598,6 +589,20 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
         )}
   </>;
 
+  const mediaImportControls = <>
+<input ref={mediaFileInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp" hidden
+              onChange={async (event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                if (!files.length) return;
+                try {
+                  await importMediaFiles(files);
+                  showToast(`Imported ${files.length} images to library`);
+                } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
+              }} />
+            <button type="button" onClick={() => mediaFileInputRef.current?.click()}>+ Import images</button>
+  </>;
+
   const mediaPanel = <>
           <div className="media-toolbar">
             <div className="media-selection-slot">
@@ -681,21 +686,8 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
               </div>
             )}
             </div>
-          <div className="sidebar-submenu-toolbar">
-            <input ref={mediaFileInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp" hidden
-              onChange={async (event) => {
-                const files = Array.from(event.target.files ?? []);
-                event.target.value = '';
-                if (!files.length) return;
-                try {
-                  await importMediaFiles(files);
-                  showToast(`Imported ${files.length} images to library`);
-                } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
-              }} />
-            <button type="button" onClick={() => mediaFileInputRef.current?.click()}>+ Import images</button>
-
-            {mediaControls}
-          </div>
+          {mediaExpanded ? <ExpandedViewToolbar label="Media Library" query={mediaSearch} onQueryChange={setMediaSearch} actions={mediaImportControls} controls={mediaControls} />
+            : <div className="sidebar-submenu-toolbar">{mediaImportControls}{mediaControls}</div>}
             </div>
             <div
               ref={mediaScrollRef}
@@ -709,6 +701,8 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                     Sent phone photos and imported files stay here automatically.
                   </span>
                 </div>
+              ) : displayedMedia.length === 0 ? (
+                <div className="drawer-empty-search" role="status">No images found</div>
               ) : mediaViewMode === 'list' ? (
               <div
                 role="listbox"
@@ -1050,7 +1044,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
         {!projectsExpanded && projectControls}
       </div>
       {projectsExpanded ? <ExpandedLibraryDialog label="Projects" onClose={closeProjectsExpanded} dialogRef={projectsDialogRef} returnFocusRef={expandProjectsButtonRef}>
-        <div className="projects-expanded-toolbar">{projectControls}</div>
+        <ExpandedViewToolbar label="Projects" query={searchQuery} onQueryChange={setSearchQuery} controls={projectControls} />
         <div className="projects-browser-area">{projectsPanel}</div>
       </ExpandedLibraryDialog> : projectsPanel}
       </div>
