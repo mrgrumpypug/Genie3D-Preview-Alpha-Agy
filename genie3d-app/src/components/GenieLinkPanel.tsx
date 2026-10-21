@@ -192,13 +192,18 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
           zIndex: 2,
         }}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
           strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
           style={{ display: 'block', flexShrink: 0 }}>
-          <rect x="3" y="3" width="6" height="6" rx=".5" />
-          <rect x="15" y="3" width="6" height="6" rx=".5" />
-          <rect x="3" y="15" width="6" height="6" rx=".5" />
-          <path d="M15 15h3v3h3v3h-6v-3M21 15v.01M12 3v3M3 12h3M12 12h.01" />
+          <rect x="3" y="3" width="7" height="7" rx="1.6" />
+          <rect x="14" y="3" width="7" height="7" rx="1.6" />
+          <rect x="3" y="14" width="7" height="7" rx="1.6" />
+          <g fill="currentColor" stroke="none">
+            <rect x="5.5" y="5.5" width="2" height="2" rx=".45" />
+            <rect x="16.5" y="5.5" width="2" height="2" rx=".45" />
+            <rect x="5.5" y="16.5" width="2" height="2" rx=".45" />
+          </g>
+          <path d="M14 14h3v3h4M14 17v4h3M21 14v.5M21 20v1h-1" />
         </svg>
         <span style={{ fontSize: 13, fontWeight: 650 }}>
           {phoneConnected ? 'Phone connected' : 'Send from phone'}
