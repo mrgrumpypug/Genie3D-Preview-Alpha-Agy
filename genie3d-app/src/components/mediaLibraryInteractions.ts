@@ -29,6 +29,9 @@ export function nextMediaSelection(
   anchorId: string | null,
   modifiers: MediaSelectionModifiers,
 ): MediaSelectionResult {
+  // Card bodies require an explicit modifier; plain clicks preserve the group.
+  if (!modifiers.toggle && !modifiers.range) return { selectedIds, anchorId: anchorId ?? clickedId };
+
   const clickedIndex = orderedIds.indexOf(clickedId);
   if (clickedIndex < 0) return { selectedIds, anchorId: clickedId };
 

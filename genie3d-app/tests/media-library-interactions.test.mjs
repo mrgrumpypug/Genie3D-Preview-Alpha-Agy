@@ -14,10 +14,12 @@ vm.runInNewContext(ts.transpileModule(source, {
 const { mediaDragIds, nextMediaSelection, parseMediaDragIds } = exports;
 const order = ['one', 'two', 'three', 'four'];
 
-test('media library click, Ctrl/Cmd-click and Shift-click follow desktop selection conventions', () => {
+test('plain media clicks preserve selection; explicit toggle and range still select', () => {
   let result = nextMediaSelection(order, ['one', 'two'], 'three', 'one', { toggle: false, range: false });
-  assert.deepEqual([...result.selectedIds], ['three']);
-  assert.equal(result.anchorId, 'three');
+  assert.deepEqual([...result.selectedIds], ['one', 'two']);
+  assert.equal(result.anchorId, 'one');
+  assert.deepEqual([...nextMediaSelection(order, [], 'three', null, {toggle: false, range: false}).selectedIds], []);
+  result = nextMediaSelection(order, [], 'three', null, {toggle: true, range: false});
 
   result = nextMediaSelection(order, result.selectedIds, 'one', result.anchorId, { toggle: true, range: false });
   assert.deepEqual([...result.selectedIds], ['one', 'three']);

@@ -88,7 +88,7 @@ test('selected card body keeps native group dragging; an ordinary click does not
   assert.equal(h.controller.isSelecting(), false);
   h.controller.start(h.pointer(40, 50, {id: 'b'}));
   h.up(h.pointer(40, 50));
-  assert.deepEqual(h.selection(), ['a']); // Normal onClick remains responsible for single-click selection.
+  assert.deepEqual(h.selection(), ['a']); // Short release preserves the existing selection; card clicks no longer select.
 });
 
 test('marquee paints a rectangle, recomputes shrinking hits, and samples the release location', () => {

@@ -598,22 +598,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   </>;
 
   const mediaPanel = <>
-          <div className={`media-toolbar ${mediaSelectedIds.length ? 'has-selection' : ''}`}>
-          <div className="sidebar-submenu-toolbar">
-            <input ref={mediaFileInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp" hidden
-              onChange={async (event) => {
-                const files = Array.from(event.target.files ?? []);
-                event.target.value = '';
-                if (!files.length) return;
-                try {
-                  await importMediaFiles(files);
-                  showToast(`Imported ${files.length} images to library`);
-                } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
-              }} />
-            <button type="button" onClick={() => mediaFileInputRef.current?.click()}>+ Import images</button>
-
-            {mediaControls}
-          </div>
+          <div className="media-toolbar">
             <div className="media-selection-slot">
             {mediaSelectedIds.length > 0 && (
               <div className="sidebar-media-selection"
@@ -695,6 +680,21 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
               </div>
             )}
             </div>
+          <div className="sidebar-submenu-toolbar">
+            <input ref={mediaFileInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp" hidden
+              onChange={async (event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                if (!files.length) return;
+                try {
+                  await importMediaFiles(files);
+                  showToast(`Imported ${files.length} images to library`);
+                } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
+              }} />
+            <button type="button" onClick={() => mediaFileInputRef.current?.click()}>+ Import images</button>
+
+            {mediaControls}
+          </div>
             </div>
             <div
               ref={mediaScrollRef}
@@ -747,7 +747,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' || event.key === ' ') {
                           event.preventDefault();
-                          handleMediaSelection(item.id, event);
+                          handleMediaSelection(item.id, { ...event, ctrlKey: !event.shiftKey, metaKey: false });
                         }
                       }}
                       onDoubleClick={(e) => {
@@ -827,7 +827,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' || event.key === ' ') {
                           event.preventDefault();
-                          handleMediaSelection(item.id, event);
+                          handleMediaSelection(item.id, { ...event, ctrlKey: !event.shiftKey, metaKey: false });
                         }
                       }}
                       onDoubleClick={(e) => {
