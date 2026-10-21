@@ -1,0 +1,19 @@
+# Media toggle spacing
+
+- Status: complete
+- Owner: Codex
+- Updated: 2026-10-22
+- Goal: move list check toggle into padded left gutter; smaller matching toggle size in list/grid.
+- Scope: WorkspaceShell.css and maintained documentation only. Preserve gestures and selection behavior.
+- Baseline: main; existing shared documentation/installer/shortcut changes retained. No overlapping source ownership recorded.
+- Evidence: .sidebar-submenu .project-list-row padding overrides the lower-specificity .sidebar-media-row padding-left, placing thumbnail beneath toggle.
+- Decision: common18px circle and11px glyph; list left padding34px with toggle left8px provides8px clearance before thumbnail. Equal-specificity later rule applies in sidebar and expanded list.
+- Validation: frontend production build, diff and context checks. No new tests for this CSS-only reversible change. Native visual acceptance remains user-owned; no UI automation or restart.
+- Next: implement CSS, build, document/checkpoint.
+
+## Completion
+- PASS npm run build --prefix genie3d-app (existing module/chunk warnings only).
+- PASS python scripts/agent_context.py refresh; python scripts/agent_context.py check (269 fingerprints); git diff --check.
+- CSS diff reviewed:18px circle shared globally,11px glyph, list gutter34px and inset8px; no behavior changes.
+- State/architecture/changelog updated; shared pre-existing documentation edits preserved and excluded from scoped checkpoint.
+- Next: user native visual acceptance. No processes running for this task.

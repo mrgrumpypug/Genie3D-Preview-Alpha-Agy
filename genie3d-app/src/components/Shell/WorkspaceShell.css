@@ -1080,8 +1080,8 @@
   top: 7px;
   left: 7px;
   z-index: 2;
-  width: 21px;
-  height: 21px;
+  width: 18px;
+  height: 18px;
   border: 1.5px solid rgba(255,255,255,.8);
   border-radius: 50%;
   background: rgba(15,23,42,.55);
@@ -1096,10 +1096,12 @@
 }
 .has-media-selection .media-check,
 .media-check:focus-visible { opacity: 1; pointer-events: auto; }
+.media-check svg { width: 11px; height: 11px; }
 .media-check.is-checked { background: #2584ef; border-color: white; }
 .media-check:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
-.sidebar-media-row { padding-left: 30px; }
-.sidebar-media-row .media-check { top: 50%; transform: translateY(-50%); left: 4px; }
+/* Match submenu row specificity so thumbnail padding survives its shorthand. */
+.sidebar-media-row.project-list-row { padding-left: 34px; }
+.sidebar-media-row .media-check { top: 50%; transform: translateY(-50%); left: 8px; }
 .media-marquee {
   position: absolute;
   pointer-events: none;
