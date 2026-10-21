@@ -28,3 +28,8 @@
 - User requests list toggle centered between app edge and list. Shift toggle8px further left; extend existing scroller compensation equally to avoid clipping. List/grid dimensions and thumbnail/text alignment unchanged. Owner Codex; CSS-only follow-up; validation pending.
 
 - Centering follow-up complete: build PASS (existing warnings),context269 PASS,diff PASS. Toggle left offset now-22px; scroller margin-26px/padding30px preserves row coordinates. No owned process; next user visual acceptance.
+
+## Clipping follow-up
+- Status: active; user confirms horizontal alignment but reports half circles. Source identifies navigation overflow-x:hidden and animated folder overflow:hidden outside the compensated inner scroller. Expand both outer clip bounds14px into existing hub padding, compensating with14px left padding; preserve approved row/toggle positions. Scope CSS and folder class marker only. No overflow removal or animation change. Next build/context checks.
+
+- Outer clipping repair complete: production build PASS (existing warnings),context269 PASS,diff PASS. No UI automation/native visual acceptance claim. Scoped source/task/context checkpoint; shared pre-existing docs preserved. No owned process; next user native check.

@@ -23,6 +23,7 @@ function SidebarFolderContent({ id, open, children }: {
   return (
     <motion.div
       id={id}
+      className="sidebar-folder-content"
       initial={false}
       animate={{ height: open ? 'auto' : 0, opacity: open ? 1 : 0 }}
       transition={{ duration: reducedMotion ? 0 : 0.18, ease: 'easeInOut' }}
