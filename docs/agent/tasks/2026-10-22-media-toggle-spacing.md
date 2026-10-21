@@ -23,3 +23,8 @@
 - Next: CSS/build/context check and scoped checkpoint.
 
 - Correction complete: production build PASS (existing warnings),context269 PASS,diff PASS. Native visual acceptance pending. No owned process. Earlier34px padding decision superseded by user correction.
+
+## Center existing gutter
+- User requests list toggle centered between app edge and list. Shift toggle8px further left; extend existing scroller compensation equally to avoid clipping. List/grid dimensions and thumbnail/text alignment unchanged. Owner Codex; CSS-only follow-up; validation pending.
+
+- Centering follow-up complete: build PASS (existing warnings),context269 PASS,diff PASS. Toggle left offset now-22px; scroller margin-26px/padding30px preserves row coordinates. No owned process; next user visual acceptance.
