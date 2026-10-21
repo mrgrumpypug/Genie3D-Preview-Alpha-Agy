@@ -22,6 +22,7 @@ import { HardwareMeter, type HardwareStats } from './components/HardwareMeter';
 import { useProjectStore } from './store/useProjectStore';
 import { useDevStore } from './store/useDevStore';
 import { useMediaLibraryStore } from './store/useMediaLibraryStore';
+import { navigationVisible, useExpandedView, useExpandedViewStore } from './store/useExpandedView';
 import { FusionInspector } from './components/FusionInspector';
 import { SetupWizard } from './components/SetupWizard';
 import { fusionCompletionPolicy } from './components/fusionCompletion';
@@ -378,23 +379,11 @@ export default function App() {
   }));
   const [generationProgress, setGenerationProgress] = useState<number>(0);
   const [isIntro, setIsIntro] = useState<boolean>(true);
-  const [isNavigationOpen, setNavigationOpen] = useState(false);
-  const isNavigationOpenRef = useRef(isNavigationOpen);
-  isNavigationOpenRef.current = isNavigationOpen;
-  const wasNavigationOpenBeforeHubRef = useRef(false);
+  const [navigationRequestedOpen, setNavigationOpen] = useState(false);
+  const expandedViewCount = useExpandedViewStore(state => state.activeCount);
+  const isNavigationOpen = navigationVisible(navigationRequestedOpen, expandedViewCount);
   const isHubOpen = useProjectStore(s => s.isHubOpen);
-
-  React.useEffect(() => {
-    if (isHubOpen) {
-      if (isNavigationOpenRef.current) {
-        wasNavigationOpenBeforeHubRef.current = true;
-        setNavigationOpen(false);
-      }
-    } else if (wasNavigationOpenBeforeHubRef.current) {
-      wasNavigationOpenBeforeHubRef.current = false;
-      setNavigationOpen(true);
-    }
-  }, [isHubOpen]);
+  useExpandedView(isHubOpen);
 
   const [isHoverPreviewOpen, setIsHoverPreviewOpen] = useState(false);
   const hoverPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -424,7 +413,7 @@ export default function App() {
       hoverPreviewTimerRef.current = null;
     }
     hoverLeaveTimerRef.current = setTimeout(() => {
-      setIsHoverPreviewOpen(false);
+      if (!useExpandedViewStore.getState().activeCount) setIsHoverPreviewOpen(false);
     }, 240);
   }, []);
 
@@ -437,7 +426,7 @@ export default function App() {
 
   const handlePopupMouseLeave = useCallback(() => {
     hoverLeaveTimerRef.current = setTimeout(() => {
-      setIsHoverPreviewOpen(false);
+      if (!useExpandedViewStore.getState().activeCount) setIsHoverPreviewOpen(false);
     }, 180);
   }, []);
 
@@ -445,6 +434,7 @@ export default function App() {
   React.useEffect(() => {
     if (!isHoverPreviewOpen) return;
     const handleGlobalMouseDown = (e: MouseEvent) => {
+      if (useExpandedViewStore.getState().activeCount) return;
       const target = e.target as HTMLElement | null;
       if (target && !target.closest('.titlebar-underlay-toggle') && !target.closest('.navigation-hover-preview')) {
         setIsHoverPreviewOpen(false);

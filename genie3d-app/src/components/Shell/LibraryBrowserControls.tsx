@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useExpandedView } from '../../store/useExpandedView';
 import type { HTMLAttributes, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ExpandViewIcon } from '../icons/ToolIcons';
@@ -58,6 +59,7 @@ export function ExpandedLibraryDialog({ label, onClose, dialogRef, returnFocusRe
   label: string; onClose: () => void; dialogRef: RefObject<HTMLDivElement | null>;
   returnFocusRef: RefObject<HTMLButtonElement | null>; children: ReactNode;
 } & Pick<HTMLAttributes<HTMLDivElement>, 'onPointerDown' | 'onClickCapture' | 'onLostPointerCapture'>) {
+  useExpandedView();
   useEffect(() => {
     dialogRef.current?.focus();
     const keydown = (event: KeyboardEvent) => {

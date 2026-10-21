@@ -136,6 +136,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/main.tsx`
 - `genie3d-app/src/store/mediaLibraryTransport.ts`
 - `genie3d-app/src/store/useDevStore.ts`
+- `genie3d-app/src/store/useExpandedView.ts`
 - `genie3d-app/src/store/useMediaLibraryStore.ts`
 - `genie3d-app/src/store/useProjectLibraryStore.ts`
 - `genie3d-app/src/store/useProjectStore.ts`

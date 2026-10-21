@@ -25,6 +25,7 @@ test('both library item types use immutable four-way sorting and selection follo
 
 function components() {
   let position = null;
+  let expandedRegistrations = 0;
   const effects = [], refs = [], listeners = new Map();
   const jsx = (type,props) => ({type,props});
   const exports = {};
@@ -33,14 +34,14 @@ function components() {
     window:{innerHeight:800,innerWidth:1000,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)},
     require: name => name === 'react' ? {
       useState:()=>[position,value=>{position=value;}],useRef:()=>{const ref={current:{getBoundingClientRect:()=>({bottom:100,right:200}),focus(){}}};refs.push(ref);return ref;},useEffect:fn=>effects.push(fn),
-    } : name === 'react/jsx-runtime' ? {jsx,jsxs:jsx} : name === 'react-dom' ? {createPortal:child=>child} : name.includes('libraryView') ? sorting : {ExpandViewIcon:'expand-icon'},
+    } : name.includes('useExpandedView') ? {useExpandedView(){expandedRegistrations++;}} : name === 'react/jsx-runtime' ? {jsx,jsxs:jsx} : name === 'react-dom' ? {createPortal:child=>child} : name.includes('libraryView') ? sorting : {ExpandViewIcon:'expand-icon'},
   });
   const nodes = tree => {
     const result=[];
     function visit(node) {if(Array.isArray(node))return node.forEach(visit);if(!node||typeof node!=='object')return;result.push(node);visit(node.props?.children);}
     visit(tree);return result;
   };
-  return {exports,nodes,effects,document,listeners};
+  return {exports,nodes,effects,document,listeners, expandedRegistrations: () => expandedRegistrations};
 }
 
 test('media and projects expose identical sort/list/grid/expand callbacks and sort choices', () => {
@@ -63,6 +64,7 @@ test('shared expanded dialog mounts either library, closes on backdrop/Escape an
     const c=components();let closes=0,restores=0,focuses=0;
     const ref={current:{focus(){focuses++;},querySelectorAll:()=>[]}};
     const tree=c.exports.ExpandedLibraryDialog({label,onClose:()=>closes++,dialogRef:ref,returnFocusRef:{current:{focus(){restores++;}}},children:{type:'content',props:{}}});
+    assert.equal(c.expandedRegistrations(), 1);
     assert.ok(c.nodes(tree).some(node=>node.props?.role==='dialog'&&node.props['aria-label']===label));
     const cleanup=c.effects[0]();assert.equal(focuses,1);
     tree.props.onPointerDown({target:{},currentTarget:{}});assert.equal(closes,0);

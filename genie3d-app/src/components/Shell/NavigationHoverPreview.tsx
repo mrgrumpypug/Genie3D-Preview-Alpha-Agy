@@ -1,4 +1,5 @@
 import React from 'react';
+import { useExpandedViewStore } from '../../store/useExpandedView';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ProjectHubContent } from './ProjectHubContent';
 
@@ -27,11 +28,14 @@ export const NavigationHoverPreview: React.FC<NavigationHoverPreviewProps> = ({
   onStartNew,
   onSelectProject,
 }) => {
+  const expanded = useExpandedViewStore(state => state.activeCount > 0);
   return (
     <AnimatePresence>
       {isOpen && (
         <motion.div
           className="navigation-hover-preview"
+          style={{ visibility: expanded ? 'hidden' : undefined, pointerEvents: expanded ? 'none' : undefined }}
+          aria-hidden={expanded}
           initial={{ opacity: 0, x: -14, scale: 0.98 }}
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: -10, scale: 0.98 }}
