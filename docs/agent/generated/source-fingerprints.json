@@ -47,7 +47,7 @@
   "genie3d-app/src/components/Shell/SidePanelIcon.tsx": "ba22e9357d418418756842b57ea5d045392dc23fa40e84fe72ebfb0101e6dc44",
   "genie3d-app/src/components/Shell/WorkspaceRevealContext.ts": "c791a56998c3a91e10f3b6295071cb18ed5b26280c3ab99d84bda50088defcb8",
   "genie3d-app/src/components/Shell/WorkspaceRevealShell.tsx": "f534a8f83a6325c2a8759e9f889f070d814739d9ac4445aebcdca77e9bda2031",
-  "genie3d-app/src/components/Shell/WorkspaceShell.css": "bce41826f0b329da81757ae9ef167565a8393e2bfa0c3f76978a8680d422fd1b",
+  "genie3d-app/src/components/Shell/WorkspaceShell.css": "ac2ec7e856e5773ca6e604b27a60e29decf495e0ca6d111f341acded3b22ba9c",
   "genie3d-app/src/components/Shell/WorkspaceSurface.tsx": "26befa09d45fbbcbd8b95850c7fd6e88aac7dc12293ade29096d1b514a60f20b",
   "genie3d-app/src/components/StudioLighting.tsx": "2cefd81f377254e8c6da93f651f6bc8961eaa947cec1aec34675913724dc232e",
   "genie3d-app/src/components/TitleBar/TitleBar.tsx": "24375820b60a4c58cc9d9482c812c4c4b6c1e6a7fc7284da29778c6f5e5d18ac",

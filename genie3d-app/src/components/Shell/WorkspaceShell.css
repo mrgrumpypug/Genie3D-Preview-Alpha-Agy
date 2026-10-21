@@ -1174,3 +1174,13 @@
 .media-library-dialog .sidebar-submenu-scroll-area.media-selection-surface:has(> .project-list-container) {
   margin-left: -14px;
 }
+
+/* Fill expanded media lists across available width before growing vertically.
+   Column gaps leave room for each row's selection toggle outside its card. */
+.media-library-dialog .media-selection-surface > .project-list-container {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 2px 32px;
+  align-content: start;
+  align-items: start;
+}
