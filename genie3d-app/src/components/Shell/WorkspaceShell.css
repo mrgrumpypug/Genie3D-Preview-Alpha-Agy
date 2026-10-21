@@ -1099,9 +1099,9 @@
 .media-check svg { width: 11px; height: 11px; }
 .media-check.is-checked { background: #2584ef; border-color: white; }
 .media-check:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
-/* Match submenu row specificity so thumbnail padding survives its shorthand. */
-.sidebar-media-row.project-list-row { padding-left: 34px; }
-.sidebar-media-row .media-check { top: 50%; transform: translateY(-50%); left: 8px; }
+/* Keep the original thumbnail inset; checks occupy the existing outer gutter. */
+.sidebar-media-row.project-list-row { padding-left: 8px; }
+.sidebar-media-row .media-check { top: 50%; transform: translateY(-50%); left: -14px; }
 .media-marquee {
   position: absolute;
   pointer-events: none;
@@ -1154,3 +1154,10 @@
   user-select: none;
 }
 .media-selection-surface::after { content: ''; display: block; height: 24px; }
+
+/* Include the existing left gutter in the list scroller without moving rows.
+   Equal margin/padding compensation keeps the thumbnail and text alignment. */
+.sidebar-submenu-scroll-area.media-selection-surface:has(> .project-list-container) {
+  margin-left: -18px;
+  padding-left: 22px;
+}

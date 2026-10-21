@@ -17,3 +17,9 @@
 - CSS diff reviewed:18px circle shared globally,11px glyph, list gutter34px and inset8px; no behavior changes.
 - State/architecture/changelog updated; shared pre-existing documentation edits preserved and excluded from scoped checkpoint.
 - Next: user native visual acceptance. No processes running for this task.
+
+## User correction: use existing gutter
+- Status: active. User rejects added row indentation. Restore original8px list inset; position18px toggle14px left of row in existing gutter. Extend list scroller18px left with compensating18px padding so controls remain unclipped and thumbnail/text positions stay unchanged. Grid unchanged.
+- Next: CSS/build/context check and scoped checkpoint.
+
+- Correction complete: production build PASS (existing warnings),context269 PASS,diff PASS. Native visual acceptance pending. No owned process. Earlier34px padding decision superseded by user correction.
