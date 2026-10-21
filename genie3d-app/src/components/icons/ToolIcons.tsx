@@ -1,9 +1,9 @@
 import React from 'react';
 
-/** Standard diagonal expand arrows, matching the app's outline icon set. */
-export const ExpandViewIcon = ({ size = 18 }: { size?: number }) => (
+/** Diagonal arrows point inward to exit an expanded view, outward to expand. */
+export const ExpandViewIcon = ({ size = 18, expanded = false }: { size?: number; expanded?: boolean }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7" />
+    <path d={expanded ? "M21 3l-7 7m0-6v6h6M3 21l7-7m-6 0h6v6" : "M15 3h6v6M21 3l-7 7M9 21H3v-6M3 21l7-7"} />
   </svg>
 );
 

@@ -42,7 +42,7 @@ export function LibraryViewControls({ label, sort, onSort, view, onView, expande
       setPosition(position ? null : { top: Math.min(rect.bottom + 4, window.innerHeight - 155), left: Math.max(8, Math.min(rect.right - 160, window.innerWidth - 168)) });
     }}>{icon('sort')}</button>
     {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className={`view-control-btn ${view === mode ? 'is-active' : ''}`} aria-label={`${mode === 'list' ? 'List' : 'Grid'} view`} title={`${mode === 'list' ? 'List' : 'Grid'} view`} aria-pressed={view === mode} onClick={() => onView(mode)}>{icon(mode)}</button>)}
-    <button ref={expandRef} type="button" className={`view-control-btn ${expanded ? 'is-active' : ''}`} aria-label={`${expanded ? 'Close expanded' : 'Expand'} ${label.toLowerCase()}`} title={`${expanded ? 'Close expanded' : 'Expand'} ${label.toLowerCase()}`} onClick={onExpand}><ExpandViewIcon size={14} /></button>
+    <button ref={expandRef} type="button" className={`view-control-btn ${expanded ? 'is-active' : ''}`} aria-label={`${expanded ? 'Close expanded' : 'Expand'} ${label.toLowerCase()}`} title={`${expanded ? 'Close expanded' : 'Expand'} ${label.toLowerCase()}`} onClick={onExpand}><ExpandViewIcon size={14} expanded={expanded} /></button>
     {position && createPortal(<div ref={menuRef} className="sort-dropdown-menu library-sort-menu" role="menu" aria-label={`Sort ${label.toLowerCase()}`} style={{ position: 'fixed', ...position, right: 'auto', zIndex: 12000 }} onKeyDown={event => {
       if (event.key === 'Escape') { event.stopPropagation(); setPosition(null); sortRef.current?.focus(); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
