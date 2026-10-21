@@ -66,16 +66,16 @@ export const DropZone: React.FC<DropZoneProps> = ({
   onStagedFilesChange,
 }) => {
   const [prompt, setPrompt] = useState('');
-  const [showAddMenu, setShowAddMenu] = useState(false);
+  const [activeActionMenu, setActiveActionMenu] = useState<'add' | 'plug' | null>(null);
   const phonePanelRef = useRef<GenieLinkPanelHandle>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!showAddMenu) return;
-    const dismiss = (event: PointerEvent) => { if (!addMenuRef.current?.contains(event.target as Node)) setShowAddMenu(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowAddMenu(false); };
+    if (!activeActionMenu) return;
+    const dismiss = (event: PointerEvent) => { if (!addMenuRef.current?.contains(event.target as Node)) setActiveActionMenu(null); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setActiveActionMenu(null); };
     document.addEventListener('pointerdown', dismiss); document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape); };
-  }, [showAddMenu]);
+  }, [activeActionMenu]);
 
   useEffect(() => {
     const store = useProjectStore.getState();
@@ -1023,124 +1023,147 @@ export const DropZone: React.FC<DropZoneProps> = ({
           position: 'relative',
           zIndex: 50, // Higher than the SVG gradient border (zIndex: 15) so tooltips render completely on top
         }}>
-          {/* Left: + Button to choose file */}
-          <div ref={addMenuRef} style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
-            {showAddMenu && (
-              <div
-                role="menu"
-                aria-label="Add images"
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  bottom: 44,
-                  minWidth: 210,
-                  padding: 4,
-                  borderRadius: 8,
-                  background: 'var(--bg-panel)',
-                  border: '1px solid var(--border)',
-                  boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
-                  zIndex: 1000,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2,
-                }}
-              >
-                {([
-                  { label: 'Pick an image', multiple: false },
-                  { label: 'Multiple image generation', multiple: true },
-                  { label: 'Send from phone', phone: true },
-                ] as const).map((option) => (
+          {/* Shared appearance and motion keep the composer actions consistent. */}
+          <div ref={addMenuRef} style={{ display: 'flex', alignItems: 'center', gap: 4, position: 'relative' }}>
+            {(['add', 'plug'] as const).map(action => {
+              const isOpen = activeActionMenu === action;
+              const label = action === 'add' ? 'Add images' : 'Connections';
+              const options: { label: string; multiple?: boolean; phone?: boolean }[] = action === 'add'
+                ? [
+                    { label: 'Pick an image', multiple: false },
+                    { label: 'Multiple image generation', multiple: true },
+                    { label: 'Send from phone', phone: true },
+                  ]
+                : [
+                    { label: 'Placeholder 1' },
+                    { label: 'Placeholder 2' },
+                    { label: 'Placeholder 3' },
+                  ];
+              return (
+                <div key={action} style={{ position: 'relative', display: 'flex' }}>
+                  {isOpen && (
+                    <div
+                      role="menu"
+                      aria-label={label}
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        bottom: 44,
+                        minWidth: 210,
+                        padding: 4,
+                        borderRadius: 8,
+                        background: 'var(--bg-panel)',
+                        border: '1px solid var(--border)',
+                        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+                        zIndex: 1000,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                      }}
+                    >
+                      {options.map((option) => (
+                        <button
+                          key={option.label}
+                          type="button"
+                          role="menuitem"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            width: '100%',
+                            height: 32,
+                            padding: '0 12px',
+                            background: 'transparent',
+                            border: 'none',
+                            borderRadius: 5,
+                            color: 'var(--text-primary)',
+                            fontSize: 13,
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            whiteSpace: 'nowrap',
+                            outline: 'none',
+                            transition: 'background 0.12s ease, color 0.12s ease',
+                            boxSizing: 'border-box',
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.background = 'rgba(59, 130, 246, 0.12)';
+                            e.currentTarget.style.color = '#FFFFFF';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.background = 'transparent';
+                            e.currentTarget.style.color = 'var(--text-primary)';
+                          }}
+                          onClick={() => {
+                            setActiveActionMenu(null);
+                            if (action === 'plug') return;
+                            if (option.phone) {
+                              phonePanelRef.current?.open();
+                            } else if (fileInputRef.current) {
+                              fileInputRef.current.multiple = Boolean(option.multiple);
+                              fileInputRef.current.click();
+                            }
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <button
-                    key={option.label}
                     type="button"
-                    role="menuitem"
+                    aria-label={label} aria-haspopup="menu" aria-expanded={isOpen}
+                    onClick={() => setActiveActionMenu(previous => previous === action ? null : action)}
+                    data-tooltip={action === 'add' ? 'Choose image' : 'Connections'}
+                    data-tooltip-align="left"
                     style={{
+                      position: 'relative',
+                      zIndex: 60,
+                      width: 36,
+                      height: 36,
+                      borderRadius: '50%',
+                      background: isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
+                      border: `1px solid ${isOpen ? 'rgba(148, 163, 184, 0.28)' : 'transparent'}`,
+                      outline: 'none',
+                      boxShadow: isOpen ? '0 0 10px rgba(59, 130, 246, 0.15)' : 'none',
+                      color: isOpen ? '#93C5FD' : 'var(--text-muted)',
                       display: 'flex',
                       alignItems: 'center',
-                      width: '100%',
-                      height: 32,
-                      padding: '0 12px',
-                      background: 'transparent',
-                      border: 'none',
-                      borderRadius: 5,
-                      color: 'var(--text-primary)',
-                      fontSize: 13,
-                      fontWeight: 500,
+                      justifyContent: 'center',
                       cursor: 'pointer',
-                      textAlign: 'left',
-                      outline: 'none',
-                      transition: 'background 0.12s ease, color 0.12s ease',
-                      boxSizing: 'border-box',
+                      transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                      padding: 0,
                     }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = 'rgba(59, 130, 246, 0.12)';
-                      e.currentTarget.style.color = '#FFFFFF';
+                    onMouseEnter={e => {
+                      e.currentTarget.style.color = '#93C5FD';
+                      e.currentTarget.style.background = 'rgba(100, 116, 139, 0.22)';
+                      e.currentTarget.style.borderColor = 'rgba(148, 163, 184, 0.28)';
+                      e.currentTarget.style.boxShadow = '0 0 10px rgba(59, 130, 246, 0.15)';
+                      e.currentTarget.style.transform = 'scale(1.05)';
                     }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'transparent';
-                      e.currentTarget.style.color = 'var(--text-primary)';
-                    }}
-                    onClick={() => {
-                      setShowAddMenu(false);
-                      if ('phone' in option) {
-                        phonePanelRef.current?.open();
-                      } else if (fileInputRef.current) {
-                        fileInputRef.current.multiple = option.multiple;
-                        fileInputRef.current.click();
+                    onMouseLeave={e => {
+                      if (!isOpen) {
+                        e.currentTarget.style.color = 'var(--text-muted)';
+                        e.currentTarget.style.background = 'transparent';
+                        e.currentTarget.style.borderColor = 'transparent';
+                        e.currentTarget.style.boxShadow = 'none';
                       }
+                      e.currentTarget.style.transform = 'scale(1)';
                     }}
                   >
-                    {option.label}
+                    {action === 'add' ? (
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                        <line x1="12" y1="5" x2="12" y2="19" />
+                        <line x1="5" y1="12" x2="19" y2="12" />
+                      </svg>
+                    ) : (
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4" />
+                      </svg>
+                    )}
                   </button>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              aria-label="Add images" aria-haspopup="menu" aria-expanded={showAddMenu}
-              onClick={() => setShowAddMenu(previous => !previous)}
-              data-tooltip="Choose image"
-              data-tooltip-align="left"
-              style={{
-                position: 'relative',
-                zIndex: 60,
-                width: 36,
-                height: 36,
-                borderRadius: '50%',
-                background: showAddMenu ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
-                border: `1px solid ${showAddMenu ? 'rgba(148, 163, 184, 0.28)' : 'transparent'}`,
-                outline: 'none',
-                boxShadow: showAddMenu ? '0 0 10px rgba(59, 130, 246, 0.15)' : 'none',
-                color: showAddMenu ? '#93C5FD' : 'var(--text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                padding: 0,
-              }}
-              onMouseEnter={e => {
-                e.currentTarget.style.color = '#93C5FD';
-                e.currentTarget.style.background = 'rgba(100, 116, 139, 0.22)';
-                e.currentTarget.style.borderColor = 'rgba(148, 163, 184, 0.28)';
-                e.currentTarget.style.boxShadow = '0 0 10px rgba(59, 130, 246, 0.15)';
-                e.currentTarget.style.transform = 'scale(1.05)';
-              }}
-              onMouseLeave={e => {
-                if (!showAddMenu) {
-                  e.currentTarget.style.color = 'var(--text-muted)';
-                  e.currentTarget.style.background = 'transparent';
-                  e.currentTarget.style.borderColor = 'transparent';
-                  e.currentTarget.style.boxShadow = 'none';
-                }
-                e.currentTarget.style.transform = 'scale(1)';
-              }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </button>
+                </div>
+              );
+            })}
           </div>
 
           {/* Right: Consolidated Model Selector (with Instructions > View) + Circular CTA button */}
