@@ -23,6 +23,7 @@ from typing import Callable, Optional
 
 from genie3d_api.system_logger import setup_logger, start_resource_monitor, start_execution_trace, stop_execution_trace
 from genie3d_api.error_formatter import format_error
+from genie3d_api.hardware_arbiter import arbiter
 
 
 # ── Config loading ──────────────────────────────────────────────────────────
@@ -179,10 +180,15 @@ def preload_pipeline_async(model_version: str = "2.1"):
         pass
 
     def _worker():
+        owner = f'prewarm-{time.time_ns()}'
+        if not acquire_hardware_lock(owner):
+            return
         try:
             get_pipeline(model_version=model_version)
         except Exception as e:
             print(f"[Genie3D] Background pipeline preload notice: {e}", flush=True)
+        finally:
+            release_hardware_lock(owner)
 
     if _cached_pipeline is None or _cached_model_version != model_version:
         t = threading.Thread(target=_worker, daemon=True, name="hy3d-preload")
@@ -933,14 +939,14 @@ class GenerationJob:
 
 _jobs: dict[str, GenerationJob] = {}
 _jobs_lock = threading.Lock()
-_hardware_lock = threading.Lock()
+_hardware_state_lock = threading.RLock()
 _current_active_job_id: Optional[str] = None
 _active_worker_thread: Optional[threading.Thread] = None
 
 
 def is_busy() -> bool:
     # A reservation is busy even before its worker starts. Never reclaim it on a poll.
-    return _hardware_lock.locked() or bool(_active_worker_thread and _active_worker_thread.is_alive())
+    return arbiter.locked() or bool(_active_worker_thread and _active_worker_thread.is_alive())
 
 
 def force_reset_hardware(reason: str = "manual reset") -> dict:
@@ -950,21 +956,18 @@ def force_reset_hardware(reason: str = "manual reset") -> dict:
     """
     global _current_active_job_id, _active_worker_thread
     print(f"[Genie3D] Hardware lock reset invoked: {reason}", flush=True)
-    if _hardware_lock.locked() or (_active_worker_thread is not None and _active_worker_thread.is_alive()):
-        job = get_job(_current_active_job_id) if _current_active_job_id else None
-        if job is not None:
-            job.request_cancel()
-        return {"status": "cancelling", "reason": reason, "busy": True}
-
-
-    if _hardware_lock.locked():
-        try:
-            _hardware_lock.release()
-        except RuntimeError:
-            pass
-
-    _current_active_job_id = None
-    _active_worker_thread = None
+    with _hardware_state_lock:
+        if arbiter.locked() or (_active_worker_thread is not None and _active_worker_thread.is_alive()):
+            job = get_job(_current_active_job_id) if _current_active_job_id else None
+            if job is not None:
+                job.request_cancel()
+            return {"status": "cancelling", "reason": reason, "busy": True}
+        # Idle cleanup is itself hardware work. Close the check/cleanup race
+        # against both batch admission and a new interactive request.
+        if not arbiter.acquire_exclusive('hardware-reset'):
+            return {"status": "busy", "reason": reason, "busy": True}
+        _current_active_job_id = None
+        _active_worker_thread = None
 
     with _jobs_lock:
         for job in _jobs.values():
@@ -972,15 +975,18 @@ def force_reset_hardware(reason: str = "manual reset") -> dict:
                 job.error = f"Job cancelled / reset ({reason})"
                 job.done.set()
 
-    unload_pipeline()
-    gc.collect()
     try:
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-            torch.cuda.ipc_collect()
-    except Exception:
-        pass
+        unload_pipeline()
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
+        except Exception:
+            pass
+    finally:
+        arbiter.release('hardware-reset')
 
     return {"status": "ok", "reason": reason, "busy": False}
 
@@ -989,25 +995,29 @@ def acquire_hardware_lock(job_id: str) -> bool:
     """Attempt to acquire hardware lock non-blockingly, auto-clearing stale locks."""
     global _current_active_job_id, _active_worker_thread
 
-    # If previous thread is dead, clear lock before acquiring
-    if _active_worker_thread is not None and not _active_worker_thread.is_alive():
-        force_reset_hardware(reason="Auto-clearing dead thread before new acquisition")
-
-    acquired = _hardware_lock.acquire(blocking=False)
-    if acquired:
-        _current_active_job_id = job_id
-    return acquired
+    # Stale-owner metadata and arbiter admission form one transaction. Two
+    # callers must not both observe a dead predecessor and reclaim a successor.
+    with _hardware_state_lock:
+        if _active_worker_thread is not None and not _active_worker_thread.is_alive():
+            if _current_active_job_id:
+                arbiter.release(_current_active_job_id)
+            _current_active_job_id = None
+            _active_worker_thread = None
+        acquired = arbiter.acquire_exclusive(job_id)
+        if acquired:
+            _current_active_job_id = job_id
+        return acquired
 
 
 def release_hardware_lock(job_id: Optional[str] = None):
     """Only the owner may release a reservation; stale jobs cannot release a successor."""
     global _current_active_job_id, _active_worker_thread
-    if job_id is None or _current_active_job_id != job_id:
-        return
-    _current_active_job_id = None
-    _active_worker_thread = None
-    if _hardware_lock.locked():
-        _hardware_lock.release()
+    with _hardware_state_lock:
+        if job_id is None or _current_active_job_id != job_id:
+            return
+        _current_active_job_id = None
+        _active_worker_thread = None
+        arbiter.release(job_id)
 
 
 def submit_job(

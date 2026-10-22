@@ -43,6 +43,7 @@ ALLOWED_TARGETS = {
     "genie3d_api.fusion_automatic:assemble_from_spec",
     "genie3d_api.fusion_automatic:rejoin_from_spec",
     "genie3d_api.isolated_worker:_selftest_target",
+    "genie3d_api.batch_worker:run_item",
 }
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -111,6 +112,8 @@ def _selftest_target(*, size_mb: int = 1, fail: str = "", log=None, progress=Non
         while True:
             check_cancel()
             time.sleep(0.05)
+    if fail == 'environment':
+        return {'cuda_visible_devices': os.environ.get('CUDA_VISIBLE_DEVICES')}
     return {"bytes": len(block)}
 
 
@@ -140,7 +143,7 @@ def _child_main(spec_path: str) -> int:
     threading.Thread(target=_watch_parent, args=(int(spec["parent_pid"]), spec.get("parent_created")), daemon=True).start()
     module_name, func_name = target.split(":")
     try:
-        if target == 'genie3d_api.fusion_pipeline:generate_hunyuan_prior_isolated':
+        if target in ('genie3d_api.fusion_pipeline:generate_hunyuan_prior_isolated', 'genie3d_api.batch_worker:run_item'):
             import torch
             torch.set_num_threads(int(os.environ.get('GENIE_WORKER_CPU_THREADS', '2')))
             torch.set_num_interop_threads(1)
@@ -157,7 +160,7 @@ def _child_main(spec_path: str) -> int:
     except BaseException as exc:  # report everything, including KeyboardInterrupt
         from genie3d_api.error_formatter import ReconstructionQualityError
         _emit("error", {
-            "type": "native" if isinstance(exc, ReconstructionWorkerCrash) else "resource" if isinstance(exc, ReconstructionResourceError) else "quality" if isinstance(exc, ReconstructionQualityError) else type(exc).__name__,
+            "type": "native" if isinstance(exc, ReconstructionWorkerCrash) else "resource" if isinstance(exc, (ReconstructionResourceError, MemoryError)) or type(exc).__name__ == 'OutOfMemoryError' else "quality" if isinstance(exc, ReconstructionQualityError) else type(exc).__name__,
             "message": str(exc),
             "trace": traceback.format_exc()[-4000:],
         })
@@ -176,6 +179,7 @@ def run_isolated(
     timeout_s: float | None = None,
     python_executable: str | None = None,
     cpu_threads: int | None = None,
+    cuda_device: str | None = None,
 ):
     """Execute ``target`` in a fresh Python process and return its JSON result.
 
@@ -197,6 +201,14 @@ def run_isolated(
     }), encoding="utf-8")
 
     env = dict(os.environ)
+    if cuda_device is not None:
+        # Must be set before the child imports torch. It sees its assigned GPU
+        # as cuda:0, preserving existing model adapters' device conventions.
+        env['CUDA_VISIBLE_DEVICES'] = str(cuda_device)
+    if target == 'genie3d_api.batch_worker:run_item':
+        env['GENIE_WORKER_CPU_THREADS'] = str(max(1, min(int(cpu_threads or 2), 2)))
+        for variable in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
+            env[variable] = str(max(1, min(int(cpu_threads or 2), 2)))
     if target == 'genie3d_api.fusion_pipeline:generate_hunyuan_prior_isolated':
         # Bound CPU pools before NumPy/PyTorch imports in this disposable child.
         # The retry uses one thread; GPU quality settings and weights stay exact.
@@ -266,7 +278,7 @@ def run_isolated(
         job = WorkerJob()
         job.assign(proc)
         while proc.poll() is None:
-            if target.startswith('genie3d_api.fusion_'):
+            if target.startswith('genie3d_api.fusion_') or target == 'genie3d_api.batch_worker:run_item':
                 pressure.check(psutil.virtual_memory().available, available_commit(), log)
             try:
                 descendants.update({child.pid: child for child in psutil.Process(proc.pid).children(recursive=True)})

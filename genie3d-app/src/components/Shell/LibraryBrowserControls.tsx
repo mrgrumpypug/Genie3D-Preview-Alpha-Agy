@@ -77,7 +77,7 @@ export function ExpandedViewToolbar({ label, query, onQueryChange, actions, cont
 
 export function ExpandedLibraryDialog({ label, onClose, dialogRef, returnFocusRef, children, ...events }: {
   label: string; onClose: () => void; dialogRef: RefObject<HTMLDivElement | null>;
-  returnFocusRef: RefObject<HTMLButtonElement | null>; children: ReactNode;
+  returnFocusRef: RefObject<HTMLElement | null>; children: ReactNode;
 } & Pick<HTMLAttributes<HTMLDivElement>, 'onPointerDown' | 'onClickCapture' | 'onLostPointerCapture'>) {
   useExpandedView();
   useEffect(() => {
@@ -85,7 +85,7 @@ export function ExpandedLibraryDialog({ label, onClose, dialogRef, returnFocusRe
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
       if (event.key !== 'Tab' || !dialogRef.current) return;
-      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]')].filter(element => element.getClientRects().length > 0 && !element.matches(':disabled') && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[inert]'));
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex="0"]')].filter(element => element.getClientRects().length > 0 && !element.matches(':disabled') && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[inert]'));
       const first = focusable[0], last = focusable[focusable.length - 1];
       if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialogRef.current)) { event.preventDefault(); first?.focus(); }

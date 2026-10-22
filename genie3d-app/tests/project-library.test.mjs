@@ -22,6 +22,18 @@ function setup(fetch, oldEntries = []) {
   return { library: library.useProjectLibraryStore, project: exports.useProjectStore, storage };
 }
 
+test('group collections remain one library entry when their editable children are opened', async () => {
+  const path = 'C:\\Projects\\Groups\\00000000-0000-0000-0000-000000000001\\group.genie3d-group.json';
+  const entry = { id: path.toLowerCase(), path, kind: 'group', groupId: '00000000-0000-0000-0000-000000000001', name: 'Dataset' };
+  const { library } = setup(async () => ({ ok: true, json: async () => ({ projects: [entry] }) }));
+  await library.getState().refresh();
+  library.getState().remember(path.replace('group.genie3d-group.json', 'items\\item\\attempt-0001\\project.genie3d'));
+  assert.equal(library.getState().projects.length, 1);
+  assert.equal(library.getState().projects[0].kind, 'group');
+  library.getState().remember('C:\\Projects\\Independent.genie3d');
+  assert.equal(library.getState().projects.length, 2);
+});
+
 test('legacy placeholder names never become projects; missing files disappear on refresh', async () => {
   const state = setup(async () => ({ ok: true, json: async () => ({ projects: [] }) }), [{ name: 'Vintage Robot', id: 'vintage-robot' }]);
   assert.equal(state.library.getState().projects.length, 0);

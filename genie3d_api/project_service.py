@@ -50,6 +50,7 @@ class ProjectService:
         reconstruction_dirs: Optional[List[str]] = None,
         multi_image_bytes_list: Optional[List[bytes]] = None,
         multi_image_filenames: Optional[List[str]] = None,
+        mesh_paths_list: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Atomically saves a Genie3D project as a versioned ZIP64 container.
@@ -157,17 +158,24 @@ class ProjectService:
                                     for key in ("id", "prompt", "view_plan", "timestamp", "model_id", "mask_revision"):
                                         if key in state_concepts[idx]:
                                             concept_meta[key] = state_concepts[idx][key]
+                                if concept_mask_bytes_list and idx < len(concept_mask_bytes_list) and concept_mask_bytes_list[idx]:
+                                    mask_path = f"concepts/concept_{idx+1:02d}/mask.png"
+                                    archive.writestr(mask_path, concept_mask_bytes_list[idx])
+                                    concept_meta['mask_path'] = mask_path
                                 project_json_content["concepts"].append(concept_meta)
 
                 # 4. Current Mesh
                 if include_meshes:
-                    if mesh_bytes_list:
+                    if mesh_bytes_list or mesh_paths_list:
                         state_meshes = project_state.get("meshes", [])
-                        for idx, data in enumerate(mesh_bytes_list):
+                        for idx, data in enumerate(mesh_bytes_list or mesh_paths_list):
                             if not data:
                                 raise ValueError("Empty mesh in project history")
                             arcname = f"meshes/mesh_{idx+1:02d}/model.glb"
-                            archive.writestr(arcname, data)
+                            if mesh_bytes_list:
+                                archive.writestr(arcname, data)
+                            else:
+                                archive.write(data, arcname)
                             metadata = {"id": f"mesh_{idx+1:02d}", "path": arcname}
                             if idx < len(state_meshes) and isinstance(state_meshes[idx], dict):
                                 for key in ("id", "source_concept_id", "timestamp", "label", "vertex_count", "triangle_count", "generation", "camera"):
@@ -183,7 +191,10 @@ class ProjectService:
                                     archive.writestr(asset_path, assets[idx])
                                     metadata[field] = asset_path
                             if metadata["id"] == project_json_content["active_mesh_id"]:
-                                archive.writestr("sculpt/current.glb", mesh_glb_bytes or data)
+                                if mesh_glb_bytes or mesh_bytes_list:
+                                    archive.writestr("sculpt/current.glb", mesh_glb_bytes or data)
+                                else:
+                                    archive.write(data, 'sculpt/current.glb')
                     elif mesh_glb_bytes:
                         archive.writestr("meshes/mesh_01/model.glb", mesh_glb_bytes)
                         archive.writestr("sculpt/current.glb", mesh_glb_bytes)

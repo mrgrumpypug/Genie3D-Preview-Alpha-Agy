@@ -25,6 +25,7 @@ import { useMediaLibraryStore } from './store/useMediaLibraryStore';
 import { navigationVisible, useExpandedView, useExpandedViewStore } from './store/useExpandedView';
 import { FusionInspector } from './components/FusionInspector';
 import { SetupWizard } from './components/SetupWizard';
+import { BatchWorkspace } from './features/batch/BatchWorkspace';
 import { fusionCompletionPolicy } from './components/fusionCompletion';
 import {
   WorkspaceRevealShell,
@@ -378,6 +379,17 @@ export default function App() {
     selectedModelId: localStorage.getItem('genie3d:selected_model') || 'flux2-klein-4b',
   }));
   const [generationProgress, setGenerationProgress] = useState<number>(0);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchGroupId, setBatchGroupId] = useState<string | null>(null);
+  const closeBatch = useCallback(() => setBatchOpen(false), []);
+  React.useEffect(() => {
+    const open = (event: Event) => {
+      setBatchGroupId((event as CustomEvent<string | undefined>).detail || null);
+      setBatchOpen(true);
+    };
+    window.addEventListener('genie:open-batch', open);
+    return () => window.removeEventListener('genie:open-batch', open);
+  }, []);
   const [isIntro, setIsIntro] = useState<boolean>(true);
   const [navigationRequestedOpen, setNavigationOpen] = useState(false);
   const expandedViewCount = useExpandedViewStore(state => state.activeCount);
@@ -467,6 +479,9 @@ export default function App() {
       }, durationMs);
     }
   }, []);
+  const notifyBatch = useCallback((message: string, warning = false) => {
+    showToast({ type: warning ? 'warning' : 'info', title: 'Batch processing', message }, 8000);
+  }, [showToast]);
 
   const handleApiStatusChange = useCallback((status: ApiConnectionState, prev: ApiConnectionState, native?: NativeBackendStatus | null) => {
     if (isShuttingDown()) return;
@@ -1149,6 +1164,7 @@ export default function App() {
       <SetupWizard />
       <SaveExportHub />
       <CloseGuardModal />
+      {batchOpen && <BatchWorkspace initialGroupId={batchGroupId} onClose={closeBatch} onGroupChange={setBatchGroupId} onNotify={notifyBatch} />}
 
       {/* Workspace Region: Clipping boundary between static TitleBar and static StatusBar */}
       <WorkspaceRevealShell open={isNavigationOpen} onOpenChange={setNavigationOpen}>
@@ -1344,6 +1360,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        {state.view === 'drop' && <button type="button" className="batch-entry-button" onClick={() => setBatchOpen(true)}>Batch processing</button>}
         {/* Error toast */}
         <AnimatePresence>
           {state.error && (
@@ -1376,7 +1393,7 @@ export default function App() {
                 position: 'fixed',
                 top: 42,
                 right: 20,
-                zIndex: 9999,
+                zIndex: 14000,
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: 12,

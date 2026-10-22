@@ -83,6 +83,7 @@ function FolderSubject({ project }: { project: ProjectItem }) {
   const [failed, setFailed] = useState(false);
   const src = `http://127.0.0.1:8765/project/library/thumbnail?path=${encodeURIComponent(project.path)}&revision=${project.modifiedAt}`;
   useEffect(() => setFailed(false), [src]);
+  if (project.kind === 'group') return <div className="folder-empty-placeholder" aria-label="Group project">▦</div>;
   return failed ? <div className="folder-empty-placeholder" aria-label="No saved subject preview">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4">
       <polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" />
@@ -310,7 +311,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
     } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   };
-  const actions = (project: ProjectItem, isGrid = false) => <div className={`project-actions ${isGrid ? 'is-grid-actions' : ''} ${menu === project.id ? 'is-open' : ''}`} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+  const actions = (project: ProjectItem, isGrid = false) => project.kind === 'group' ? null : <div className={`project-actions ${isGrid ? 'is-grid-actions' : ''} ${menu === project.id ? 'is-open' : ''}`} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
     <button type="button" className={`project-more ${isGrid ? 'is-kebab' : ''}`} aria-label={`Options for ${project.name}`} aria-expanded={menu === project.id}
       onClick={event => {
         const rect = event.currentTarget.getBoundingClientRect();
@@ -427,7 +428,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const handleProjectClick = (project: ProjectItem) => {
     if (activePath.toLowerCase() === project.path.toLowerCase()) return;
     setProjectsExpanded(false);
-    window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: project.path }));
+    window.dispatchEvent(new CustomEvent(project.kind === 'group' ? 'genie:open-batch' : 'genie:open-saved-project', { detail: project.kind === 'group' ? project.groupId : project.path }));
     onSelectProject?.(project.name);
   };
 
@@ -548,7 +549,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                   role="button"
                   tabIndex={0}
                 >
-                  <ProjectNameTicker name={cleanName} />{actions(project)}
+                  <ProjectNameTicker name={cleanName} />{project.kind === 'group' && <span className="batch-group-badge">GROUP</span>}{actions(project)}
                 </div>
               );
             })}
@@ -957,6 +958,9 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
           <line x1="5" y1="12" x2="19" y2="12" />
         </svg>
         <span>New project</span>
+      </button>
+      <button type="button" className="drawer-new-project-btn" onClick={() => window.dispatchEvent(new CustomEvent('genie:open-batch'))}>
+        <span aria-hidden="true">▦</span><span>Batch processing</span>
       </button>
 
       <div className="project-hub-scroll-area sidebar-navigation">

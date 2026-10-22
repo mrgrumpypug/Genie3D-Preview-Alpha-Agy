@@ -72,3 +72,8 @@ No agent automatically knows what another CLI did. These on-disk records are the
 - Show Filip the real saved result and remaining defects. A synthetic box, low RAM number, successful export or watertight flag alone does not mean the car is game-ready. Do not let this checklist postpone the first visible artifact behind unrelated refactors.
 
 Detailed references: [current state](docs/agent/STATE.md), [RAM/cache audit](docs/agent/FUSION_DISK_CACHE_AUDIT.md), [buffer implementation](docs/agent/tasks/2026-10-11-fusion-disk-buffers.md), [verified buffer diagnostic](docs/agent/tasks/2026-10-11-fusion-buffer-verification.md), [unfinished simulation](docs/agent/tasks/2026-10-11-fusion-pipeline-simulation.md).
+
+## 2026-10-22 — Codex — Batch Processing group projects
+- Implemented separate image/prompt batch workspace, folder/SQLite groups with individual v2 child projects/GLBs, tandem and guarded parallel scheduling, shared interactive/segmentation/prewarm ownership, OS single-writer group leases, crash/restart/retry and paged intake/gallery. See docs/agent/BATCH_PROCESSING.md and task2026-10-22-batch-group-project.
+- Final81 focused backend checks,31 frontend checks,frontend build,normal Tauri release build and context279 PASS. Includes automatic multi-GPU admission after the first worker occupies a GPU. Real10step/128 tandem2/2 passes349.59s,3.07GiB sampled tree RSS peak /3.18GiB minimum free RAM; normal HTTP saved-project/hash readback passes.
+- Real parallel admission blocked at current headroom; no concurrent qualification/profile enabled. Real prompt/optional finishing/native visual acceptance unrun. Current debug app34940 retained; rebuilt release ready, no restart/owned model process. Existing unrelated shared doc edits preserved.

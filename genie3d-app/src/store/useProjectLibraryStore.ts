@@ -9,6 +9,8 @@ export interface ProjectItem {
   thumbnailUrl?: string;
   modifiedAt: number;
   createdAt: number;
+  kind?: 'group';
+  groupId?: string;
 }
 export interface TrashItem {
   id: string;
@@ -23,7 +25,7 @@ const API = 'http://127.0.0.1:8765/project/library';
 function saved(): ProjectItem[] {
   try {
     const entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    return Array.isArray(entries) ? entries.filter(p => typeof p.path === 'string' && p.path.endsWith('.genie3d')) : [];
+    return Array.isArray(entries) ? entries.filter(p => typeof p.path === 'string' && (p.path.endsWith('.genie3d') || p.path.endsWith('group.genie3d-group.json'))) : [];
   } catch { return []; }
 }
 function persist(projects: ProjectItem[]) {
@@ -99,6 +101,9 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     } catch { set({ error: 'Project library is unavailable. Check that the backend is running.' }); }
   },
   remember: path => {
+    // Child documents remain represented by their group in the root library.
+    // Opening thousands of members must not flatten them into recents.
+    if (/[\\/]Groups[\\/][0-9a-f-]{36}[\\/]items[\\/]/i.test(path)) return;
     const id = path.toLowerCase();
     const existing = get().projects.find(p => p.id === id);
     const entry = { id, path, name: path.split(/[\\/]/).pop()!.replace(/\.genie3d$/i, ''), modifiedAt: Date.now(), createdAt: existing?.createdAt || Date.now() };

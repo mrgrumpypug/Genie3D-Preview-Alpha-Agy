@@ -21,9 +21,10 @@ import uuid
 import time
 from pathlib import Path
 from typing import Optional, List
+from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 
@@ -54,7 +55,27 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # ── App ───────────────────────────────────────────────────────────────────────
 
-app = FastAPI(title="Genie 3D API", version="1.0.0")
+def begin_batch_recovery():
+    from genie3d_api.batch_scheduler import get_manager
+    import threading
+    thread = threading.Thread(target=get_manager().recover_startup, daemon=True, name='batch-recovery')
+    thread.start()
+    return thread
+
+async def stop_batches():
+    from genie3d_api.batch_scheduler import get_manager
+    await asyncio.to_thread(get_manager().close)
+
+@asynccontextmanager
+async def application_lifespan(_app):
+    # Recovery hashes disk artifacts in its own thread; health remains available.
+    begin_batch_recovery()
+    try:
+        yield
+    finally:
+        await stop_batches()
+
+app = FastAPI(title="Genie 3D API", version="1.0.0", lifespan=application_lifespan)
 if PACKAGED:
     from genie3d_api.installer_setup import router as installer_setup_router
     app.include_router(installer_setup_router)
@@ -62,6 +83,9 @@ from genie3d_api.project_transfer import router as project_transfer_router
 app.include_router(project_transfer_router)
 from genie3d_api.project_library import router as project_library_router
 app.include_router(project_library_router)
+from genie3d_api.batch_routes import router as batch_router
+app.include_router(batch_router)
+
 from genie3d_api.companion_receiver import router as companion_router
 app.include_router(companion_router)
 
@@ -122,6 +146,17 @@ def _background_preload():
 _boot_started = False
 _boot_lock = asyncio.Lock()
 gpu_lifecycle_lock = asyncio.Lock()
+
+def interactive_model_reservation():
+    """Keep segmentation's model work inside the shared hardware boundary."""
+    from genie3d_api.hardware_arbiter import arbiter
+    owner = f'segmentation-{uuid.uuid4()}'
+    if not arbiter.acquire_exclusive(owner):
+        raise HTTPException(409, 'Another image, mesh or batch generation is using the hardware.')
+    try:
+        yield
+    finally:
+        arbiter.release(owner)
 
 @app.post("/start_boot")
 async def start_boot():
@@ -184,7 +219,7 @@ async def boot_status():
 
 # ── Segment ───────────────────────────────────────────────────────────────────
 
-@app.post("/segment")
+@app.post("/segment", dependencies=[Depends(interactive_model_reservation)])
 async def segment(
     image: UploadFile = File(...),
     mode: str = Form("auto"),              # "auto" | "manual"
@@ -235,7 +270,7 @@ def get_segmentation_engines():
 
 # ── Progressive Tiered Segmentation Endpoints ─────────────────────────────────
 
-@app.post("/segment/tier1_proposal")
+@app.post("/segment/tier1_proposal", dependencies=[Depends(interactive_model_reservation)])
 async def segment_tier1_proposal(
     image: UploadFile = File(...),
     target_size: int = Form(256),
@@ -267,7 +302,7 @@ async def segment_tier1_proposal(
 
 
 
-@app.post("/segment/tier2_cropped")
+@app.post("/segment/tier2_cropped", dependencies=[Depends(interactive_model_reservation)])
 async def segment_tier2_cropped(
     image: UploadFile = File(...),
     bbox: str = Form("[]"),
@@ -403,7 +438,7 @@ async def clean_idle_memory():
 
 # ── Segment SAM 2 / Multi-Engine ───────────────────────────────────────────────
 
-@app.post("/segment_sam2")
+@app.post("/segment_sam2", dependencies=[Depends(interactive_model_reservation)])
 async def segment_sam2(
     image: UploadFile = File(...),
     mode: str = Form("auto"),                     # "auto" | "points"
@@ -517,7 +552,7 @@ async def segment_sam2(
     if precache_interactive:
         try:
             from genie3d_api.segmentation import interactive_session_manager
-            asyncio.create_task(asyncio.to_thread(interactive_session_manager.set_image, img_bytes, "default"))
+            await asyncio.to_thread(interactive_session_manager.set_image, img_bytes, "default")
         except Exception:
             pass
 
@@ -538,7 +573,7 @@ async def segment_sam2(
 
 # ── Interactive Prompt Segmentation (Smart Brush SAM 2.1) ──────────────────────
 
-@app.post("/segment/interactive_session/init")
+@app.post("/segment/interactive_session/init", dependencies=[Depends(interactive_model_reservation)])
 async def init_interactive_session(
     image: UploadFile = File(...),
     session_id: str = Form("default"),
@@ -553,7 +588,7 @@ async def init_interactive_session(
     return JSONResponse({"status": "ok", **info})
 
 
-@app.post("/segment/interactive_prompt")
+@app.post("/segment/interactive_prompt", dependencies=[Depends(interactive_model_reservation)])
 async def segment_interactive_prompt(
     points: str = Form("[]"),                      # [[x, y], ...]
     labels: str = Form("[]"),                      # [1, 0, ...] (1=add, 0=subtract)

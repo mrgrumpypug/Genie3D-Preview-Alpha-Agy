@@ -129,6 +129,20 @@ def list_projects(folder: str = Form(""), known_paths: str = Form("[]")):
                 projects[entry["id"]] = entry
             except (OSError, ValueError, KeyError, zipfile.BadZipFile):
                 continue
+        from genie3d_api.batch_store import GROUP_FILE, group_metadata
+        group_paths = [*root.glob(f'Groups/*/{GROUP_FILE}'), *(Path(p) for p in known if p.endswith(GROUP_FILE))]
+        from genie3d_api.batch_scheduler import get_manager
+        group_paths.extend(get_manager().store.root.glob(f'*/{GROUP_FILE}'))
+        for candidate in group_paths:
+            try:
+                group = group_metadata(candidate)
+                stat = candidate.stat()
+                entry = dict(id=str(candidate).casefold(), path=str(candidate), name=group['name'],
+                             kind='group', groupId=group['id'], modifiedAt=stat.st_mtime * 1000,
+                             createdAt=group['created_at'] * 1000)
+                projects[entry['id']] = entry
+            except (OSError, ValueError, KeyError):
+                continue
         return {"projects": list(projects.values()), "folder": str(root)}
     except (ValueError, OSError) as error:
         raise HTTPException(422, str(error))

@@ -5,37 +5,37 @@ Direct FastAPI app decorators only. Inspect handlers for schemas and behavior.
 
 | Method | Route | Handler | Source line |
 | --- | --- | --- | --- |
-| POST | `/start_boot` | `start_boot` | 127 |
-| GET | `/health` | `health` | 151 |
-| GET | `/boot_status` | `boot_status` | 178 |
-| POST | `/segment` | `segment` | 188 |
-| GET | `/segmentation/engines` | `get_segmentation_engines` | 227 |
-| POST | `/segment/tier1_proposal` | `segment_tier1_proposal` | 239 |
-| POST | `/segment/tier2_cropped` | `segment_tier2_cropped` | 271 |
-| POST | `/pipeline/prewarm` | `pipeline_prewarm` | 327 |
-| POST | `/pipeline/unload` | `pipeline_unload` | 346 |
-| POST | `/memory/clean` | `clean_idle_memory` | 369 |
-| POST | `/segment_sam2` | `segment_sam2` | 407 |
-| POST | `/segment/interactive_session/init` | `init_interactive_session` | 542 |
-| POST | `/segment/interactive_prompt` | `segment_interactive_prompt` | 557 |
-| GET | `/models/preflight` | `models_preflight` | 608 |
-| POST | `/text2image` | `text2image` | 617 |
-| GET | `/hardware` | `get_hardware_info` | 695 |
-| POST | `/generate` | `generate` | 720 |
-| POST | `/reconstruct` | `reconstruct` | 808 |
-| POST | `/jobs/{job_id}/cancel` | `cancel_generation` | 957 |
-| POST | `/generate/reset` | `reset_generation` | 967 |
-| GET | `/status/{job_id}` | `status` | 981 |
-| GET | `/download/{job_id}` | `download` | 1037 |
-| GET | `/reconstruction/{identity}` | `reconstruction_state` | 1070 |
-| POST | `/reconstruction/{identity}/fuse` | `refuse_reconstruction` | 1088 |
-| GET | `/reconstruction/{identity}/asset/{name}` | `reconstruction_asset` | 1111 |
-| POST | `/project/check-collision` | `check_project_collision_endpoint` | 1128 |
-| GET | `/project/format` | `project_format_endpoint` | 1165 |
-| POST | `/project/save` | `save_project_endpoint` | 1171 |
-| POST | `/project/load` | `load_project_endpoint` | 1292 |
-| POST | `/export/upload` | `export_uploaded_mesh` | 1302 |
-| POST | `/export` | `export_mesh` | 1346 |
+| POST | `/start_boot` | `start_boot` | 162 |
+| GET | `/health` | `health` | 186 |
+| GET | `/boot_status` | `boot_status` | 213 |
+| POST | `/segment` | `segment` | 223 |
+| GET | `/segmentation/engines` | `get_segmentation_engines` | 262 |
+| POST | `/segment/tier1_proposal` | `segment_tier1_proposal` | 274 |
+| POST | `/segment/tier2_cropped` | `segment_tier2_cropped` | 306 |
+| POST | `/pipeline/prewarm` | `pipeline_prewarm` | 362 |
+| POST | `/pipeline/unload` | `pipeline_unload` | 381 |
+| POST | `/memory/clean` | `clean_idle_memory` | 404 |
+| POST | `/segment_sam2` | `segment_sam2` | 442 |
+| POST | `/segment/interactive_session/init` | `init_interactive_session` | 577 |
+| POST | `/segment/interactive_prompt` | `segment_interactive_prompt` | 592 |
+| GET | `/models/preflight` | `models_preflight` | 643 |
+| POST | `/text2image` | `text2image` | 652 |
+| GET | `/hardware` | `get_hardware_info` | 730 |
+| POST | `/generate` | `generate` | 755 |
+| POST | `/reconstruct` | `reconstruct` | 843 |
+| POST | `/jobs/{job_id}/cancel` | `cancel_generation` | 992 |
+| POST | `/generate/reset` | `reset_generation` | 1002 |
+| GET | `/status/{job_id}` | `status` | 1016 |
+| GET | `/download/{job_id}` | `download` | 1072 |
+| GET | `/reconstruction/{identity}` | `reconstruction_state` | 1105 |
+| POST | `/reconstruction/{identity}/fuse` | `refuse_reconstruction` | 1123 |
+| GET | `/reconstruction/{identity}/asset/{name}` | `reconstruction_asset` | 1146 |
+| POST | `/project/check-collision` | `check_project_collision_endpoint` | 1163 |
+| GET | `/project/format` | `project_format_endpoint` | 1200 |
+| POST | `/project/save` | `save_project_endpoint` | 1206 |
+| POST | `/project/load` | `load_project_endpoint` | 1327 |
+| POST | `/export/upload` | `export_uploaded_mesh` | 1337 |
+| POST | `/export` | `export_mesh` | 1381 |
 
 ## Active source/configuration files
 
@@ -100,6 +100,9 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/components/useDesktopTooltip.ts`
 - `genie3d-app/src/components/useGenerationSettings.ts`
 - `genie3d-app/src/components/Viewport3D.tsx`
+- `genie3d-app/src/features/batch/batch.css`
+- `genie3d-app/src/features/batch/batchApi.ts`
+- `genie3d-app/src/features/batch/BatchWorkspace.tsx`
 - `genie3d-app/src/features/save-export/nativeFbx.ts`
 - `genie3d-app/src/features/save-export/panes/ExportConfigPane.tsx`
 - `genie3d-app/src/features/save-export/panes/ExportProgressPane.tsx`
@@ -169,6 +172,10 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/tsconfig.node.json`
 - `genie3d-app/vite.config.ts`
 - `genie3d_api/__init__.py`
+- `genie3d_api/batch_routes.py`
+- `genie3d_api/batch_scheduler.py`
+- `genie3d_api/batch_store.py`
+- `genie3d_api/batch_worker.py`
 - `genie3d_api/cadfit_finish.py`
 - `genie3d_api/companion_receiver.py`
 - `genie3d_api/concept_generator.py`
@@ -204,6 +211,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d_api/fusion_transitions.py`
 - `genie3d_api/gen_runner.py`
 - `genie3d_api/geometry_transplant.py`
+- `genie3d_api/hardware_arbiter.py`
 - `genie3d_api/hunyuan_memory.py`
 - `genie3d_api/installer_setup.py`
 - `genie3d_api/isolated_worker.py`
@@ -262,6 +270,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `tests/test_agent_context.py`
 - `tests/test_api_endpoints.py`
 - `tests/test_api_reconstruction_view.py`
+- `tests/test_batch_processing.py`
 - `tests/test_cadfit_finish.py`
 - `tests/test_cadfit_resume.py`
 - `tests/test_companion_receiver.py`

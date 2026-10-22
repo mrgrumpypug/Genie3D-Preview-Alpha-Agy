@@ -7,6 +7,7 @@ The maintained starting point is [AGENTS.md](../../AGENTS.md) plus [STATE.md](ST
 | Preview Alpha repository, weights, storage and installer status | [PREVIEW_ALPHA.md](PREVIEW_ALPHA.md), [installer report](INSTALLER_STATUS_2026-10-18.md) | Private source mirror, local independence, downloads and deletion gates |
 | System boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) | `genie3d-app/src/App.tsx`, `genie3d_api/server.py` |
 | Genie Fusion reconstruction | [GENIE_FUSION_PLAN.md](GENIE_FUSION_PLAN.md) | Current engine, benchmark evidence, experimental stages and release gates |
+| Batch Processing / group projects | [BATCH_PROCESSING.md](BATCH_PROCESSING.md) | Independent image/prompt items, durable folder queue, shared hardware admission and paged workspace |
 | Fusion next sprint / architectural commitment | [FUSION_SYMBIOSIS_SPRINT.md](FUSION_SYMBIOSIS_SPRINT.md) | Latest user direction: 2.1 candidates, regional fusion, high resolution, no 2mv, build-first delivery |
 | Deferred licensing questions | [Licensing README](../licensing/README.md) | User requested engineering-first local experiments; record unresolved notices without repeating licensing detours |
 | Fluid watertight eraser | [FLUID_ERASER_BETA.md](FLUID_ERASER_BETA.md), [proposal](ERASER_PROPOSAL.md) | Implemented opt-in Method A beta, usage, worker/brush/history contracts, test evidence and remaining roadmap |

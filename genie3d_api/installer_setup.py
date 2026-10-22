@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from contextlib import asynccontextmanager
 from urllib.parse import quote
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
@@ -22,7 +23,15 @@ RUNTIME = DATA / 'runtime' / 'python'
 RUNTIME_SITE = RUNTIME / 'Lib' / 'site-packages'
 DERIVED = dict(size=7365943290, sha256='5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72')
 router = APIRouter(prefix='/setup')
-app = FastAPI(title='Genie3D installed setup')
+@asynccontextmanager
+async def installed_lifespan(_app):
+    try:
+        yield
+    finally:
+        if _backend is not None:
+            await _backend.stop_batches()
+
+app = FastAPI(title='Genie3D installed setup', lifespan=installed_lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=['tauri://localhost', 'http://tauri.localhost',
     'https://tauri.localhost', 'http://localhost:1420', 'http://127.0.0.1:1420'],
     allow_methods=['GET', 'POST'], allow_headers=['Content-Type', 'X-Genie-Setup'])
@@ -189,6 +198,9 @@ def activate_backend():
     from genie3d_api import server
     _backend = server
     app.mount('/', server.app)
+    # Mounted ASGI sub-apps do not receive the parent's lifespan events. Start
+    # recovery here after verified setup, and stop via installed_lifespan above.
+    server.begin_batch_recovery()
 
 
 def run_setup(existing_root=None, include_concepts=False):
