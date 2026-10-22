@@ -20,6 +20,7 @@ interface DropZoneProps {
   onStagedFilesChange?: (files: File[]) => void;
   batchSelected?: boolean;
   onOpenBatch?: () => void;
+  onClearBatch?: () => void;
 }
 
 const ACCEPTED_TYPES = { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] };
@@ -68,6 +69,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
   onStagedFilesChange,
   batchSelected = false,
   onOpenBatch,
+  onClearBatch,
 }) => {
   const [prompt, setPrompt] = useState('');
   const [activeActionMenu, setActiveActionMenu] = useState<'add' | 'plug' | null>(null);
@@ -1162,21 +1164,22 @@ export const DropZone: React.FC<DropZoneProps> = ({
                       alignItems: 'center',
                       justifyContent: 'center',
                       cursor: 'pointer',
-                      transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                      transition: isBatchPill ? 'none' : 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                      transform: isBatchPill ? 'none' : undefined,
                       padding: isBatchPill ? '0 10px' : 0,
                       gap: 7,
                       whiteSpace: 'nowrap',
                       fontSize: 13,
                       fontWeight: 500,
                     }}
-                    onMouseEnter={e => {
+                    onMouseEnter={isBatchPill ? undefined : e => {
                       e.currentTarget.style.color = '#93C5FD';
                       e.currentTarget.style.background = 'rgba(100, 116, 139, 0.22)';
                       e.currentTarget.style.borderColor = 'rgba(148, 163, 184, 0.28)';
                       e.currentTarget.style.boxShadow = '0 0 10px rgba(59, 130, 246, 0.15)';
                       e.currentTarget.style.transform = 'scale(1.05)';
                     }}
-                    onMouseLeave={e => {
+                    onMouseLeave={isBatchPill ? undefined : e => {
                       if (!isOpen) {
                         e.currentTarget.style.color = isBatchPill ? '#93C5FD' : 'var(--text-muted)';
                         e.currentTarget.style.background = 'transparent';
@@ -1201,10 +1204,12 @@ export const DropZone: React.FC<DropZoneProps> = ({
                   {isBatchPill && (
                     <button
                       type="button"
-                      aria-label="Connections"
-                      aria-haspopup="menu"
-                      aria-expanded={isOpen}
-                      onClick={() => setActiveActionMenu(previous => previous === 'plug' ? null : 'plug')}
+                      aria-label="Clear Batch processing selection"
+                      onClick={() => {
+                        setActiveActionMenu(null);
+                        connectionsButtonRef.current?.focus();
+                        onClearBatch?.();
+                      }}
                       style={{
                         height: 36,
                         width: 30,
@@ -1214,12 +1219,12 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         border: 'none',
                         borderLeft: '1px solid rgba(96, 165, 250, 0.2)',
                         borderRadius: '0 999px 999px 0',
-                        background: isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
+                        background: 'transparent',
                         color: '#93C5FD',
                         cursor: 'pointer',
                       }}
                     >
-                      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
+                      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m6 6 12 12M6 18 18 6" /></svg>
                     </button>
                   )}
                 </div>

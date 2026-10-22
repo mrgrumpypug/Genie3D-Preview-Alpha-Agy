@@ -10,6 +10,8 @@
 
 ## Checkpoints
 
+- New user refinement after b772dca: remove selected-pill hover animation and replace its dropdown arrow with a clear-selection cross. Preserve the corner button/popup. Scope: DropZone props/styles/clear action and App session deselection callback; build/context checks next. Clearing selection must not cancel a batch or discard its group.
+- Refinement implemented: selected pill omits hover handlers/transitions and resets any inherited transform; cross clears only the selection, closes menus and focuses the round plug. Label reopens popup. `npm run build` PASS; reviewed callback dependencies/accessibility and relevant global styles. Context check PASS (279 fingerprints), diff check PASS. No new tests for this small reversible UI refinement; native visual acceptance unrun.
 - User correction after 9d70898: retain the original corner Batch processing button and existing popup during the UX/UI transition, alongside the Connections pill. Scope: restore button/CSS and correct usage notes; build/context checks next.
 - Correction implemented: restored the top-right button with original CSS and shared `openBatch` callback. Final `npm run build`, source context check (279 fingerprints) and `git diff --check` PASS. No new tests added for this small reversible UI correction; no runtime launch performed.
 - Read repository entry instructions and current composer/batch integration. Connections currently has three inert placeholders; Batch processing has a separate top-right entry. Existing popup is reusable without modification.
@@ -30,4 +32,4 @@ Implementation and internal checks complete. No owned process remains. Next opti
 
 ## Handoff / completion
 
-Batch processing is the first Connections option. The selected pill retains access to the unchanged popup and menu. Per the user's correction, the original corner button also remains available during the UX/UI transition. Source, usage docs, current-state note, changelog and append-only shared updates recorded. Session selection resets when the application restarts. Native visual acceptance remains unrun.
+Batch processing is the first Connections option. The selected pill reopens the unchanged popup and has no hover animation. Its cross clears selection and restores the round Connections button. Per the user's correction, the original corner button also remains available during the UX/UI transition. Source, usage docs, current-state note, changelog and append-only shared updates recorded. Session selection resets when cleared or the application restarts. Native visual acceptance remains unrun.

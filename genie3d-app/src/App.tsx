@@ -383,6 +383,7 @@ export default function App() {
   const [batchSelected, setBatchSelected] = useState(false);
   const [batchGroupId, setBatchGroupId] = useState<string | null>(null);
   const closeBatch = useCallback(() => setBatchOpen(false), []);
+  const clearBatchSelection = useCallback(() => setBatchSelected(false), []);
   const openBatch = useCallback(() => {
     setBatchSelected(true);
     setBatchOpen(true);
@@ -1194,6 +1195,7 @@ export default function App() {
                 initialStagedFiles={state.multiFiles}
                 batchSelected={batchSelected}
                 onOpenBatch={openBatch}
+                onClearBatch={clearBatchSelection}
                 onStagedFilesChange={files => setState(prev => {
                   if (prev.view !== 'drop') return prev;
                   if (prev.multiFiles === files) return prev;
