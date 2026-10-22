@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import { webcrypto } from 'node:crypto';
+
+const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText;
+const api = {};
+vm.runInNewContext(compile('../src/features/batch/batchApi.ts'), { exports: api });
+const model = {};
+vm.runInNewContext(compile('../src/features/batch/batchReviewModel.ts'), { exports: model, crypto: webcrypto, require: () => api });
+function callback(path, name, context) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+  const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let declaration;
+  function visit(node) { if (ts.isVariableDeclaration(node) && node.name.getText(ast) === name) declaration = node; ts.forEachChild(node, visit); }
+  visit(ast); assert.ok(declaration, name);
+  const code = ts.transpileModule(`globalThis.handler = ${declaration.initializer.getText(ast)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const sandbox = { useCallback: fn => fn, ...context };
+  vm.runInNewContext(code, sandbox); sandbox[name] = sandbox.handler; return sandbox.handler;
+}
+const file = name => new File(['test'], name, { type: 'image/png', lastModified: 3 });
+
+test('thousands of review images keep original File references and no decoded bytes', () => {
+  const files = Array.from({ length: 5000 }, (_, i) => file(`${i}.png`));
+  const draft = model.createBatchReview(files);
+  assert.equal(draft.images.length, 5000);
+  assert.equal(draft.images[4980].file, files[4980]);
+  assert.equal(new Set(draft.images.map(item => item.id)).size, 5000);
+  assert.equal(draft.mode, 'tandem'); assert.equal(draft.groupId, null);
+  draft.images[3].included = false;
+  assert.equal(model.batchReviewCount(draft), 4999);
+  assert.equal(draft.images.slice(48, 96).length, model.REVIEW_PAGE_SIZE);
+  assert.equal(model.validateBatchReview(draft), '');
+});
+
+test('prompt repetitions remain separate definitions and edited counts validate before submission', () => {
+  const draft = model.createBatchReview('3 | A brass compass\nA robot');
+  assert.equal(model.batchReviewCount(draft), 4);
+  assert.equal(draft.prompts[0].prompt, 'A brass compass');
+  draft.prompts[1].count = 5;
+  assert.equal(model.batchReviewCount(draft), 8);
+  draft.prompts[0].count = 1.5; assert.match(model.validateBatchReview(draft), /variations/);
+  draft.prompts[0].count = 1; draft.prompts[1].prompt = ' '; assert.match(model.validateBatchReview(draft), /text/);
+  const next = model.createBatchReview([file('source.png')]);
+  next.settings.steps = 10; assert.equal(draft.settings.steps, 40, 'settings snapshots must not share objects');
+});
+
+test('Batch omnibox prompt routes to review without entering interactive generation', () => {
+  const routes = [];
+  const context = { prompt: 'A robot', isGeneratingConcept: false, batchSelected: true,
+    onBatchPromptSubmit: prompt => routes.push(['batch', prompt]), onPromptSubmit: () => routes.push(['single']),
+    selectedModelId: 'flux2-klein-4b', viewMode: 'auto', enable3DOptimizer: true };
+  callback('../src/components/DropZone.tsx', 'handleSubmitPrompt', context)();
+  assert.deepEqual(routes, [['batch', 'A robot']]);
+  callback('../src/components/DropZone.tsx', 'handleSubmitPrompt', { ...context, batchSelected: false })();
+  assert.deepEqual(routes[1], ['single']);
+});
+
+test('Batch paste/picker intake bypasses single-object staging and naming', async () => {
+  const files = [file('pasted.png')]; let received;
+  await callback('../src/components/DropZone.tsx', 'stageImages', {
+    isGeneratingConcept: false, batchSelected: true, onOpenBatch: value => { received = value; },
+    setPendingIntake() { assert.fail('must not stage camera views'); },
+  })(files);
+  assert.equal(received, files);
+  const source = readFileSync(new URL('../src/components/DropZone.tsx', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('DropZone.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let naming;
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(ast) === 'useEffect' && node.arguments[0]?.getText(ast).includes('store.projectFilePath')) naming = node.arguments[0];
+    ts.forEachChild(node, visit);
+  }
+  visit(ast); assert.ok(naming);
+  const sandbox = { batchSelected: true, useProjectStore: { getState() { assert.fail('batch must not inspect or rename the editor project'); } } };
+  vm.runInNewContext(`(${naming.getText(ast)})()`, sandbox);
+});
+
+function submission(draft, extras = {}) {
+  const calls = [], notices = [], importing = { current: false }; let current = draft, refresh = 0;
+  const start = callback('../src/features/batch/BatchReviewWorkspace.tsx', 'start', {
+    draft, importing, validateBatchReview: model.validateBatchReview, controllerRef: { current: null }, AbortController,
+    setBusy() {}, setError: value => { if (value) calls.push(['error', value]); }, setCopyStatus() {}, setGroup() {}, setRevision() {},
+    change: update => { current = update(current); }, refreshProjects: async () => { refresh++; }, onNotify: value => notices.push(value),
+    batchRequest: async (path, init) => {
+      calls.push([path, init?.body ? JSON.parse(init.body) : init?.method]);
+      if (!path) return { id: 'batch-id', total: 0, status: 'DRAFT' };
+      if (path.includes('?')) return { total: 2 };
+      return {};
+    },
+    uploadBatchImages: async (id, files, progress) => { calls.push(['files', files.map(file => file.name)]); for (let i = 0; i < files.length; i++) progress(i + 1); return { accepted: files.length, rejected: [] }; },
+    ...extras,
+  });
+  return { start, calls, notices, importing, current: () => current, refreshed: () => refresh };
+}
+
+test('Start snapshots shared settings and only included files, then starts after copying', async () => {
+  const draft = model.createBatchReview([file('a.png'), file('excluded.png'), file('b.png')]);
+  draft.images[1].included = false; draft.settings.cadfit = true; draft.settings.steps = 10;
+  const run = submission(draft);
+  assert.equal(run.calls.length, 0, 'draft review must not perform IO');
+  await run.start();
+  assert.deepEqual(run.calls.find(row => row[0] === 'files')[1], ['a.png', 'b.png']);
+  assert.equal(run.calls[0][1].settings.steps, 10); assert.equal(run.calls[0][1].settings.cadfit, true);
+  assert.equal(run.calls.at(-1)[0], '/batch-id/start');
+  assert.equal(run.current().copyCursor, 2); assert.equal(run.current().groupId, 'batch-id');
+  assert.equal(run.refreshed(), 1);
+});
+
+test('prompt start serializes per-prompt counts without uploading files', async () => {
+  const draft = model.createBatchReview('2 | Compass\n4 | Robot');
+  const run = submission(draft); await run.start();
+  assert.deepEqual(run.calls[0][1].prompts, [{ prompt: 'Compass', count: 2 }, { prompt: 'Robot', count: 4 }]);
+  assert.equal(run.calls.some(row => row[0] === 'files'), false);
+});
+
+test('double start is reserved synchronously and an upload failure retains the saved group/cursor', async () => {
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  const draft = model.createBatchReview([file('a.png'), file('b.png')]);
+  const run = submission(draft, { uploadBatchImages: async (_id, _files, progress) => { progress(1); await gate; throw new Error('Connection interrupted'); } });
+  const first = run.start(); await Promise.resolve(); await run.start();
+  assert.equal(run.calls.filter(row => row[0] === '').length, 1);
+  release(); await first;
+  assert.equal(run.current().groupId, 'batch-id'); assert.equal(run.current().copyCursor, 1);
+  assert.equal(run.calls.some(row => row[0] === '/batch-id/start'), false);
+  assert.match(run.calls.at(-1)[1], /Connection interrupted/);
+});
+
+test('queue controls use the existing cancel/resume/retry APIs and refresh errors visibly', async () => {
+  for (const command of ['cancel', 'resume', 'retry']) {
+    const calls = []; let refreshed = 0;
+    const action = callback('../src/features/batch/BatchReviewWorkspace.tsx', 'action', {
+      draft: { groupId: 'stable-id' }, importing: { current: false }, setBusy() {}, setError() {}, setRevision() { refreshed++; },
+      batchRequest: async (...args) => calls.push(args),
+    });
+    await action(command); assert.equal(calls[0][0], `/stable-id/${command}`); assert.equal(refreshed, 1);
+  }
+  const errors = [], reserved = { current: false };
+  await callback('../src/features/batch/BatchReviewWorkspace.tsx', 'action', {
+    draft: { groupId: 'stable-id' }, importing: reserved, setBusy() {}, setError: message => errors.push(message),
+    setRevision() { assert.fail('failed action must not claim a refresh'); }, batchRequest: async () => { throw new Error('Offline'); },
+  })('retry');
+  assert.match(errors.at(-1), /Offline/); assert.equal(reserved.current, false);
+});
+
+test('live queue polling requests one page, retains progress and emits a resource toast once', async () => {
+  const paths = [], groups = [], messages = [], controller = new AbortController();
+  const value = { id: 'stable', status: 'WAITING', message: 'Waiting for free GPU memory', total: 5000,
+    items: [{ id: 'item', status: 'RUNNING', stage: 'Isolating subject', progress: .12, attempt: 1 }] };
+  const poll = callback('../src/features/batch/BatchReviewWorkspace.tsx', 'poll', {
+    controller, draft: { groupId: 'stable' }, page: 3, REVIEW_PAGE_SIZE: 48, timer: undefined,
+    batchRequest: async path => { paths.push(path); return value; }, setGroup: group => groups.push(group),
+    lastMessage: { current: '' }, onNotify: (...args) => messages.push(args), setError() { assert.fail('poll must succeed'); },
+    setTimeout: () => 1,
+  });
+  await poll(); await poll();
+  assert.equal(paths[0], '/stable?offset=144&limit=48'); assert.equal(groups[0], value);
+  assert.equal(groups[0].items[0].progress, .12); assert.equal(messages.length, 1); assert.equal(messages[0][1], true);
+});
+
+test('thumbnail decode queue admits at most two bitmaps and revokes URLs after unmount', async () => {
+  const exports = {}, cleanup = [], requests = [], revoked = [];
+  const jsx = (type, props) => ({ type, props });
+  vm.runInNewContext(compile('../src/features/batch/BatchReviewPreview.tsx'), {
+    exports, URL: { revokeObjectURL: value => revoked.push(value) },
+    require: name => name === 'react' ? { useState: value => [value, () => {}], useRef: () => ({ current: null }), useEffect: fn => cleanup.push(fn()) }
+      : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx }
+      : { createBoundedPreview: () => new Promise(resolve => requests.push(resolve)) },
+  });
+  for (let i = 0; i < 8; i++) exports.BatchReviewThumbnail({ file: file(`${i}.png`), label: 'Image' });
+  assert.equal(requests.length, 2);
+  cleanup.forEach(fn => fn());
+  requests[0]('blob:a'); requests[1]('blob:b');
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.deepEqual(revoked.sort(), ['blob:a', 'blob:b']);
+  assert.equal(requests.length, 2, 'unmounted queued tasks must not decode');
+});

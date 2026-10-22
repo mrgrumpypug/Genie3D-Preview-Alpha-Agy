@@ -361,6 +361,33 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(library['projects'][0]['groupId'], identity)
             self.assertEqual(client.post('/batches', json={'name': 'Bad', 'input_kind': 'prompts', 'prompts': [{'prompt': ' ', 'count': 1}]}).status_code, 422)
 
+    def test_live_prompt_preview_is_atomic_bounded_and_current_attempt_only(self):
+        from genie3d_api.batch_worker import publish_preview
+        group = self.store.create('Live preview', 'prompts', SETTINGS, 'tandem', 1, False)
+        identity = group['id']
+        self.store.add_prompts(identity, [('A robot', 1)])
+        item = self.store.page(identity)[0]
+        self.store.update_item(identity, item['id'], status='RUNNING', attempt=1)
+        folder = self.store.folder(identity) / 'items' / item['id'] / 'attempt-0001'
+        folder.mkdir(parents=True)
+        target = folder / 'preview.png'
+        app = FastAPI(); app.include_router(router)
+        client = TestClient(app)
+        with patch('genie3d_api.batch_routes.get_manager', return_value=self.scheduler()):
+            endpoint = f'/batches/{identity}/items/{item["id"]}/preview'
+            self.assertEqual(client.get(endpoint).status_code, 404)
+            publish_preview(Image.new('RGBA', (1600, 800), 'red'), target)
+            response = client.get(endpoint)
+            self.assertEqual(response.status_code, 200)
+            with Image.open(io.BytesIO(response.content)) as preview:
+                self.assertEqual(preview.size, (320, 160))
+            self.assertFalse(target.with_suffix('.png.tmp').exists())
+            publish_preview(Image.new('RGBA', (400, 800), 'blue'), target)
+            with Image.open(io.BytesIO(client.get(endpoint).content)) as preview:
+                self.assertEqual(preview.size, (120, 240))
+            self.store.update_item(identity, item['id'], attempt=2)
+            self.assertEqual(client.get(endpoint).status_code, 404, 'old attempts must not appear as a new result')
+
     def test_item_pipeline_preserves_input_settings_seed_and_standard_project(self):
         import trimesh
         from genie3d_api.batch_worker import run_item

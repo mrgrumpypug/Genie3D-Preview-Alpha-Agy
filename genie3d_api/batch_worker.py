@@ -2,9 +2,18 @@
 from __future__ import annotations
 
 import gc
+import os
 from pathlib import Path
 
 from genie3d_api.batch_store import atomic_json, file_hash
+
+
+def publish_preview(image, target: Path) -> None:
+    """Publish only a complete, bounded PNG while the UI polls the live item."""
+    image.thumbnail((320, 240))
+    temporary = target.with_suffix('.png.tmp')
+    image.save(temporary, format='PNG')
+    os.replace(temporary, target)
 
 
 def validate_mesh(path: Path) -> dict:
@@ -44,6 +53,8 @@ def run_item(folder: str, item: dict, settings: dict, *, log=lambda _: None,
         concept = generate_2d_concept(item['prompt'], seed=item['seed'],
                                      model_id=settings['concept_model'], view_mode='auto')
         original.write_bytes(concept[0])
+        with Image.open(original) as image:
+            publish_preview(image, attempt / 'preview.png')
         view_plan = concept.view_plan
         actual_model = concept.model_id
         # Drop reference adapter owners before segmentation/shape admission.
@@ -69,8 +80,7 @@ def run_item(folder: str, item: dict, settings: dict, *, log=lambda _: None,
     with Image.open(mask) as image:
         if image.convert('RGBA').getchannel('A').getbbox() is None:
             raise ValueError('Subject isolation produced an empty mask.')
-        image.thumbnail((320, 240))
-        image.save(attempt / 'preview.png')
+        publish_preview(image, attempt / 'preview.png')
     release_generation_models()
     check_cancel()
     log('Generating Hunyuan 3D 2.1 mesh')

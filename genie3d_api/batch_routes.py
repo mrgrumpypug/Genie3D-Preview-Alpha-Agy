@@ -165,7 +165,8 @@ def batch_asset(identity: str, item_id: str, asset: Literal['preview', 'glb', 'p
         result = item.get('result') or {}
         value = result.get(asset)
         if asset == 'preview' and not value:
-            value = f'items/{item["id"]}/intake-preview.png'
+            current_preview = f'items/{item["id"]}/attempt-{item["attempt"]:04d}/preview.png'
+            value = current_preview if (store.folder(identity) / current_preview).is_file() else f'items/{item["id"]}/intake-preview.png'
         if not value:
             raise FileNotFoundError('Item artifact is not ready.')
         root = store.folder(identity).resolve()

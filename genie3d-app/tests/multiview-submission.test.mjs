@@ -66,6 +66,8 @@ test('drop staging preserves whole pictures and repeated delivery adds no duplic
   let libraryWrites = 0;
   const stage = callback('../src/components/DropZone.tsx', 'stageImages', {
     isGeneratingConcept: false,
+    batchSelected: false,
+    onOpenBatch: undefined,
     useMediaLibraryStore: { getState: () => ({ importFiles: async () => { libraryWrites++; } }) },
     appendMultiImageFiles: exports.appendMultiImageFiles,
     identifyImageFiles: exports.identifyImageFiles,
