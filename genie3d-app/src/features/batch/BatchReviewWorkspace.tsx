@@ -7,6 +7,7 @@ import type { BatchCapacity, BatchGroup, BatchItem } from './batchApi';
 import { batchReviewCount, reviewImages, REVIEW_PAGE_SIZE, validateBatchReview } from './batchReviewModel';
 import type { BatchReviewDraft } from './batchReviewModel';
 import { BatchReviewPreview, BatchReviewThumbnail } from './BatchReviewPreview';
+import { BatchSubjectPreparation } from './batchSubjectPreparation';
 import './batchReview.css';
 
 interface Props {
@@ -35,11 +36,22 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   const backRef = useRef<HTMLButtonElement>(null);
   const settingsRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
+  const preparation = useRef<BatchSubjectPreparation | null>(null);
   const refreshProjects = useProjectLibraryStore(store => store.refresh);
   const selectedLocalIndex = (draft.kind === 'images' ? draft.images : draft.prompts).findIndex(item => item.id === draft.selectedId);
   const change = useCallback((update: (value: BatchReviewDraft) => BatchReviewDraft) => {
     onChange(value => value.id === draft.id ? update(value) : value);
   }, [draft.id, onChange]);
+
+  useEffect(() => {
+    const queue = new BatchSubjectPreparation(draft.id, (id, patch) => change(value => ({ ...value,
+      images: value.images.map(image => image.id === id ? { ...image, ...patch } : image) })));
+    preparation.current = queue;
+    return () => { preparation.current = null; void queue.dispose(); };
+  }, [draft.id, change]);
+  useEffect(() => {
+    preparation.current?.sync(draft.images, open && draft.kind === 'images' && !draft.groupId);
+  }, [draft.images, draft.kind, draft.groupId, open]);
 
   useEffect(() => {
     setGroup(null); setError(''); setGrid(false); setPage(0); setSelectedJob(null); lastMessage.current = '';
@@ -118,6 +130,9 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
     if (importing.current) return;
     const validation = validateBatchReview(draft);
     if (validation) { setError(validation); return; }
+    if (draft.kind === 'images' && draft.images.some(item => item.included && !item.preparedFile)) {
+      setError('Wait for subject selection, or retry / exclude images that could not be prepared.'); return;
+    }
     importing.current = true; setBusy(true); setError('');
     const controller = new AbortController(); controllerRef.current = controller;
     try {
@@ -135,7 +150,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
           const cursor = draft.copyCursor + done;
           setCopyStatus(`Copying images ${cursor.toLocaleString()} / ${files.length.toLocaleString()}`);
           change(value => ({ ...value, copyCursor: cursor }));
-        }, controller.signal);
+        }, controller.signal, new Map(draft.images.filter(item => item.included && item.preparedFile).map(item => [item.file, item.preparedFile!])));
         if (report.rejected.length) onNotify(`${report.rejected.length} images were rejected. ${report.rejected.slice(0, 3).join(' • ')}`, true);
       }
       const copied = await batchRequest<BatchGroup>(`/${id}?limit=1`, { signal: controller.signal });
@@ -181,6 +196,9 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   const count = batchReviewCount(draft);
   const previewUrl = (item: BatchItem) => `${BATCH_API}/${draft.groupId}/items/${item.id}/preview?attempt=${item.attempt}&status=${item.status}&stage=${encodeURIComponent(item.stage || '')}`;
   const ready = !validateBatchReview(draft);
+  const preparing = !locked && draft.kind === 'images' && draft.images.some(item => item.included && !item.preparedFile);
+  const preparedCount = draft.images.filter(item => item.included && item.preparedFile).length;
+  const preparationFailed = draft.images.find(item => item.included && item.selectionStatus === 'error');
   const primary = () => {
     if (!locked || group?.status === 'DRAFT') void start();
     else if (activeStatus(group?.status)) void action('cancel');
@@ -204,6 +222,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
         </div>
         {error && <p role="alert" className="br-error">{error}</p>}
         {copyStatus && <p role="status" className="br-notice">{copyStatus}</p>}
+        {!locked && draft.kind === 'images' && <p className="br-preparation" role="status">{preparationFailed ? 'Subject selection needs attention' : preparing ? 'Selecting subjects automatically…' : 'Subjects ready'} · {preparedCount} / {count} prepared. {preparationFailed ? <button onClick={() => { change(value => ({ ...value, selectedId: preparationFailed.id })); setGrid(false); }}>Review failed image</button> : 'Start batch creates the 3D models.'}</p>}
         {group && <div className="br-job-summary" aria-live="polite">
           {['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'].map(status => <span key={status}><b>{group.counts[status] || 0}</b> {status === 'SUCCEEDED' ? 'completed' : status.toLowerCase()}</span>)}
           <progress aria-label="Overall batch progress" max={1} value={group.progress} />
@@ -218,7 +237,9 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
               {job.result && group && <button onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: childProjectPath(group, job) })); }}>Open in editor →</button>}
             </div>}
           </> : draft.kind === 'images' ? <>
-            <BatchReviewPreview file={image?.file} label={image?.file.name || 'Image preview'} />
+            <BatchReviewPreview file={image?.preparedFile || image?.file} subject={!!image?.preparedFile} label={image?.file.name || 'Image preview'} />
+            {image?.selectionStatus === 'selecting' && <p className="br-notice" role="status">Selecting the main subject…</p>}
+            {image?.selectionError && <p className="br-error" role="alert">{image.selectionError} <button onClick={() => preparation.current?.retry(image.id)}>Retry subject selection</button></p>}
             {image && <div className="br-item-detail"><strong>{image.file.name}</strong><label><input type="checkbox" checked={image.included} onChange={event => change(value => ({ ...value, images: value.images.map(item => item.id === image.id ? { ...item, included: event.target.checked } : item) }))} />Include in batch</label></div>}
           </> : <div className="br-prompt-stage">
             <div className="br-pipeline">Prompt → Concept image → Isolate subject → 3D model</div>
@@ -233,11 +254,13 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
           </div>}
         </div>}
         <div className={grid ? 'br-grid' : 'br-filmstrip'} aria-label={grid ? 'Collection overview' : 'Independent batch items'}>
-          {locked ? group?.items?.map(item => <div key={item.id} className={`br-card${job?.id === item.id ? ' is-selected' : ''}`}>
+          {locked ? group?.items?.map((item, index) => <div key={item.id} className={`br-card${job?.id === item.id ? ' is-selected' : ''}`}>
+            <span className="br-number" aria-hidden="true">{page * REVIEW_PAGE_SIZE + index + 1}</span>
             <button aria-label={`Inspect ${item.name}`} aria-pressed={job?.id === item.id} onClick={() => { setSelectedJob(item.id); setGrid(false); }}><span className="br-thumb-art"><img loading="lazy" src={previewUrl(item)} alt={item.name} onLoad={event => { event.currentTarget.style.visibility = 'visible'; }} onError={event => { event.currentTarget.style.visibility = 'hidden'; }} /></span><span className="br-card-name">{item.name}</span><small className={`br-status-${item.status.toLowerCase()}`}>{item.status.toLowerCase()}</small></button>
-          </div>) : localPage.map(item => <div key={item.id} className={`br-card${draft.selectedId === item.id ? ' is-selected' : ''}${'included' in item && !item.included ? ' is-excluded' : ''}`}>
-            <button aria-label={`Inspect ${'file' in item ? item.file.name : item.prompt || 'Untitled prompt'}`} aria-pressed={draft.selectedId === item.id} onClick={() => { change(value => ({ ...value, selectedId: item.id })); setGrid(false); }}>
-              {'file' in item ? <BatchReviewThumbnail file={item.file} label={item.file.name} /> : <span className="br-prompt-card"><span>Prompt {draft.prompts.indexOf(item) + 1}</span><strong>{item.prompt || 'Describe an object'}</strong><small>{item.count} variation{item.count === 1 ? '' : 's'}</small></span>}
+          </div>) : localPage.map((item, index) => <div key={item.id} className={`br-card${draft.selectedId === item.id ? ' is-selected' : ''}${'included' in item && !item.included ? ' is-excluded' : ''}`}>
+            <button title={'file' in item ? item.file.name : undefined} aria-label={`Inspect ${'file' in item ? item.file.name : item.prompt || 'Untitled prompt'}`} aria-pressed={draft.selectedId === item.id} onClick={() => { change(value => ({ ...value, selectedId: item.id })); setGrid(false); }}>
+              {'file' in item ? <BatchReviewThumbnail file={item.preparedFile || item.file} label={item.file.name} /> : <span className="br-prompt-card"><span>Prompt {draft.prompts.indexOf(item) + 1}</span><strong>{item.prompt || 'Describe an object'}</strong><small>{item.count} variation{item.count === 1 ? '' : 's'}</small></span>}
+              {'file' in item && <span className={`br-number${item.preparedFile ? ' is-ready' : ''}${item.selectionStatus === 'error' ? ' is-error' : ''}`} aria-label={item.selectionStatus || 'queued'}>{page * REVIEW_PAGE_SIZE + index + 1}</span>}
               {'file' in item && <span className="br-card-name">{item.file.name}</span>}
             </button>
             {'included' in item && <label className="br-include"><input type="checkbox" aria-label={`Include ${item.file.name}`} checked={item.included} onChange={event => change(value => ({ ...value, images: value.images.map(row => row.id === item.id ? { ...row, included: event.target.checked } : row) }))} /></label>}
@@ -267,7 +290,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
         <footer className="br-sidebar-footer">
           <strong>{locked ? group?.total ?? '…' : count} models · {draft.name || 'Unnamed collection'}</strong>
           <p>Saved together. Independently editable.</p>
-          <button className="br-primary" disabled={busy || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED)} onClick={primary}>{busy ? copyStatus || 'Saving collection…' : !locked ? `Start batch · ${count} models →` : group?.status === 'DRAFT' ? 'Continue import & start →' : activeStatus(group?.status) ? group?.status === 'CANCELLING' ? 'Cancelling…' : 'Cancel remaining' : group?.status === 'COMPLETED' ? 'Batch complete' : 'Resume unfinished →'}</button>
+          <button className="br-primary" disabled={busy || preparing || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED)} onClick={primary}>{busy ? copyStatus || 'Saving collection…' : preparing ? `Preparing photos · ${preparedCount} / ${count}` : !locked ? `Start batch · ${count} models →` : group?.status === 'DRAFT' ? 'Continue import & start →' : activeStatus(group?.status) ? group?.status === 'CANCELLING' ? 'Cancelling…' : 'Cancel remaining' : group?.status === 'COMPLETED' ? 'Batch complete' : 'Resume unfinished →'}</button>
           {!!group?.counts.FAILED && <button disabled={busy} onClick={() => void action('retry')}>Retry {group.counts.FAILED} failed items</button>}
           {draft.groupId && <button disabled={busy} onClick={() => onOpenLegacy(draft.groupId!)}>Open saved collection</button>}
         </footer>

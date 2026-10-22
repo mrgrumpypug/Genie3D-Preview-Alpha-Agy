@@ -66,9 +66,11 @@ def run_item(folder: str, item: dict, settings: dict, *, log=lambda _: None,
     check_cancel()
     log('Isolating subject')
     progress(.12)
-    with Image.open(original) as image:
+    from genie3d_api.batch_prepared import reviewed_subject
+    prepared = reviewed_subject(group / item['source']) if item['kind'] == 'image' else None
+    with Image.open(prepared or original) as image:
         rgba = image.convert('RGBA')
-        has_mask = rgba.getchannel('A').getextrema()[0] < 255
+        has_mask = prepared is not None or rgba.getchannel('A').getextrema()[0] < 255
         if has_mask:
             rgba.save(mask)
         rgba = None

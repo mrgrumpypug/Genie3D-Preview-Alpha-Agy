@@ -35,6 +35,12 @@ test('thousands of review images keep original File references and no decoded by
   assert.equal(model.batchReviewCount(draft), 4999);
   assert.equal(draft.images.slice(48, 96).length, model.REVIEW_PAGE_SIZE);
   assert.equal(model.validateBatchReview(draft), '');
+  assert.equal(model.stageBatchImages([], files).files.length, 5000, 'batch intake must not inherit the 20-view limit');
+  const nested = [file('photo.png'), file('photo.png')];
+  Object.defineProperty(nested[0], 'webkitRelativePath', { value: 'a/photo.png' });
+  Object.defineProperty(nested[1], 'webkitRelativePath', { value: 'b/photo.png' });
+  assert.equal(model.stageBatchImages([], nested).files.length, 2);
+  assert.equal(model.stageBatchImages(nested, nested).files.length, 2);
 });
 
 test('prompt repetitions remain separate definitions and edited counts validate before submission', () => {
@@ -60,13 +66,22 @@ test('Batch omnibox prompt routes to review without entering interactive generat
   assert.deepEqual(routes[1], ['single']);
 });
 
-test('Batch paste/picker intake bypasses single-object staging and naming', async () => {
-  const files = [file('pasted.png')]; let received;
+test('Batch paste/picker intake stages until explicit Proceed and bypasses single-object naming', async () => {
+  const files = [file('pasted.png')]; let staged = [], opened = 0;
   await callback('../src/components/DropZone.tsx', 'stageImages', {
-    isGeneratingConcept: false, batchSelected: true, onOpenBatch: value => { received = value; },
+    isGeneratingConcept: false, batchSelected: true, onOpenBatch: () => { opened++; },
+    stageBatchImages: model.stageBatchImages,
+    setIntakeError() {}, setStagedFiles: update => { staged = update(staged); },
     setPendingIntake() { assert.fail('must not stage camera views'); },
   })(files);
-  assert.equal(received, files);
+  assert.equal(staged[0], files[0]); assert.equal(opened, 0);
+  callback('../src/components/DropZone.tsx', 'handleContinueImages', {
+    pendingIntake: 0, batchSelected: true, stagedFiles: staged,
+    handleProcessFile: undefined, onMultipleImages: undefined, multiViewModelId: 'unused',
+    setStagedFiles: undefined,
+    onOpenBatch: value => { assert.equal(value, staged); opened++; },
+  })();
+  assert.equal(opened, 1);
   const source = readFileSync(new URL('../src/components/DropZone.tsx', import.meta.url), 'utf8');
   const ast = ts.createSourceFile('DropZone.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let naming;
@@ -100,6 +115,7 @@ function submission(draft, extras = {}) {
 test('Start snapshots shared settings and only included files, then starts after copying', async () => {
   const draft = model.createBatchReview([file('a.png'), file('excluded.png'), file('b.png')]);
   draft.images[1].included = false; draft.settings.cadfit = true; draft.settings.steps = 10;
+  draft.images.forEach(item => { item.preparedFile = item.file; });
   const run = submission(draft);
   assert.equal(run.calls.length, 0, 'draft review must not perform IO');
   await run.start();
@@ -117,9 +133,89 @@ test('prompt start serializes per-prompt counts without uploading files', async 
   assert.equal(run.calls.some(row => row[0] === 'files'), false);
 });
 
+test('Start cannot create a group until included subjects have been prepared', async () => {
+  const run = submission(model.createBatchReview([file('unprepared.png')]));
+  await run.start();
+  assert.equal(run.calls.length, 1);
+  assert.match(run.calls[0][1], /subject selection/);
+  assert.equal(run.current().groupId, null);
+});
+
+const preparationModule = {};
+vm.runInNewContext(compile('../src/features/batch/batchSubjectPreparation.ts'), {
+  exports: preparationModule, AbortController, require: () => ({}),
+});
+const settle = async () => { for (let i = 0; i < 35; i++) await Promise.resolve(); };
+test('subject preparation is serial, saves before publishing, continues failures and retries', async () => {
+  let images = model.createBatchReview([file('a.png'), file('bad.png'), file('c.png')]).images;
+  const requests = [], writes = []; let fail = true;
+  const queue = new preparationModule.BatchSubjectPreparation('draft', (id, patch) => {
+    images = images.map(item => item.id === id ? { ...item, ...patch } : item);
+    queue.sync(images, true);
+  }, source => new Promise((resolve, reject) => requests.push({ source, resolve, reject })), async (id, selected) => {
+    writes.push(id); if (fail && selected.name === 'bad.png') throw new Error('Invalid subject');
+    return new File([selected], `disk-${selected.name}`);
+  });
+  queue.sync(images, true); assert.equal(requests.length, 1);
+  requests[0].resolve(requests[0].source); await settle();
+  assert.equal(images[0].selectionStatus, 'ready'); assert.equal(images[0].preparedFile.name, 'disk-a.png');
+  assert.equal(requests.length, 2);
+  requests[1].resolve(requests[1].source); await settle();
+  assert.match(images[1].selectionError, /Invalid subject/); assert.equal(requests.length, 3);
+  requests[2].resolve(requests[2].source); await settle();
+  assert.equal(images[2].selectionStatus, 'ready');
+  fail = false; queue.retry(images[1].id); assert.equal(requests.length, 4);
+  requests[3].resolve(requests[3].source); await settle();
+  assert.ok(images.every(item => item.preparedFile)); assert.equal(writes.length, 4);
+  await queue.dispose();
+});
+
+test('Back pauses new preparation starts and reopening continues; dispose suppresses late result', async () => {
+  let images = model.createBatchReview([file('a.png'), file('b.png')]).images;
+  const requests = [];
+  const queue = new preparationModule.BatchSubjectPreparation('draft', (id, patch) => {
+    images = images.map(item => item.id === id ? { ...item, ...patch } : item);
+  }, (source, signal) => new Promise(resolve => requests.push({ source, signal, resolve })), async (_id, selected) => selected);
+  queue.sync(images, true); queue.sync(images, false);
+  requests[0].resolve(requests[0].source); await settle();
+  assert.equal(requests.length, 1); assert.ok(images[0].preparedFile);
+  queue.sync(images, true); assert.equal(requests.length, 2);
+  const disposed = queue.dispose(); assert.equal(requests[1].signal.aborted, true);
+  requests[1].resolve(requests[1].source); await disposed;
+  assert.equal(images[1].preparedFile, undefined);
+});
+
+test('resource refusal pauses new subject requests until failed image is excluded', async () => {
+  let images = model.createBatchReview([file('a.png'), file('b.png')]).images;
+  const requests = [];
+  const queue = new preparationModule.BatchSubjectPreparation('draft', (id, patch) => {
+    images = images.map(item => item.id === id ? { ...item, ...patch } : item);
+    queue.sync(images, true);
+  }, source => new Promise((resolve, reject) => requests.push({ source, resolve, reject })), async (_id, selected) => selected);
+  queue.sync(images, true);
+  requests[0].reject(new Error('Subject selection failed (409).')); await settle();
+  assert.equal(requests.length, 1); assert.match(images[0].selectionError, /Preparation paused/);
+  images[0].included = false; queue.sync(images, true);
+  assert.equal(requests.length, 2);
+  requests[1].resolve(requests[1].source); await settle(); await queue.dispose();
+});
+
+test('prepared upload sends both original and selected subject without changing original reference', async () => {
+  const bodies = [], uploadApi = {};
+  vm.runInNewContext(compile('../src/features/batch/batchApi.ts'), {
+    exports: uploadApi, FormData,
+    fetch: async (_url, init) => { bodies.push(init.body); return { ok: true, json: async () => ({ id: 'item' }) }; },
+  });
+  const original = file('original.png'), cutout = file('cutout.png');
+  await uploadApi.uploadBatchImages('id', [original], () => {}, new AbortController().signal, new Map([[original, cutout]]));
+  assert.equal(await bodies[0].get('image').text(), await original.text());
+  assert.equal(bodies[0].get('prepared').name, 'subject.png');
+});
+
 test('double start is reserved synchronously and an upload failure retains the saved group/cursor', async () => {
   let release; const gate = new Promise(resolve => { release = resolve; });
   const draft = model.createBatchReview([file('a.png'), file('b.png')]);
+  draft.images.forEach(item => { item.preparedFile = item.file; });
   const run = submission(draft, { uploadBatchImages: async (_id, _files, progress) => { progress(1); await gate; throw new Error('Connection interrupted'); } });
   const first = run.start(); await Promise.resolve(); await run.start();
   assert.equal(run.calls.filter(row => row[0] === '').length, 1);
@@ -168,12 +264,12 @@ test('thumbnail decode queue admits at most two bitmaps and revokes URLs after u
     exports, URL: { revokeObjectURL: value => revoked.push(value) },
     require: name => name === 'react' ? { useState: value => [value, () => {}], useRef: () => ({ current: null }), useEffect: fn => cleanup.push(fn()) }
       : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx }
-      : { createBoundedPreview: () => new Promise(resolve => requests.push(resolve)) },
+      : { createReviewPreview: () => new Promise(resolve => requests.push(resolve)) },
   });
   for (let i = 0; i < 8; i++) exports.BatchReviewThumbnail({ file: file(`${i}.png`), label: 'Image' });
   assert.equal(requests.length, 2);
   cleanup.forEach(fn => fn());
-  requests[0]('blob:a'); requests[1]('blob:b');
+  requests[0]({ url: 'blob:a' }); requests[1]({ url: 'blob:b' });
   for (let i = 0; i < 20; i++) await Promise.resolve();
   assert.deepEqual(revoked.sort(), ['blob:a', 'blob:b']);
   assert.equal(requests.length, 2, 'unmounted queued tasks must not decode');

@@ -3,7 +3,7 @@ import type { BatchSettings } from './batchApi';
 
 export const REVIEW_PAGE_SIZE = 48;
 export const DEFAULT_BATCH_SETTINGS: BatchSettings = { steps: 40, guidance: 6, octree_res: 256, cadfit: false, generate_texture: false, concept_model: 'flux2-klein-4b' };
-export interface ReviewImage { id: string; file: File; included: boolean }
+export interface ReviewImage { id: string; file: File; included: boolean; preparedFile?: File; selectionStatus?: 'selecting' | 'ready' | 'error'; selectionError?: string }
 export interface ReviewPrompt { id: string; prompt: string; count: number }
 export interface BatchReviewDraft {
   id: string; kind: 'images' | 'prompts'; name: string;
@@ -12,6 +12,14 @@ export interface BatchReviewDraft {
   groupId: string | null; copyCursor: number;
 }
 const identity = () => crypto.randomUUID();
+export function stageBatchImages(current: File[], incoming: File[]) {
+  const key = (file: File) => `${file.webkitRelativePath || file.name}\u0000${file.size}\u0000${file.lastModified}`;
+  const known = new Set(current.map(key));
+  const valid = incoming.filter(file => /\.(png|jpe?g|webp)$/i.test(file.name) && file.size <= 32 * 1024 * 1024);
+  const added = valid.filter(file => { const value = key(file); if (known.has(value)) return false; known.add(value); return true; });
+  const overflow = current.length + added.length > 100000;
+  return { files: [...current, ...added].slice(0, 100000), error: overflow ? 'Use at most 100,000 images.' : valid.length !== incoming.length ? 'Use PNG, JPEG or WebP images up to 32 MiB.' : '' };
+}
 export function reviewImages(files: File[]): ReviewImage[] {
   return files.filter(file => /\.(png|jpe?g|webp)$/i.test(file.name) && file.size <= 32 * 1024 * 1024)
     .map(file => ({ id: identity(), file, included: true }));

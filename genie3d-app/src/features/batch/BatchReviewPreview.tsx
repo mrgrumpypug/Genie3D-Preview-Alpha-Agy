@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { createBoundedPreview } from '../../components/multiImageFiles';
+import { createReviewPreview } from '../../components/multiImageSubjectSelection';
 
 // Thumbnails never decode an entire dataset together. At most two transient
-// source bitmaps exist here; createBoundedPreview closes each before returning.
+// source bitmaps exist here; createReviewPreview closes each before returning.
 const pending: (() => Promise<void>)[] = [];
 let active = 0;
 function drain() {
@@ -24,7 +24,7 @@ export function BatchReviewThumbnail({ file, label }: { file: File; label: strin
       pending.push(async () => {
         if (disposed) return;
         try {
-          const value = await createBoundedPreview(file, 240);
+          const { url: value } = await createReviewPreview(file, true, 240);
           if (disposed) URL.revokeObjectURL(value);
           else { ownedUrl = value; setUrl(value); }
         } catch { if (!disposed) setFailed(true); }
@@ -40,7 +40,7 @@ export function BatchReviewThumbnail({ file, label }: { file: File; label: strin
   return <span ref={ref} className="br-thumb-art">{url ? <img src={url} alt={label} /> : <span aria-label={failed ? 'Preview unavailable' : 'Preparing preview'}>{failed ? '◇' : '…'}</span>}</span>;
 }
 
-export function BatchReviewPreview({ file, url, label, waiting = false }: { file?: File; url?: string; label: string; waiting?: boolean }) {
+export function BatchReviewPreview({ file, url, label, waiting = false, subject = false }: { file?: File; url?: string; label: string; waiting?: boolean; subject?: boolean }) {
   const [owned, setOwned] = useState('');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -59,7 +59,7 @@ export function BatchReviewPreview({ file, url, label, waiting = false }: { file
       <span>{Math.round(zoom * 100)}%</span>
       <button type="button" aria-label="Zoom in" onClick={() => setZoom(value => Math.min(4, value + .25))}>+</button>
       <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit</button>
-      <span className="br-inspect-note">Pan & inspect · {file ? 'original input' : 'source subject preview'}</span>
+      <span className="br-inspect-note">Pan & inspect · {file && !subject ? 'original input' : 'selected subject'}</span>
     </div>
     <div className="br-preview" onPointerDown={event => {
       if (event.button !== 0 || !source) return;

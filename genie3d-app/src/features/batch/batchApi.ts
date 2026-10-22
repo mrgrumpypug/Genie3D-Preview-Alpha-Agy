@@ -38,12 +38,14 @@ export function parseBatchPrompts(text: string, defaultCount = 1): { prompt: str
 }
 
 /** File references stay undecoded; only one upload is in flight at a time. */
-export async function uploadBatchImages(identity: string, files: File[], onProgress: (done: number) => void, signal: AbortSignal) {
+export async function uploadBatchImages(identity: string, files: File[], onProgress: (done: number) => void, signal: AbortSignal, prepared?: Map<File, File>) {
   const rejected: string[] = [];
   let accepted = 0;
   for (let index = 0; index < files.length; index++) {
     signal.throwIfAborted();
     const body = new FormData(); body.append('image', files[index]);
+    const subject = prepared?.get(files[index]);
+    if (subject) body.append('prepared', subject, 'subject.png');
     try { await batchRequest(`/${identity}/images`, { method: 'POST', body, signal }); accepted++; }
     catch (error) { if (signal.aborted) throw error; rejected.push(`${files[index].name}: ${error instanceof Error ? error.message : String(error)}`); }
     onProgress(index + 1);

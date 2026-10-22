@@ -370,6 +370,8 @@ test('handleContinueImages preserves staged files for multiview intake and calls
   let passedFiles = [];
   let passedModel = '';
   const continueImages = callback('../src/components/DropZone.tsx', 'handleContinueImages', {
+    batchSelected: false, onOpenBatch: undefined,
+    setStagedFiles: undefined,
     pendingIntake: 0,
     imageIntakeRoute: count => count >= 2 ? 'multiview' : 'single',
     stagedFiles: staged,

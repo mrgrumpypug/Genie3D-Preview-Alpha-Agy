@@ -88,7 +88,7 @@ def create_batch(request: CreateBatch):
 
 
 @router.post('/{identity}/images')
-async def add_batch_image(identity: str, image: UploadFile = File(...)):
+async def add_batch_image(identity: str, image: UploadFile = File(...), prepared: UploadFile | None = File(None)):
     manager = get_manager()
     meta = guarded(lambda: manager.store.summary(identity))
     if meta['input_kind'] != 'images' or meta['status'] != 'DRAFT':
@@ -118,6 +118,19 @@ async def add_batch_image(identity: str, image: UploadFile = File(...)):
                 thumb.thumbnail((320, 240))
                 thumb.save(folder / 'intake-preview.png')
         await asyncio.to_thread(validate)
+        if prepared is not None:
+            prepared_target = folder / 'prepared.png'
+            prepared_size = 0
+            with prepared_target.open('xb') as stream:
+                while block := await prepared.read(1024 * 1024):
+                    prepared_size += len(block)
+                    if prepared_size > 64 * 1024 * 1024:
+                        raise ValueError('Prepared subject must be at most 64 MiB.')
+                    stream.write(block)
+                stream.flush()
+                os.fsync(stream.fileno())
+            from genie3d_api.batch_prepared import record_prepared
+            await asyncio.to_thread(record_prepared, target, prepared_target)
         source = target.relative_to(manager.store.folder(identity)).as_posix()
         await asyncio.to_thread(manager.store.add, identity, name=Path(image.filename or 'Image').stem,
                                 kind='image', source=source, item_id=item_id)
@@ -127,6 +140,8 @@ async def add_batch_image(identity: str, image: UploadFile = File(...)):
         # inputs and completed attempts are never subject to intake cleanup.
         target.unlink(missing_ok=True)
         (folder / 'intake-preview.png').unlink(missing_ok=True)
+        (folder / 'prepared.png').unlink(missing_ok=True)
+        (folder / 'prepared.json').unlink(missing_ok=True)
         raise HTTPException(422, str(error)) from error
 
 
