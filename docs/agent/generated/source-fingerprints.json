@@ -1,7 +1,7 @@
 {
   "genie3d-app/package-lock.json": "3ae93b9cbff7e17caf678023011a1fddcb341eca7007673ccd5daa4cbf478edc",
   "genie3d-app/package.json": "99a4eb3e7ef694aed47ca24e367f3a0738d0ef8deb012394c43820a946a834e3",
-  "genie3d-app/src/App.tsx": "6fc592cedeabcb4d50cb236531341edf809b82817c4c70383c652fa5e8aa27cd",
+  "genie3d-app/src/App.tsx": "8bb5d18809a32b269712be76a0a049b4f6b61ee90df09e2629b2efbc5cb2e263",
   "genie3d-app/src/appLifecycle.ts": "0270827ac53abd4f3a4001e315d09a5fc0cce98f6c9aec83fb0edbb494e4cd25",
   "genie3d-app/src/components/CloseGuard/CloseGuardModal.tsx": "ac864a8c0be1ccfd349bb8d2106de336ff3ecf2182d70629de515d4935f81d48",
   "genie3d-app/src/components/desktopEditMenu.ts": "4c92fa598f5d0cf826055921e6451a2c2b53576d30677fc66e044c1a7a0f9d87",
@@ -58,7 +58,7 @@
   "genie3d-app/src/components/useDesktopTooltip.ts": "2b14bd3bb0cec638b62ad5e089476b4782f8002bac073eeae80239ae05612a1c",
   "genie3d-app/src/components/useGenerationSettings.ts": "de73fc926882f84a5c8bc98f1233ec0f29029408f413a743f600006344e1c263",
   "genie3d-app/src/components/Viewport3D.tsx": "ec4c295737585c490fea7141cd9c0ec91adffdb4adf3973f3148172f8925dd7d",
-  "genie3d-app/src/features/batch/batch.css": "0553ccfa269b173edc5786ff6b32de48f01a6bc7c9afcd9f881aecb6b04457d0",
+  "genie3d-app/src/features/batch/batch.css": "e0e2d9fee1195fce4ad4ada3c56c11e4703ed36f84d446a57a3cf105b12f71cb",
   "genie3d-app/src/features/batch/batchApi.ts": "8b3627810bb6943586653c8acb48cd0bf721c2a9d495189f7c811eea5a64ee2c",
   "genie3d-app/src/features/batch/BatchWorkspace.tsx": "3dc04533c48631df3ac316da355a0bd33e81112403c0a54ee6863c144435e6f9",
   "genie3d-app/src/features/save-export/nativeFbx.ts": "bca2ba29699efa15f4fc5764905abd8e0f616c621336e812b848d50d99e2ea65",

@@ -10,6 +10,8 @@
 
 ## Checkpoints
 
+- User correction after 9d70898: retain the original corner Batch processing button and existing popup during the UX/UI transition, alongside the Connections pill. Scope: restore button/CSS and correct usage notes; build/context checks next.
+- Correction implemented: restored the top-right button with original CSS and shared `openBatch` callback. Final `npm run build`, source context check (279 fingerprints) and `git diff --check` PASS. No new tests added for this small reversible UI correction; no runtime launch performed.
 - Read repository entry instructions and current composer/batch integration. Connections currently has three inert placeholders; Batch processing has a separate top-right entry. Existing popup is reusable without modification.
 - Plan: lift selection into App so it survives composer remounts; make Batch processing first Connections item, show a selected pill with a reopen action and menu arrow, remove redundant floating entry. Selection is session UI state, not saved project content.
 - Implemented composer/App session selection, selected menu check and split pill. The label reopens Batch; the arrow opens Connections. Navigation/library Batch opening also selects the pill. Removed unused floating-entry CSS. Existing popup and backend untouched.
@@ -28,4 +30,4 @@ Implementation and internal checks complete. No owned process remains. Next opti
 
 ## Handoff / completion
 
-Batch processing is the first Connections option. The selected pill retains access to the unchanged popup and menu; the old floating entry is removed. Source, usage docs, current-state note, changelog and append-only shared updates recorded. Session selection resets when the application restarts. Native visual acceptance remains unrun.
+Batch processing is the first Connections option. The selected pill retains access to the unchanged popup and menu. Per the user's correction, the original corner button also remains available during the UX/UI transition. Source, usage docs, current-state note, changelog and append-only shared updates recorded. Session selection resets when the application restarts. Native visual acceptance remains unrun.

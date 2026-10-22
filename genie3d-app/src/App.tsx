@@ -1367,6 +1367,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        {state.view === 'drop' && <button type="button" className="batch-entry-button" onClick={openBatch}>Batch processing</button>}
         {/* Error toast */}
         <AnimatePresence>
           {state.error && (
