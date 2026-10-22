@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createReviewPreview } from '../../components/multiImageSubjectSelection';
+import { ViewportZoomControl } from '../../components/ViewportZoomControl';
+import type { ViewportZoomSelection } from '../../components/ViewportZoomControl';
 
 // Thumbnails never decode an entire dataset together. At most two transient
 // source bitmaps exist here; createReviewPreview closes each before returning.
@@ -40,36 +42,76 @@ export function BatchReviewThumbnail({ file, label }: { file: File; label: strin
   return <span ref={ref} className="br-thumb-art">{url ? <img src={url} alt={label} /> : <span aria-label={failed ? 'Preview unavailable' : 'Preparing preview'}>{failed ? '◇' : '…'}</span>}</span>;
 }
 
-export function BatchReviewPreview({ file, url, label, waiting = false, subject = false }: { file?: File; url?: string; label: string; waiting?: boolean; subject?: boolean }) {
+export function BatchReviewPreview({ file, url, label, waiting = false }: { file?: File; url?: string; label: string; waiting?: boolean; subject?: boolean }) {
   const [owned, setOwned] = useState('');
-  const [zoom, setZoom] = useState(1);
+  const [manualZoom, setManualZoom] = useState(1);
+  const [isAdaptiveFit, setIsAdaptiveFit] = useState(true);
+  const [showZoomMenu, setShowZoomMenu] = useState(false);
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const [imageSize, setImageSize] = useState({ source: '', width: 0, height: 0 });
+  const viewport = useRef<HTMLDivElement>(null);
+  const zoomControl = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [failed, setFailed] = useState(false);
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
   useEffect(() => {
-    setZoom(1); setPan({ x: 0, y: 0 }); setFailed(false);
+    setManualZoom(1); setIsAdaptiveFit(true); setShowZoomMenu(false); setPan({ x: 0, y: 0 }); setFailed(false);
     if (!file) { setOwned(''); return; }
     const value = URL.createObjectURL(file); setOwned(value);
     return () => URL.revokeObjectURL(value);
   }, [file, url]);
   const source = file ? owned : url;
+  useEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    const measure = () => { const rect = node.getBoundingClientRect(); setContainerSize({ width: rect.width, height: rect.height }); };
+    measure();
+    const observer = new ResizeObserver(measure); observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!showZoomMenu) return;
+    const outside = (event: MouseEvent) => { if (!zoomControl.current?.contains(event.target as Node)) setShowZoomMenu(false); };
+    document.addEventListener('mousedown', outside);
+    return () => document.removeEventListener('mousedown', outside);
+  }, [showZoomMenu]);
+  const size = imageSize.source === source ? imageSize : { width: 0, height: 0 };
+  // Match the editor's 48px fit margins and true image-pixel percentage.
+  const fitWidth = size.width ? (containerSize.width > 48 ? containerSize.width - 48 : containerSize.width) / size.width : 1;
+  const fitHeight = size.height ? (containerSize.height > 48 ? containerSize.height - 48 : containerSize.height) / size.height : 1;
+  const fit = Math.min(fitWidth, fitHeight) || 1;
+  const zoom = isAdaptiveFit ? Math.round(fit * 100) / 100 : manualZoom;
+  const selectZoom = (selection: ViewportZoomSelection) => {
+    setIsAdaptiveFit(selection === 'fit');
+    setManualZoom(typeof selection === 'number' ? selection : selection === 'width' ? fitWidth : selection === 'height' ? fitHeight : selection === 'fit' ? fit : 1);
+    setPan({ x: 0, y: 0 }); setShowZoomMenu(false);
+  };
   return <div className="br-preview-shell">
-    <div className="br-zoom" role="group" aria-label="Preview zoom">
-      <button type="button" aria-label="Zoom out" onClick={() => setZoom(value => Math.max(.25, value - .25))}>−</button>
-      <span>{Math.round(zoom * 100)}%</span>
-      <button type="button" aria-label="Zoom in" onClick={() => setZoom(value => Math.min(4, value + .25))}>+</button>
-      <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit</button>
-      <span className="br-inspect-note">Pan & inspect · {file && !subject ? 'original input' : 'selected subject'}</span>
-    </div>
-    <div className="br-preview" onPointerDown={event => {
-      if (event.button !== 0 || !source) return;
+    <div ref={viewport} className="br-preview" tabIndex={0} aria-label="Image viewport" onKeyDown={event => {
+      if (event.key === 'Escape' && showZoomMenu) { event.stopPropagation(); setShowZoomMenu(false); }
+      if ((event.target as HTMLElement).closest('button')) return;
+      if (event.key === '+' || event.key === '=') { event.preventDefault(); setIsAdaptiveFit(false); setManualZoom(Math.min(8, Math.round(zoom * 1.2 * 100) / 100)); }
+      else if (event.key === '-' || event.key === '_') { event.preventDefault(); setIsAdaptiveFit(false); setManualZoom(Math.max(.1, Math.round(zoom / 1.2 * 100) / 100)); }
+      else if ((event.ctrlKey || event.metaKey) && (event.key === '0' || event.key === '1')) { event.preventDefault(); selectZoom(event.key === '0' ? 'fit' : 'actual'); }
+    }} onWheel={event => {
+      if ((event.target as HTMLElement).closest('.br-zoom')) return;
+      event.preventDefault();
+      const next = Math.min(8, Math.max(.1, Math.round(zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15) * 100) / 100));
+      const rect = event.currentTarget.getBoundingClientRect(), x = event.clientX - rect.left - rect.width / 2, y = event.clientY - rect.top - rect.height / 2;
+      setPan(value => ({ x: Math.round(x - (x - value.x) * next / zoom), y: Math.round(y - (y - value.y) * next / zoom) }));
+      setIsAdaptiveFit(false); setManualZoom(next);
+    }} onPointerDown={event => {
+      if (event.button !== 0 || !source || (event.target as HTMLElement).closest('.br-zoom')) return;
+      event.currentTarget.focus();
       event.currentTarget.setPointerCapture(event.pointerId);
       drag.current = { x: event.clientX, y: event.clientY, originX: pan.x, originY: pan.y };
     }} onPointerMove={event => {
       if (!drag.current) return;
+      setIsAdaptiveFit(false); setManualZoom(zoom);
       setPan({ x: drag.current.originX + event.clientX - drag.current.x, y: drag.current.originY + event.clientY - drag.current.y });
     }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      {source && !failed ? <img draggable={false} src={source} alt={label} onError={() => setFailed(true)} style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }} /> : <div className="br-preview-message">{failed && !waiting ? 'Preview unavailable. The item remains in your collection.' : 'Item previews appear here as processing runs.'}</div>}
+      {source && !failed ? <img draggable={false} src={source} alt={label} onLoad={event => setImageSize({ source: source || '', width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} onError={() => setFailed(true)} style={{ width: size.width || undefined, height: size.height || undefined, maxWidth: 'none', maxHeight: 'none', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }} /> : <div className="br-preview-message">{failed && !waiting ? 'Preview unavailable. The item remains in your collection.' : 'Item previews appear here as processing runs.'}</div>}
+      {source && !failed && <div ref={zoomControl} className="br-zoom"><ViewportZoomControl zoom={zoom} isAdaptiveFit={isAdaptiveFit} showZoomMenu={showZoomMenu} setShowZoomMenu={setShowZoomMenu} onSelect={selectZoom} menuMaxHeight={Math.max(100, containerSize.height - 55)} /></div>}
     </div>
   </div>;
 }
