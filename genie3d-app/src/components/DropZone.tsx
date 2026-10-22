@@ -193,7 +193,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
 
   // Typewriter animation: types out suggestion letter by letter, holds, then backspaces in reverse
   useEffect(() => {
-    if (!isFocused || prompt.trim().length > 0 || isGeneratingConcept) {
+    if (batchSelected || !isFocused || prompt.trim().length > 0 || isGeneratingConcept) {
       setTypedText('');
       setIsDeleting(false);
       return;
@@ -228,7 +228,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     }
 
     return () => clearTimeout(timer);
-  }, [isFocused, prompt, typedText, isDeleting, ideaIndex, isGeneratingConcept]);
+  }, [batchSelected, isFocused, prompt, typedText, isDeleting, ideaIndex, isGeneratingConcept]);
 
   const handleProcessFile = useCallback(
     (file: File) => {
@@ -567,7 +567,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmitPrompt();
-    } else if (e.key === 'Tab' && !prompt.trim()) {
+    } else if (e.key === 'Tab' && !prompt.trim() && !batchSelected) {
       e.preventDefault();
       setPrompt(PROMPT_IDEAS[ideaIndex]);
     }
@@ -933,6 +933,8 @@ export const DropZone: React.FC<DropZoneProps> = ({
               placeholder={
                 isGeneratingConcept
                   ? "Synthesizing isolated 2D concept with diffusion…"
+                  : batchSelected
+                  ? "One picture, one model.\nChoose images or a folder in Batch processing…"
                   : isFocused
                   ? ""
                   : "Drop a photo or type a prompt to create a 3D mesh…"
@@ -958,7 +960,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
             />
 
             {/* Typewriter Animated Suggestion with Tab Key Badge */}
-            {isFocused && !hasText && !isGeneratingConcept && (
+            {!batchSelected && isFocused && !hasText && !isGeneratingConcept && (
               <div
                 style={{
                   position: 'absolute',
@@ -1154,11 +1156,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
                       zIndex: 60,
                       width: isBatchPill ? 'auto' : 36,
                       height: 36,
-                      borderRadius: isBatchPill ? '999px 0 0 999px' : '50%',
-                      background: isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
-                      border: `1px solid ${isOpen ? 'rgba(148, 163, 184, 0.28)' : 'transparent'}`,
+                      borderRadius: isBatchPill ? 0 : '50%',
+                      background: !isBatchPill && isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
+                      border: isBatchPill ? 'none' : `1px solid ${isOpen ? 'rgba(148, 163, 184, 0.28)' : 'transparent'}`,
                       outline: 'none',
-                      boxShadow: isOpen ? '0 0 10px rgba(59, 130, 246, 0.15)' : 'none',
+                      boxShadow: !isBatchPill && isOpen ? '0 0 10px rgba(59, 130, 246, 0.15)' : 'none',
                       color: isOpen || isBatchPill ? '#93C5FD' : 'var(--text-muted)',
                       display: 'flex',
                       alignItems: 'center',
@@ -1166,7 +1168,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                       cursor: 'pointer',
                       transition: isBatchPill ? 'none' : 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                       transform: isBatchPill ? 'none' : undefined,
-                      padding: isBatchPill ? '0 10px' : 0,
+                      padding: isBatchPill ? '0 5px 0 10px' : 0,
                       gap: 7,
                       whiteSpace: 'nowrap',
                       fontSize: 13,
@@ -1217,14 +1219,13 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         placeItems: 'center',
                         padding: 0,
                         border: 'none',
-                        borderLeft: '1px solid rgba(96, 165, 250, 0.2)',
-                        borderRadius: '0 999px 999px 0',
+                        borderRadius: 0,
                         background: 'transparent',
                         color: '#93C5FD',
                         cursor: 'pointer',
                       }}
                     >
-                      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m6 6 12 12M6 18 18 6" /></svg>
+                      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="m5 5 14 14M5 19 19 5" /></svg>
                     </button>
                   )}
                 </div>

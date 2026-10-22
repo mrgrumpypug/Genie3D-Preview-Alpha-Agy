@@ -9,10 +9,14 @@ Fusion 2.5 continues to reconstruct one object from multiple photographs.
 
 Choose **Batch processing**, the first option in the start composer's Connections
 (plug) menu, or open it from navigation. The plug becomes a selected pill that
-reopens the existing popup, with no hover animation. Its cross clears the selection
+reopens the existing popup, with no hover animation or internal divider. Its heavier
+cross clears the selection
 and restores the round Connections button. Clearing selection does not cancel
 processing or discard the selected group. Closing the
 popup keeps the selection for the current app session, including composer remounts.
+While selected, the existing omnibox shows “One picture, one model” guidance and
+directs image/folder selection to Batch processing. Ordinary animated prompt ideas
+and their Tab shortcut are paused until the selection is cleared.
 The top-right **Batch processing** button also opens the existing popup and stays
 available during the UX/UI transition. Name a group,
 choose image files/a folder or enter one prompt per line, then choose generation
