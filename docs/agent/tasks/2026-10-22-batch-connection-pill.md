@@ -1,0 +1,31 @@
+# 2026-10-22-batch-connection-pill — Batch entry in Connections
+
+- Status: complete
+- Updated: 2026-10-22
+- Owner: Codex
+- Goal and acceptance checks: Replace the first Connections placeholder with Batch processing; selecting it opens the existing batch popup and expands the round plug into a selected pill. Closing the popup retains the pill; the pill reopens it.
+- Authorized scope and exclusions: Composer Connections entry and session selection state; preserve existing batch popup and one-object workflows. No model tests, backend changes or app restarts.
+- Files owned / potentially shared: DropZone.tsx, App.tsx, batch.css; shared STATE.md, BATCH_PROCESSING.md, CHANGELOG.md and append-only AGENT_UPDATES.md.
+- Starting baseline: main at dd93915; shared documentation has pre-existing edits plus unrelated task files. Preserve those edits. Source files inspected before changes.
+
+## Checkpoints
+
+- Read repository entry instructions and current composer/batch integration. Connections currently has three inert placeholders; Batch processing has a separate top-right entry. Existing popup is reusable without modification.
+- Plan: lift selection into App so it survives composer remounts; make Batch processing first Connections item, show a selected pill with a reopen action and menu arrow, remove redundant floating entry. Selection is session UI state, not saved project content.
+- Implemented composer/App session selection, selected menu check and split pill. The label reopens Batch; the arrow opens Connections. Navigation/library Batch opening also selects the pill. Removed unused floating-entry CSS. Existing popup and backend untouched.
+- Existing frontend intake/batch/library checks: 25 passed via `node --test tests/batch-processing.test.mjs tests/multiview-submission.test.mjs tests/library-browser-controls.test.mjs`.
+- Final `npm run build` PASS after focus-return refinement. React quality checklist reviewed: stable callback/effect dependencies, session selection outside project state, accessible action names/selected menu state, persistent dialog focus target, no new data fetching or heavy work.
+- Reviewed batch usage and current state, refreshed source baseline, then `python scripts/agent_context.py check` PASS (279 source fingerprints); `git diff --check` PASS. Build emits existing externalized node:module and large-chunk notices.
+
+## Validation
+
+- Passed: final frontend build, 25 existing frontend regressions, source/context consistency and diff whitespace checks.
+- Native visual acceptance not run; user has not requested app launch or restart.
+
+## Recovery / next action
+
+Implementation and internal checks complete. No owned process remains. Next optional action is native visual acceptance during the user's normal app session; no launch/restart performed. Shared pre-existing documentation edits remain preserved and are excluded from the scoped source/task checkpoint.
+
+## Handoff / completion
+
+Batch processing is the first Connections option. The selected pill retains access to the unchanged popup and menu; the old floating entry is removed. Source, usage docs, current-state note, changelog and append-only shared updates recorded. Session selection resets when the application restarts. Native visual acceptance remains unrun.

@@ -380,16 +380,21 @@ export default function App() {
   }));
   const [generationProgress, setGenerationProgress] = useState<number>(0);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [batchSelected, setBatchSelected] = useState(false);
   const [batchGroupId, setBatchGroupId] = useState<string | null>(null);
   const closeBatch = useCallback(() => setBatchOpen(false), []);
+  const openBatch = useCallback(() => {
+    setBatchSelected(true);
+    setBatchOpen(true);
+  }, []);
   React.useEffect(() => {
     const open = (event: Event) => {
       setBatchGroupId((event as CustomEvent<string | undefined>).detail || null);
-      setBatchOpen(true);
+      openBatch();
     };
     window.addEventListener('genie:open-batch', open);
     return () => window.removeEventListener('genie:open-batch', open);
-  }, []);
+  }, [openBatch]);
   const [isIntro, setIsIntro] = useState<boolean>(true);
   const [navigationRequestedOpen, setNavigationOpen] = useState(false);
   const expandedViewCount = useExpandedViewStore(state => state.activeCount);
@@ -1187,6 +1192,8 @@ export default function App() {
                 isIntro={isIntro}
                 selectedModelId={state.selectedModelId}
                 initialStagedFiles={state.multiFiles}
+                batchSelected={batchSelected}
+                onOpenBatch={openBatch}
                 onStagedFilesChange={files => setState(prev => {
                   if (prev.view !== 'drop') return prev;
                   if (prev.multiFiles === files) return prev;
@@ -1360,7 +1367,6 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {state.view === 'drop' && <button type="button" className="batch-entry-button" onClick={() => setBatchOpen(true)}>Batch processing</button>}
         {/* Error toast */}
         <AnimatePresence>
           {state.error && (

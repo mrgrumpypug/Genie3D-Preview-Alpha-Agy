@@ -7,7 +7,11 @@ Fusion 2.5 continues to reconstruct one object from multiple photographs.
 
 ## Use
 
-Open **Batch processing** from the start workspace or navigation. Name a group,
+Choose **Batch processing**, the first option in the start composer's Connections
+(plug) menu, or open it from navigation. The plug becomes a selected pill that
+reopens the existing popup; its arrow retains access to Connections. Closing the
+popup keeps the selection for the current app session, including composer remounts.
+The standalone top-right entry has been removed. Name a group,
 choose image files/a folder or enter one prompt per line, then choose generation
 settings. A common variation count applies to all prompt lines; `3 | A brass
 compass` overrides the count for that line. Variations receive distinct recorded

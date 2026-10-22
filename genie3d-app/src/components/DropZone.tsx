@@ -18,6 +18,8 @@ interface DropZoneProps {
   selectedModelId?: string;
   initialStagedFiles?: File[];
   onStagedFilesChange?: (files: File[]) => void;
+  batchSelected?: boolean;
+  onOpenBatch?: () => void;
 }
 
 const ACCEPTED_TYPES = { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] };
@@ -64,11 +66,14 @@ export const DropZone: React.FC<DropZoneProps> = ({
   selectedModelId: propModelId,
   initialStagedFiles,
   onStagedFilesChange,
+  batchSelected = false,
+  onOpenBatch,
 }) => {
   const [prompt, setPrompt] = useState('');
   const [activeActionMenu, setActiveActionMenu] = useState<'add' | 'plug' | null>(null);
   const phonePanelRef = useRef<GenieLinkPanelHandle>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
+  const connectionsButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!activeActionMenu) return;
     const dismiss = (event: PointerEvent) => { if (!addMenuRef.current?.contains(event.target as Node)) setActiveActionMenu(null); };
@@ -1027,20 +1032,29 @@ export const DropZone: React.FC<DropZoneProps> = ({
           <div ref={addMenuRef} style={{ display: 'flex', alignItems: 'center', gap: 4, position: 'relative' }}>
             {(['add', 'plug'] as const).map(action => {
               const isOpen = activeActionMenu === action;
+              const isBatchPill = action === 'plug' && batchSelected;
               const label = action === 'add' ? 'Add images' : 'Connections';
-              const options: { label: string; multiple?: boolean; phone?: boolean }[] = action === 'add'
+              const options: { label: string; multiple?: boolean; phone?: boolean; batch?: boolean }[] = action === 'add'
                 ? [
                     { label: 'Pick an image', multiple: false },
                     { label: 'Multiple image generation', multiple: true },
                     { label: 'Send from phone', phone: true },
                   ]
                 : [
-                    { label: 'Placeholder 1' },
+                    { label: 'Batch processing', batch: true },
                     { label: 'Placeholder 2' },
                     { label: 'Placeholder 3' },
                   ];
               return (
-                <div key={action} style={{ position: 'relative', display: 'flex' }}>
+                <div key={action} style={{
+                  position: 'relative',
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                  borderRadius: 999,
+                  background: isBatchPill ? 'rgba(59, 130, 246, 0.12)' : undefined,
+                  boxShadow: isBatchPill ? 'inset 0 0 0 1px rgba(96, 165, 250, 0.35)' : undefined,
+                }}>
                   {isOpen && (
                     <div
                       role="menu"
@@ -1065,14 +1079,15 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         <button
                           key={option.label}
                           type="button"
-                          role="menuitem"
+                          role={option.batch ? 'menuitemcheckbox' : 'menuitem'}
+                          aria-checked={option.batch ? batchSelected : undefined}
                           style={{
                             display: 'flex',
                             alignItems: 'center',
                             width: '100%',
                             height: 32,
                             padding: '0 12px',
-                            background: 'transparent',
+                            background: option.batch && batchSelected ? 'rgba(59, 130, 246, 0.12)' : 'transparent',
                             border: 'none',
                             borderRadius: 5,
                             color: 'var(--text-primary)',
@@ -1090,11 +1105,17 @@ export const DropZone: React.FC<DropZoneProps> = ({
                             e.currentTarget.style.color = '#FFFFFF';
                           }}
                           onMouseLeave={(e) => {
-                            e.currentTarget.style.background = 'transparent';
+                            e.currentTarget.style.background = option.batch && batchSelected ? 'rgba(59, 130, 246, 0.12)' : 'transparent';
                             e.currentTarget.style.color = 'var(--text-primary)';
                           }}
                           onClick={() => {
                             setActiveActionMenu(null);
+                            if (option.batch) {
+                              // The menu item unmounts; give the dialog a lasting focus return target.
+                              connectionsButtonRef.current?.focus();
+                              onOpenBatch?.();
+                              return;
+                            }
                             if (action === 'plug') return;
                             if (option.phone) {
                               phonePanelRef.current?.open();
@@ -1105,33 +1126,48 @@ export const DropZone: React.FC<DropZoneProps> = ({
                           }}
                         >
                           {option.label}
+                          {option.batch && batchSelected && <span aria-hidden="true" style={{ marginLeft: 'auto', paddingLeft: 16, color: '#93C5FD' }}>✓</span>}
                         </button>
                       ))}
                     </div>
                   )}
                   <button
+                    ref={action === 'plug' ? connectionsButtonRef : undefined}
                     type="button"
-                    aria-label={label} aria-haspopup="menu" aria-expanded={isOpen}
-                    onClick={() => setActiveActionMenu(previous => previous === action ? null : action)}
-                    data-tooltip={action === 'add' ? 'Choose image' : 'Connections'}
+                    aria-label={isBatchPill ? 'Open Batch processing' : label}
+                    aria-haspopup={isBatchPill ? 'dialog' : 'menu'}
+                    aria-expanded={isBatchPill ? undefined : isOpen}
+                    onClick={() => {
+                      if (isBatchPill) {
+                        setActiveActionMenu(null);
+                        onOpenBatch?.();
+                      } else {
+                        setActiveActionMenu(previous => previous === action ? null : action);
+                      }
+                    }}
+                    data-tooltip={isBatchPill ? 'Open Batch processing' : action === 'add' ? 'Choose image' : 'Connections'}
                     data-tooltip-align="left"
                     style={{
                       position: 'relative',
                       zIndex: 60,
-                      width: 36,
+                      width: isBatchPill ? 'auto' : 36,
                       height: 36,
-                      borderRadius: '50%',
+                      borderRadius: isBatchPill ? '999px 0 0 999px' : '50%',
                       background: isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
                       border: `1px solid ${isOpen ? 'rgba(148, 163, 184, 0.28)' : 'transparent'}`,
                       outline: 'none',
                       boxShadow: isOpen ? '0 0 10px rgba(59, 130, 246, 0.15)' : 'none',
-                      color: isOpen ? '#93C5FD' : 'var(--text-muted)',
+                      color: isOpen || isBatchPill ? '#93C5FD' : 'var(--text-muted)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       cursor: 'pointer',
                       transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                      padding: 0,
+                      padding: isBatchPill ? '0 10px' : 0,
+                      gap: 7,
+                      whiteSpace: 'nowrap',
+                      fontSize: 13,
+                      fontWeight: 500,
                     }}
                     onMouseEnter={e => {
                       e.currentTarget.style.color = '#93C5FD';
@@ -1142,7 +1178,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                     }}
                     onMouseLeave={e => {
                       if (!isOpen) {
-                        e.currentTarget.style.color = 'var(--text-muted)';
+                        e.currentTarget.style.color = isBatchPill ? '#93C5FD' : 'var(--text-muted)';
                         e.currentTarget.style.background = 'transparent';
                         e.currentTarget.style.borderColor = 'transparent';
                         e.currentTarget.style.boxShadow = 'none';
@@ -1160,7 +1196,32 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         <path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4" />
                       </svg>
                     )}
+                    {isBatchPill && <span>Batch processing</span>}
                   </button>
+                  {isBatchPill && (
+                    <button
+                      type="button"
+                      aria-label="Connections"
+                      aria-haspopup="menu"
+                      aria-expanded={isOpen}
+                      onClick={() => setActiveActionMenu(previous => previous === 'plug' ? null : 'plug')}
+                      style={{
+                        height: 36,
+                        width: 30,
+                        display: 'grid',
+                        placeItems: 'center',
+                        padding: 0,
+                        border: 'none',
+                        borderLeft: '1px solid rgba(96, 165, 250, 0.2)',
+                        borderRadius: '0 999px 999px 0',
+                        background: isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
+                        color: '#93C5FD',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
+                    </button>
+                  )}
                 </div>
               );
             })}
