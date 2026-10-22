@@ -61,8 +61,55 @@ async function requestSelection(source: File, fields: Record<string, string>, si
   return base64PngToFile(result.rgba_b64, source);
 }
 
-export function autoSelectSubject(source: File, signal?: AbortSignal): Promise<File> {
-  return requestSelection(source, { mode: 'auto' }, signal);
+async function existingCutout(source: File, signal?: AbortSignal, force = false): Promise<File | undefined> {
+  // Like the worker, preserve an existing PNG cutout instead of removing its
+  // background twice. Inspection is bounded and the full bitmap closes here.
+  if (!force && source.type === 'image/png') {
+    const bitmap = await createImageBitmap(source);
+    try {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (context) {
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        let transparent = false, visible = false;
+        for (let i = 3; i < pixels.length; i += 4) { transparent ||= pixels[i] < 255; visible ||= pixels[i] > 0; }
+        if (transparent && visible) return source;
+      }
+    } finally { bitmap.close(); }
+  }
+  signal?.throwIfAborted();
+  return undefined;
+}
+
+// Session-only, exact File identity: never reuse a mask for a different image.
+// Bounded independently of dataset size; no decoded bitmaps or model state retained.
+const selectedSubjects = new Map<File, File>();
+const MAX_SELECTION_BYTES = 32 * 1024 * 1024;
+function rememberSubject(source: File, selected: File) {
+  selectedSubjects.delete(source);
+  if (selected.size > MAX_SELECTION_BYTES) return;
+  selectedSubjects.set(source, selected);
+  let bytes = Array.from(selectedSubjects.values()).reduce((sum, file) => sum + file.size, 0);
+  while (selectedSubjects.size > 20 || bytes > MAX_SELECTION_BYTES) {
+    const oldest = selectedSubjects.keys().next().value!;
+    bytes -= selectedSubjects.get(oldest)!.size;
+    selectedSubjects.delete(oldest);
+  }
+}
+
+export async function autoSelectSubject(source: File, signal?: AbortSignal, force = false): Promise<File> {
+  signal?.throwIfAborted();
+  const cached = !force && selectedSubjects.get(source);
+  if (cached) return cached;
+  if (force) selectedSubjects.delete(source);
+  const selected = await existingCutout(source, signal, force) ?? await requestSelection(source, { mode: 'auto' }, signal);
+  signal?.throwIfAborted();
+  rememberSubject(source, selected);
+  return selected;
 }
 
 export function reselectSubject(

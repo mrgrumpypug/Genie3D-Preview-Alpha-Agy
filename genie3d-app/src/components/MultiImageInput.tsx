@@ -1,3 +1,4 @@
+import { SubjectReviewTools, SubjectReviewStatus } from './SubjectReviewChrome';
 import { generationLayout } from './generationLayout';
 import { FusionSettingsControls } from './FusionSettingsControls';
 import type { PhotoInferenceSettings } from './FusionSettingsControls';
@@ -232,7 +233,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
       ? { ...review, status: 'selecting', error: undefined, reviewed: false }
       : review));
     try {
-      const selectedFile = await autoSelectSubject(source);
+      const selectedFile = await autoSelectSubject(source, undefined, true);
       const preview = await createReviewPreview(selectedFile, true);
       if (!reviewsRef.current.some(review => subjectReviewKey(review.source) === sourceKey)) {
         URL.revokeObjectURL(preview.url);
@@ -376,25 +377,12 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
       </header>
 
       <div style={{ flex: 1, width: '100%', minHeight: 0, display: 'flex', overflow: 'hidden', position: 'relative' }}>
-        <nav aria-label="Subject selection tools" style={{
-          width: 48, flexShrink: 0, padding: '12px 7px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
-          background: 'var(--bg-panel)', borderRight: '1px solid var(--border)', zIndex: 25,
-        }}>
-          <button type="button" className="btn-icon" data-tooltip="Circle to select" aria-pressed={reselecting} disabled={busy || activeReview?.status !== 'ready'} onClick={() => setReselecting(true)} style={{ width: 34, height: 34, borderRadius: 7, color: reselecting ? '#38BDF8' : 'var(--text-muted)', borderColor: reselecting ? 'rgba(56,189,248,.55)' : undefined }}><LassoIcon size={17} /></button>
-          <button type="button" className="btn-icon" data-tooltip="Auto Select" disabled={busy || activeReview?.status === 'selecting'} onClick={() => void retrySelection()} style={{ width: 34, height: 34, borderRadius: 7 }}><SparklesIcon size={16} /></button>
-          <button type="button" className="btn-icon" data-tooltip="Remove image" disabled={busy || files.length <= 2} onClick={removeSelected} style={{ width: 34, height: 34, borderRadius: 7, color: 'var(--red-400)' }}><XIcon size={14} /></button>
-        </nav>
+        <SubjectReviewTools reselecting={reselecting} selecting={activeReview?.status === 'selecting'} disabled={busy}
+          canReselect={activeReview?.status === 'ready'} canRemove={files.length > 2}
+          onReselect={() => setReselecting(true)} onAutoSelect={() => void retrySelection()} onRemove={removeSelected} />
 
         <div style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
-          <div style={{
-            height: 44, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4, padding: '0 12px', boxSizing: 'border-box',
-            background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)',
-          }}>
-            <button type="button" className="btn-icon" disabled style={{ width: 28, height: 28, borderRadius: 6, opacity: .35 }}>←</button>
-            <button type="button" className="btn-icon" disabled style={{ width: 28, height: 28, borderRadius: 6, opacity: .35 }}>→</button>
-            <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 8px 0 4px' }} />
-            <span role="status" style={{ color: activeReview?.status === 'error' ? 'var(--red-400)' : 'var(--text-dim)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{statusMessage}</span>
-          </div>
+          <SubjectReviewStatus message={statusMessage} error={activeReview?.status === 'error'} />
 
           <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', background: '#050508' }}>
             <div style={{ position: 'absolute', inset: '68px 28px 112px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>

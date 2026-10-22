@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { GeometrySettingsControls, settingsSelectStyle } from '../../components/GeometrySettingsControls';
+import { InferenceSettingsControls, ResolutionSettingsControls, settingsSelectStyle } from '../../components/GeometrySettingsControls';
 import { ConnectionIcon } from '../../components/ConnectionIcon';
 import { generationLayout } from '../../components/generationLayout';
 import { GenerationModelSelect, PipelineToggle } from '../../components/GenerationSettingsLayout';
-import { SparklesIcon } from '../../components/icons/ToolIcons';
+import { SubjectReviewTools, SubjectReviewStatus } from '../../components/SubjectReviewChrome';
+import { SparklesIcon, LassoIcon, XIcon } from '../../components/icons/ToolIcons';
 import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { BATCH_API, batchRequest, childProjectPath, uploadBatchImages } from './batchApi';
 import type { BatchCapacity, BatchGroup, BatchItem } from './batchApi';
@@ -24,6 +25,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   const [group, setGroup] = useState<BatchGroup | null>(null);
   const [capacity, setCapacity] = useState<BatchCapacity | null>(null);
   const [grid, setGrid] = useState(false);
+  const [reselectingId, setReselectingId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -94,12 +96,13 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (settingsOpen) { setSettingsOpen(false); settingsRef.current?.focus(); }
+      if (reselectingId) setReselectingId(null);
+      else if (settingsOpen) { setSettingsOpen(false); settingsRef.current?.focus(); }
       else if (!busy) onClose();
     };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [open, settingsOpen, busy, onClose]);
+  }, [open, settingsOpen, reselectingId, busy, onClose]);
   useEffect(() => {
     if (!open || !draft.groupId) return;
     const controller = new AbortController(); let timer: ReturnType<typeof setTimeout>;
@@ -178,6 +181,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   };
   const setKind = (kind: BatchReviewDraft['kind']) => {
     if (draft.groupId) return;
+    setReselectingId(null);
     change(value => ({ ...value, kind, selectedId: kind === 'images' ? value.images[0]?.id ?? null : value.prompts[0]?.id ?? null }));
     setPage(0); setGrid(false);
   };
@@ -194,6 +198,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   const pages = Math.max(1, Math.ceil(total / REVIEW_PAGE_SIZE));
   const localPage = localItems.slice(page * REVIEW_PAGE_SIZE, (page + 1) * REVIEW_PAGE_SIZE);
   const image = draft.images.find(item => item.id === draft.selectedId) ?? draft.images[0];
+  const reselecting = !!image && reselectingId === image.id;
   const prompt = draft.prompts.find(item => item.id === draft.selectedId) ?? draft.prompts[0];
   const job = group?.items?.find(item => item.id === selectedJob) ?? group?.items?.[0];
   const count = batchReviewCount(draft);
@@ -210,7 +215,8 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   return <section className={`batch-review${settingsOpen ? ' br-settings-open' : ''}`} aria-label="Batch review workspace">
     <header className="br-toolbar" style={generationLayout.toolbar}>
       <button ref={backRef} className="btn btn-ghost" style={generationLayout.toolbarButton} disabled={busy} onClick={onClose}>← Back</button>
-      {!locked && draft.kind === 'images' && <button className="btn btn-primary" style={{ ...generationLayout.toolbarButton, padding: '0 14px', fontWeight: 600 }} disabled={!image || image.selectionStatus === 'selecting'} onClick={() => image && preparation.current?.retry(image.id)}><SparklesIcon size={14} />Auto Select</button>}
+      {!locked && draft.kind === 'images' && <button className="btn btn-primary" style={{ ...generationLayout.toolbarButton, padding: '0 14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image || image.selectionStatus === 'selecting'} onClick={() => { setReselectingId(null); if (image) preparation.current?.retry(image.id); }}><SparklesIcon size={14} />Auto Select</button>}
+      {!locked && draft.kind === 'images' && <button className="btn btn-ghost" style={{ ...generationLayout.toolbarButton, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image?.preparedFile || image.selectionStatus === 'selecting'} aria-pressed={reselecting} onClick={() => { setGrid(false); setReselectingId(reselecting ? null : image.id); }}>{reselecting ? <XIcon size={12} /> : <LassoIcon size={14} />}{reselecting ? 'Cancel' : 'Reselect'}</button>}
       {!locked && <div className="br-input-tabs" role="group" aria-label="Batch input type">
         <button className="btn btn-ghost" aria-pressed={draft.kind === 'images'} onClick={() => setKind('images')}>Images</button>
         <button className="btn btn-ghost" aria-pressed={draft.kind === 'prompts'} onClick={() => setKind('prompts')}>Prompts</button>
@@ -222,7 +228,12 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       <span className="br-title"><ConnectionIcon variant="batch" />Batch processing</span>
     </header>
     <div className="br-layout">
+      {!locked && draft.kind === 'images' && <SubjectReviewTools reselecting={reselecting} selecting={image?.selectionStatus === 'selecting'}
+        canReselect={!!image?.preparedFile} canRemove={!!image}
+        onReselect={() => { setGrid(false); setReselectingId(image.id); }} onAutoSelect={() => { setReselectingId(null); if (image) preparation.current?.retry(image.id); }}
+        onRemove={() => { setReselectingId(null); change(value => { const images = value.images.filter(item => item.id !== image.id); return { ...value, images, selectedId: images[0]?.id ?? null }; }); }} />}
       <main className="br-main" inert={narrow && settingsOpen}>
+        {!locked && draft.kind === 'images' && <SubjectReviewStatus error={image?.selectionStatus === 'error'} message={reselecting ? 'Draw a loop around the subject you want, then release.' : image?.selectionError || (image?.preparedFile ? 'Object isolated. Review any thumbnail or generate when all photos are ready.' : image?.selectionStatus === 'selecting' ? 'Selecting subject…' : 'Preparing subject selection…')} />}
         {error && <p role="alert" className="br-error">{error}</p>}
         {copyStatus && <p role="status" className="br-notice">{copyStatus}</p>}
         {preparationFailed && !locked && (grid || image?.id !== preparationFailed.id) && <p className="br-notice" role="status"><button className="btn btn-ghost" onClick={() => { change(value => ({ ...value, selectedId: preparationFailed.id })); setGrid(false); }}>Review failed image</button></p>}
@@ -240,7 +251,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
               {job.result && group && <button className="btn btn-ghost" onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: childProjectPath(group, job) })); }}>Open in editor →</button>}
             </div>}
           </> : draft.kind === 'images' ? <>
-            <BatchReviewPreview file={image?.preparedFile || image?.file} subject={!!image?.preparedFile} label={image?.file.name || 'Image preview'} />
+            <BatchReviewPreview key={`${image?.id}-${reselecting}`} file={reselecting ? image?.file : image?.preparedFile || image?.file} subject={!!image?.preparedFile} label={image?.file.name || 'Image preview'} reselecting={reselecting} onReselect={(polygon, box) => { if (image) preparation.current?.reselect(image.id, polygon, box); setReselectingId(null); }} />
             {image?.selectionError && <p className="br-error" role="alert">{image.selectionError} <button className="btn btn-ghost" onClick={() => preparation.current?.retry(image.id)}>Retry subject selection</button></p>}
           </> : <div className="br-prompt-stage">
             {prompt ? <div className="br-composer">
@@ -256,9 +267,9 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
             <span className="br-number" aria-hidden="true">{page * REVIEW_PAGE_SIZE + index + 1}</span>
             <button aria-label={`Inspect ${item.name}`} aria-pressed={job?.id === item.id} onClick={() => { setSelectedJob(item.id); setGrid(false); }}><span className="br-thumb-art"><img loading="lazy" src={previewUrl(item)} alt={item.name} onLoad={event => { event.currentTarget.style.visibility = 'visible'; }} onError={event => { event.currentTarget.style.visibility = 'hidden'; }} /></span><span className="br-card-name">{item.name}</span><small className={`br-status-${item.status.toLowerCase()}`}>{item.status.toLowerCase()}</small></button>
           </div>) : localPage.map((item, index) => <div key={item.id} className={`br-card${draft.selectedId === item.id ? ' is-selected' : ''}${'included' in item && !item.included ? ' is-excluded' : ''}`}>
-            <button title={'file' in item ? item.file.name : undefined} aria-label={`Inspect ${'file' in item ? item.file.name : item.prompt || 'Untitled prompt'}`} aria-pressed={draft.selectedId === item.id} onClick={() => { change(value => ({ ...value, selectedId: item.id })); setGrid(false); }}>
+            <button title={'file' in item ? item.file.name : undefined} aria-label={`Inspect ${'file' in item ? item.file.name : item.prompt || 'Untitled prompt'}`} aria-pressed={draft.selectedId === item.id} onClick={() => { setReselectingId(null); change(value => ({ ...value, selectedId: item.id })); setGrid(false); }}>
               {'file' in item ? <BatchReviewThumbnail file={item.preparedFile || item.file} label={item.file.name} /> : <span className="br-prompt-card"><span>Prompt {draft.prompts.indexOf(item) + 1}</span><strong>{item.prompt || 'Describe an object'}</strong><small>{item.count} variation{item.count === 1 ? '' : 's'}</small></span>}
-              {'file' in item && <span className={`br-number${item.preparedFile ? ' is-ready' : ''}${item.selectionStatus === 'error' ? ' is-error' : ''}`} aria-label={item.selectionStatus || 'queued'}>{page * REVIEW_PAGE_SIZE + index + 1}</span>}
+              {'file' in item && <span className={`br-number${item.selectionStatus === 'error' ? ' is-error' : ''}`} aria-label={item.selectionStatus || 'queued'}>{page * REVIEW_PAGE_SIZE + index + 1}</span>}
               {'file' in item && <span className="br-card-name">{item.file.name}</span>}
             </button>
             {'included' in item && <label className="br-include"><input type="checkbox" aria-label={`Include ${item.file.name}`} checked={item.included} onChange={event => change(value => ({ ...value, images: value.images.map(row => row.id === item.id ? { ...row, included: event.target.checked } : row) }))} /></label>}
@@ -274,7 +285,10 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
             <div className="br-settings-heading"><strong style={{ fontSize: 14 }}>Batch generation settings</strong><details className="br-settings-menu"><summary aria-label="Settings menu">Menu</summary><div><label className="br-field">Collection name<input style={settingsSelectStyle} maxLength={120} value={draft.name} onChange={event => change(value => ({ ...value, name: event.target.value }))} /></label></div></details></div>
             <GenerationModelSelect label="Shape model" />
             {draft.kind === 'prompts' && <label className="br-field">Concept image model<select style={settingsSelectStyle} value={draft.settings.concept_model} onChange={event => change(value => ({ ...value, settings: { ...value.settings, concept_model: event.target.value } }))}><option value="flux2-klein-4b">FLUX.2 klein 4B</option><option value="flux2-klein-9b">FLUX.2 klein 9B</option></select></label>}
-            <GeometrySettingsControls value={{ ...draft.settings, octree: draft.settings.octree_res }} onChange={(field, value) => change(previous => ({ ...previous, settings: { ...previous.settings, [field === 'octree' ? 'octree_res' : field]: value } }))} />
+            <ResolutionSettingsControls value={draft.settings.octree_res} onChange={value => change(previous => ({ ...previous, settings: { ...previous.settings, octree_res: value } }))} />
+            <div style={{ height: 1, background: 'var(--border)' }} />
+            <div style={{ fontSize: 12, fontWeight: 600 }}>Hunyuan generation</div>
+            <InferenceSettingsControls value={draft.settings} onChange={(field, value) => change(previous => ({ ...previous, settings: { ...previous.settings, [field]: value } }))} />
             <details className="br-pipeline-options"><summary>Pipeline options</summary><PipelineToggle label="CADFit" checked={draft.settings.cadfit} onChange={() => change(value => ({ ...value, settings: { ...value.settings, cadfit: !value.settings.cadfit } }))} /><PipelineToggle label="UV textures" checked={draft.settings.generate_texture} onChange={() => change(value => ({ ...value, settings: { ...value.settings, generate_texture: !value.settings.generate_texture } }))} /></details>
             <details className="br-processing"><summary>Processing · {draft.mode === 'tandem' ? 'Tandem' : 'Parallel'}</summary><div className="br-mode" role="group" aria-label="Processing mode">{(['tandem', 'parallel'] as const).map(mode => <button className="btn btn-ghost" key={mode} type="button" aria-pressed={draft.mode === mode} onClick={() => change(value => ({ ...value, mode }))}>{mode === 'tandem' ? 'Tandem' : 'Parallel'}</button>)}</div>
               {draft.mode === 'parallel' && <><label className="br-check"><input type="checkbox" checked={draft.manualOverride} onChange={event => change(value => ({ ...value, manualOverride: event.target.checked }))} />Override worker recommendation</label><label className="br-field">Requested workers<input type="number" min={1} max={8} disabled={!draft.manualOverride} value={draft.workers} onChange={event => change(value => ({ ...value, workers: Number(event.target.value) }))} /></label></>}
@@ -283,7 +297,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
           </fieldset>
         </div>
         <footer className="br-sidebar-footer" style={generationLayout.footer}>
-          <button className="btn btn-primary" style={generationLayout.generateButton} disabled={busy || preparing || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED)} onClick={primary}>{busy ? copyStatus || 'Saving collection…' : preparing ? `Preparing photos · ${preparedCount} / ${count}` : !locked ? `Start batch · ${count} models →` : group?.status === 'DRAFT' ? 'Continue import & start →' : activeStatus(group?.status) ? group?.status === 'CANCELLING' ? 'Cancelling…' : 'Cancel remaining' : group?.status === 'COMPLETED' ? 'Batch complete' : 'Resume unfinished →'}</button>
+          <button className="btn btn-primary" style={generationLayout.generateButton} disabled={busy || preparing || reselecting || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED)} onClick={primary}>{busy ? copyStatus || 'Saving collection…' : preparing ? `Preparing photos · ${preparedCount} / ${count}` : !locked ? `Start batch · ${count} models →` : group?.status === 'DRAFT' ? 'Continue import & start →' : activeStatus(group?.status) ? group?.status === 'CANCELLING' ? 'Cancelling…' : 'Cancel remaining' : group?.status === 'COMPLETED' ? 'Batch complete' : 'Resume unfinished →'}</button>
           {!!group?.counts.FAILED && <button className="btn btn-ghost" disabled={busy} onClick={() => void action('retry')}>Retry {group.counts.FAILED} failed items</button>}
           {draft.groupId && <button className="btn btn-ghost" disabled={busy} onClick={() => onOpenLegacy(draft.groupId!)}>Open saved collection</button>}
         </footer>

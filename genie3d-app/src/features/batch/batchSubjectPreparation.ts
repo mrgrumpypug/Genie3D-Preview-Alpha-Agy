@@ -1,31 +1,7 @@
-import { autoSelectSubject } from '../../components/multiImageSubjectSelection';
+import { autoSelectSubject, reselectSubject } from '../../components/multiImageSubjectSelection';
 import type { ReviewImage } from './batchReviewModel';
 
-async function selectBatchSubject(source: File, signal?: AbortSignal): Promise<File> {
-  // Like the worker, preserve an existing PNG cutout instead of removing its
-  // background twice. Inspection is bounded and the full bitmap closes here.
-  if (source.type === 'image/png') {
-    const bitmap = await createImageBitmap(source);
-    try {
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const context = canvas.getContext('2d');
-      if (context) {
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        let transparent = false, visible = false;
-        for (let i = 3; i < pixels.length; i += 4) { transparent ||= pixels[i] < 255; visible ||= pixels[i] > 0; }
-        if (transparent && visible) return source;
-      }
-    } finally { bitmap.close(); }
-  }
-  signal?.throwIfAborted();
-  return autoSelectSubject(source, signal);
-}
-
-/** One transient cutout at a time; retained Files reference OPFS disk snapshots. */
+/** One selection at a time; small reviews retain bounded Files, large sets spill to OPFS. */
 export class BatchSubjectPreparation {
   private images: ReviewImage[] = [];
   private enabled = false;
@@ -34,6 +10,10 @@ export class BatchSubjectPreparation {
   private running: Promise<void> | null = null;
   private pumping = false;
   private finished = new Set<string>();
+  private priority: string | null = null;
+  private forced = new Set<string>();
+  private lassos = new Map<string, { polygon: Array<[number, number]>; box: [number, number, number, number] }>();
+  private retainedBytes = 0;
   private controller = new AbortController();
   private root?: FileSystemDirectoryHandle;
   private directory?: FileSystemDirectoryHandle;
@@ -42,9 +22,15 @@ export class BatchSubjectPreparation {
   private select: typeof autoSelectSubject;
   private save: (id: string, file: File) => Promise<File>;
   constructor(id: string, update: (id: string, patch: Partial<ReviewImage>) => void,
-    select = selectBatchSubject, save?: (id: string, file: File) => Promise<File>) {
+    select = autoSelectSubject, save?: (id: string, file: File) => Promise<File>) {
     this.id = id; this.update = update; this.select = select;
     this.save = save ?? (async (id, file) => {
+      // Fusion-sized reviews use the same inexpensive File retention as Fusion.
+      // Larger collections still spill to OPFS; this cap also bounds retries.
+      if (this.images.length <= 20 && this.retainedBytes + file.size <= 32 * 1024 * 1024) {
+        this.retainedBytes += file.size;
+        return file;
+      }
       this.root ??= await navigator.storage.getDirectory();
       this.directory ??= await this.root.getDirectoryHandle(`genie-batch-${this.id}`, { create: true });
       const handle = await this.directory.getFileHandle(`${id}.png`, { create: true });
@@ -59,12 +45,19 @@ export class BatchSubjectPreparation {
     if (this.blocked && !images.some(image => image.included && image.selectionError?.includes('Preparation paused'))) this.blocked = false;
     this.kick();
   }
-  retry(id: string) {
+  retry(id: string, lasso?: { polygon: Array<[number, number]>; box: [number, number, number, number] }) {
     this.blocked = false;
     this.finished.delete(id);
+    this.priority = id;
+    this.forced.add(id);
+    if (lasso) this.lassos.set(id, lasso);
+    else this.lassos.delete(id);
     this.images = this.images.map(image => image.id === id ? { ...image, preparedFile: undefined, selectionStatus: undefined, selectionError: undefined } : image);
     this.update(id, { preparedFile: undefined, selectionStatus: undefined, selectionError: undefined });
     this.kick();
+  }
+  reselect(id: string, polygon: Array<[number, number]>, box: [number, number, number, number]) {
+    this.retry(id, { polygon, box });
   }
   private kick() {
     if (this.pumping || this.disposed || !this.enabled || this.blocked) return;
@@ -73,12 +66,19 @@ export class BatchSubjectPreparation {
   }
   private async run() {
     while (this.enabled && !this.disposed && !this.blocked) {
-      const image = this.images.find(item => item.included && !item.preparedFile && item.selectionStatus !== 'error' && !this.finished.has(item.id));
+      const eligible = (item: ReviewImage) => item.included && !item.preparedFile && item.selectionStatus !== 'error' && !this.finished.has(item.id);
+      const image = this.images.find(item => item.id === this.priority && eligible(item)) ?? this.images.find(eligible);
       if (!image) return;
+      if (this.priority === image.id) this.priority = null;
       this.finished.add(image.id);
       this.update(image.id, { selectionStatus: 'selecting', selectionError: undefined });
       try {
-        const selected = await this.select(image.file, this.controller.signal);
+        const lasso = this.lassos.get(image.id);
+        this.lassos.delete(image.id);
+        const force = this.forced.delete(image.id);
+        const selected = lasso
+          ? await reselectSubject(image.file, lasso.polygon, lasso.box, this.controller.signal)
+          : await this.select(image.file, this.controller.signal, force);
         this.controller.signal.throwIfAborted();
         const preparedFile = await this.save(image.id, selected);
         if (!this.disposed) this.update(image.id, { preparedFile, selectionStatus: 'ready' });

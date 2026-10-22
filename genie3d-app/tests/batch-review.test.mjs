@@ -279,3 +279,93 @@ test('thumbnail decode queue admits at most two bitmaps and revokes URLs after u
   assert.deepEqual(revoked.sort(), ['blob:a', 'blob:b']);
   assert.equal(requests.length, 2, 'unmounted queued tasks must not decode');
 });
+
+
+test('manual selection runs next after current request, ahead of the remaining dataset', async () => {
+  let images = model.createBatchReview([file('a.jpg'), file('b.jpg'), file('c.jpg'), file('d.jpg')]).images;
+  const requests = [];
+  const queue = new preparationModule.BatchSubjectPreparation('priority', (id, patch) => {
+    images = images.map(item => item.id === id ? { ...item, ...patch } : item);
+    queue.sync(images, true);
+  }, (source, _signal, force) => new Promise(resolve => requests.push({ source, force, resolve })), async (_id, selected) => selected);
+  queue.sync(images, true);
+  queue.retry(images[3].id);
+  assert.equal(requests.length, 1, 'manual retry must not overlap GPU requests');
+  requests[0].resolve(requests[0].source); await settle();
+  assert.equal(requests[1].source.name, 'd.jpg'); assert.equal(requests[1].force, true);
+  requests[1].resolve(requests[1].source); await settle();
+  assert.equal(requests[2].source.name, 'b.jpg');
+  const disposed = queue.dispose(); requests[2].resolve(requests[2].source); await disposed;
+});
+
+test('small reviews publish Files without requiring OPFS', async () => {
+  let images = model.createBatchReview([file('a.jpg'), file('b.jpg')]).images;
+  const queue = new preparationModule.BatchSubjectPreparation('small', (id, patch) => {
+    images = images.map(item => item.id === id ? { ...item, ...patch } : item);
+    queue.sync(images, true);
+  }, async source => source);
+  queue.sync(images, true); await settle();
+  assert.ok(images.every(image => image.preparedFile === image.file));
+  await queue.dispose();
+});
+
+test('Fusion and Batch reuse exact source selections; manual Auto Select forces fresh selection', async () => {
+  let requests = 0;
+  const selection = {};
+  vm.runInNewContext(compile('../src/components/multiImageSubjectSelection.ts'), {
+    exports: selection, File, FormData, Uint8Array, atob,
+    fetch: async () => { requests++; return { ok: true, json: async () => ({ rgba_b64: btoa('cutout') }) }; },
+  });
+  const source = new File(['source'], 'source.jpg', { type: 'image/jpeg' });
+  const first = await selection.autoSelectSubject(source);
+  assert.equal(await selection.autoSelectSubject(source), first); assert.equal(requests, 1);
+  assert.notEqual(await selection.autoSelectSubject(source, undefined, true), first); assert.equal(requests, 2);
+  await selection.autoSelectSubject(new File(['different'], 'source.jpg', { type: 'image/jpeg' }));
+  assert.equal(requests, 3, 'same filename must never reuse another image mask');
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(selection.autoSelectSubject(source, controller.signal)); assert.equal(requests, 3);
+  for (let i = 0; i < 21; i++) await selection.autoSelectSubject(new File(['next'], `${i}.jpg`, { type: 'image/jpeg' }));
+  await selection.autoSelectSubject(source); assert.equal(requests, 25, 'old cached images must be evicted');
+});
+
+
+test('large collections retain OPFS persistence and remove only their private draft directory', async () => {
+  const exports = {}, writes = [], removals = [];
+  const root = {
+    getDirectoryHandle: async name => { assert.equal(name, 'genie-batch-large'); return {
+      getFileHandle: async name => ({ createWritable: async () => ({ write: async value => writes.push(value), close: async () => {} }), getFile: async () => file(name) }),
+    }; },
+    removeEntry: async (...args) => removals.push(args),
+  };
+  vm.runInNewContext(compile('../src/features/batch/batchSubjectPreparation.ts'), {
+    exports, AbortController, require: () => ({}), navigator: { storage: { getDirectory: async () => root } },
+  });
+  let images = model.createBatchReview(Array.from({ length: 21 }, (_, i) => file(`${i}.jpg`))).images;
+  const queue = new exports.BatchSubjectPreparation('large', (id, patch) => {
+    images = images.map(item => item.id === id ? { ...item, ...patch } : item); queue.sync(images, true);
+  }, async source => source);
+  queue.sync(images, true);
+  for (let i = 0; i < 40; i++) await settle();
+  assert.equal(writes.length, 21); assert.ok(images.every(image => image.preparedFile));
+  await queue.dispose(); assert.equal(removals.length, 1); assert.equal(removals[0][0], 'genie-batch-large');
+});
+
+test('lasso preview maps pan/zoom screen coordinates back into original image pixels', () => {
+  const exports = {}; let stateIndex = 0, refIndex = 0, result;
+  const states = ['', 1, true, false, { width: 500, height: 400 }, { source: 'fixture', width: 1000, height: 800 }];
+  const refs = [{ current: null }, { current: { getBoundingClientRect: () => ({ left: 100, top: 50, width: 500, height: 400 }) } }];
+  const jsx = (type, props) => ({ type, props });
+  vm.runInNewContext(compile('../src/features/batch/BatchReviewPreview.tsx'), {
+    exports, require: name => name === 'react' ? {
+      useState: value => [states[stateIndex++] ?? value, () => {}],
+      useRef: value => refs[refIndex++] ?? { current: value }, useEffect: () => {},
+    } : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx } : {},
+  });
+  const tree = exports.BatchReviewPreview({ url: 'fixture', label: 'Test', reselecting: true, onReselect: (...args) => { result = args; } });
+  const props = tree.props.children.props;
+  let capture = false;
+  const currentTarget = { focus() {}, setPointerCapture() { capture = true; }, hasPointerCapture: () => capture, releasePointerCapture() { capture = false; } };
+  const event = (x, y) => ({ button: 0, pointerId: 1, clientX: x, clientY: y, currentTarget, target: { closest: () => null } });
+  props.onPointerDown(event(150, 100)); props.onPointerMove(event(400, 100)); props.onPointerMove(event(400, 300)); props.onPointerUp(event(150, 300));
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), [[[100, 100], [600, 100], [600, 500]], [100, 100, 600, 500]]);
+});
