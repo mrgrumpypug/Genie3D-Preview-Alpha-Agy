@@ -728,13 +728,6 @@ export const DropZone: React.FC<DropZoneProps> = ({
           minHeight: 148,
           borderRadius: 22,
           position: 'relative',
-          background: isDragActive
-            ? 'rgba(59, 130, 246, 0.08)'
-            : isFocused
-            ? 'rgba(14, 14, 26, 0.85)'
-            : 'rgba(14, 14, 26, 0.62)',
-          backdropFilter: 'blur(20px) saturate(1.4)',
-          WebkitBackdropFilter: 'blur(20px) saturate(1.4)',
           border: isDragActive
             ? '1.5px dashed var(--blue-400)'
             : 'none',
@@ -753,6 +746,22 @@ export const DropZone: React.FC<DropZoneProps> = ({
           zIndex: 50,
         }}
       >
+        {/* Keep glass off the content ancestor so nested popups can blur the scene behind it. */}
+        <div aria-hidden="true" style={{
+          position: 'absolute',
+          inset: 0,
+          borderRadius: 'inherit',
+          pointerEvents: 'none',
+          zIndex: -1,
+          background: isDragActive
+            ? 'rgba(59, 130, 246, 0.08)'
+            : isFocused
+            ? 'rgba(14, 14, 26, 0.85)'
+            : 'rgba(14, 14, 26, 0.62)',
+          backdropFilter: 'blur(20px) saturate(1.4)',
+          WebkitBackdropFilter: 'blur(20px) saturate(1.4)',
+          transition: 'background 0.22s cubic-bezier(0.4, 0, 0.2, 1)',
+        }} />
         {/* Animated Gradient Border matching Genie 3D title */}
         {!isDragActive && (
           <svg
@@ -1042,12 +1051,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
               const options: { label: string; multiple?: boolean; phone?: boolean; batch?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = action === 'add'
                 ? [
                     { label: 'Pick an image', multiple: false, icon: 'image' },
-                    { label: 'Multiple image generation', multiple: true, icon: 'images' },
                     { label: 'Send from phone', phone: true, icon: 'phone' },
                   ]
                 : [
                     { label: 'Batch processing', batch: true, icon: 'batch' },
-                    { label: 'Placeholder 2', icon: 'cube' },
+                    { label: 'Multiple image generation', multiple: true, icon: 'images' },
                     { label: 'Placeholder 3', icon: 'layers' },
                   ];
               return (
@@ -1124,7 +1132,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                               onOpenBatch?.();
                               return;
                             }
-                            if (action === 'plug') return;
+                            if (action === 'plug' && option.multiple === undefined) return;
                             if (option.phone) {
                               phonePanelRef.current?.open();
                             } else if (fileInputRef.current) {
