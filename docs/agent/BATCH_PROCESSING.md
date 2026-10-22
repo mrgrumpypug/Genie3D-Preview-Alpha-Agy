@@ -24,6 +24,10 @@ settings. A common variation count applies to all prompt lines; `3 | A brass
 compass` overrides the count for that line. Variations receive distinct recorded
 seeds. CADFit and UV textures are optional and default off.
 
+Connections rows have consistent left-aligned wireframe icons. Batch uses three
+stacked cubes, also shown in its selected pill, drawn as a small rounded SVG with
+a slightly heavier stroke.
+
 Creating a group copies inputs one at a time and starts processing. The app
 shows counts and overall/per-item progress, a gallery of source-subject previews,
 and 48 items per page. Open a completed child in the normal editor to inspect its

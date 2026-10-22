@@ -46,6 +46,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/App.tsx`
 - `genie3d-app/src/appLifecycle.ts`
 - `genie3d-app/src/components/CloseGuard/CloseGuardModal.tsx`
+- `genie3d-app/src/components/ConnectionIcon.tsx`
 - `genie3d-app/src/components/desktopEditMenu.ts`
 - `genie3d-app/src/components/DesktopTooltip.tsx`
 - `genie3d-app/src/components/DevTools/DevToolsModal.tsx`

@@ -3,6 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useDropzone } from 'react-dropzone';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ModelPicker } from './ModelPicker';
+import { ConnectionIcon } from './ConnectionIcon';
 import { appendMultiImageFiles, createBoundedPreview, imageIntakeRoute, identifyImageFiles } from './multiImageFiles';
 import { GenieLinkPanel, type GenieLinkPanelHandle } from './GenieLinkPanel';
 import { useMediaLibraryStore } from '../store/useMediaLibraryStore';
@@ -1038,16 +1039,16 @@ export const DropZone: React.FC<DropZoneProps> = ({
               const isOpen = activeActionMenu === action;
               const isBatchPill = action === 'plug' && batchSelected;
               const label = action === 'add' ? 'Add images' : 'Connections';
-              const options: { label: string; multiple?: boolean; phone?: boolean; batch?: boolean }[] = action === 'add'
+              const options: { label: string; multiple?: boolean; phone?: boolean; batch?: boolean; icon?: 'batch' | 'cube' | 'layers' }[] = action === 'add'
                 ? [
                     { label: 'Pick an image', multiple: false },
                     { label: 'Multiple image generation', multiple: true },
                     { label: 'Send from phone', phone: true },
                   ]
                 : [
-                    { label: 'Batch processing', batch: true },
-                    { label: 'Placeholder 2' },
-                    { label: 'Placeholder 3' },
+                    { label: 'Batch processing', batch: true, icon: 'batch' },
+                    { label: 'Placeholder 2', icon: 'cube' },
+                    { label: 'Placeholder 3', icon: 'layers' },
                   ];
               return (
                 <div key={action} style={{
@@ -1088,6 +1089,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                           style={{
                             display: 'flex',
                             alignItems: 'center',
+                            gap: action === 'plug' ? 9 : undefined,
                             width: '100%',
                             height: 32,
                             padding: '0 12px',
@@ -1129,6 +1131,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                             }
                           }}
                         >
+                          {action === 'plug' && <ConnectionIcon variant={option.icon ?? 'cube'} />}
                           {option.label}
                           {option.batch && batchSelected && <span aria-hidden="true" style={{ marginLeft: 'auto', paddingLeft: 16, color: '#93C5FD' }}>✓</span>}
                         </button>
@@ -1196,7 +1199,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         <line x1="12" y1="5" x2="12" y2="19" />
                         <line x1="5" y1="12" x2="19" y2="12" />
                       </svg>
-                    ) : (
+                    ) : isBatchPill ? <ConnectionIcon variant="batch" /> : (
                       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4" />
                       </svg>
