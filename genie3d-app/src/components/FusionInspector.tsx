@@ -159,7 +159,7 @@ function Inspector({ identity, onRefine, onFuse, disabled, attemptIdentity }: In
       {isIncomplete && <span role="status" style={{ color: '#fbbf24', fontSize: 12 }}>Reconstruction incomplete · Original surface retained</span>}
       {error && <span role="alert">{error}</span>}
     </div>
-    {choosing && <div role="dialog" aria-modal="true" aria-label="Advanced reconstruction inspection" style={{ position: 'absolute', inset: 60, zIndex: 100, background: '#11151d', display: 'flex', flexDirection: 'column', border: '1px solid #475569', borderRadius: 12 }}>
+    {choosing && <div role="dialog" aria-modal="true" aria-label="Advanced reconstruction inspection" style={{ position: 'absolute', inset: 60, zIndex: 100, background: 'var(--popup-glass-background)', backdropFilter: 'var(--popup-glass-filter)', WebkitBackdropFilter: 'var(--popup-glass-filter)', display: 'flex', flexDirection: 'column', border: '1px solid #475569', borderRadius: 12 }}>
       <div style={{ padding: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <button type="button" autoFocus onClick={() => setChoosing(false)}>Close</button>
         <label>Inspect surface <select value={candidateIndex} onChange={event => { setCandidateIndex(Number(event.target.value)); setShowResult(false); }}>
@@ -193,7 +193,7 @@ function Inspector({ identity, onRefine, onFuse, disabled, attemptIdentity }: In
         <OrbitControls makeDefault />
       </Canvas></SupportBoundary>}
     </div>}
-    {open && <div role="dialog" aria-modal="true" aria-label="Reconstruction support" style={{ position: 'absolute', inset: 60, zIndex: 100, background: '#11151d', display: 'flex', flexDirection: 'column', border: '1px solid #475569', borderRadius: 12 }}>
+    {open && <div role="dialog" aria-modal="true" aria-label="Reconstruction support" style={{ position: 'absolute', inset: 60, zIndex: 100, background: 'var(--popup-glass-background)', backdropFilter: 'var(--popup-glass-filter)', WebkitBackdropFilter: 'var(--popup-glass-filter)', display: 'flex', flexDirection: 'column', border: '1px solid #475569', borderRadius: 12 }}>
       <div style={{ padding: 16 }}><button type="button" autoFocus onClick={() => setOpen(false)}>Close</button>
         <p>Experimental · Green: supported by multiple photos · Grey: inferred · Orange: conflicting evidence.</p>
         <p>Add sharp, overlapping views of uncertain areas. These colors show photographic support, not a probability of correctness.</p>

@@ -1113,7 +1113,7 @@
 .media-library-backdrop {
   position: fixed; inset: 0; z-index: 11000;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(3, 5, 12, .2);
+  background: var(--popup-backdrop);
 }
 .media-library-dialog {
   position: relative;
@@ -1121,9 +1121,9 @@
   display: flex; flex-direction: column;
   width: min(1000px, 90vw); height: min(760px, 86vh);
   padding: 20px; box-sizing: border-box;
-  background: linear-gradient(145deg, rgba(26, 34, 49, .78), rgba(10, 15, 26, .72)); color: #e2e8f0;
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  background: var(--popup-glass-background); color: #e2e8f0;
+  backdrop-filter: var(--popup-glass-filter);
+  -webkit-backdrop-filter: var(--popup-glass-filter);
   border: 1px solid rgba(210,225,255,.2); border-radius: 16px;
   box-shadow: 0 24px 100px #0009, inset 0 1px 0 rgba(255,255,255,.08);
 }

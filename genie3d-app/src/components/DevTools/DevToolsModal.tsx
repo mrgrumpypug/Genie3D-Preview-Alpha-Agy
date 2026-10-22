@@ -414,9 +414,9 @@ export const DevToolsModal: React.FC = () => {
           width: 360,
           maxHeight: 'calc(100vh - 80px)',
           overflowY: 'auto',
-          background: 'rgba(15, 23, 42, 0.95)',
-          backdropFilter: 'blur(24px)',
-          WebkitBackdropFilter: 'blur(24px)',
+          background: 'var(--popup-glass-background)',
+          backdropFilter: 'var(--popup-glass-filter)',
+          WebkitBackdropFilter: 'var(--popup-glass-filter)',
           border: isDragging ? '1px solid rgba(56, 189, 248, 0.65)' : '1px solid rgba(148, 163, 184, 0.22)',
           borderRadius: 12,
           boxShadow: isDragging

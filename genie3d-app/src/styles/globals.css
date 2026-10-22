@@ -14,6 +14,12 @@
   --bg-glass: rgba(14, 14, 26, 0.72);
   --bg-smoked-glass: rgba(6, 9, 20, 0.78);
   --bg-hover: rgba(59, 130, 246, 0.08);
+  /* Frost only the popup surface; surrounding content stays sharp. */
+  --popup-backdrop: rgba(3, 5, 12, .2);
+  --popup-glass-background: linear-gradient(145deg, rgba(26, 34, 49, .78), rgba(10, 15, 26, .72));
+  --popup-glass-filter: blur(24px) saturate(140%);
+  --popup-glass-border: 1px solid rgba(210, 225, 255, .2);
+  --popup-glass-shadow: 0 24px 70px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08);
 
   --blue-600: #2563EB;
   --blue-500: #3B82F6;
@@ -664,9 +670,9 @@ input[type="range"]::-moz-range-thumb:hover {
   border-color: rgba(255, 255, 255, 0.22);
   color: #FFFFFF;
 }
-.project-options { position: absolute; right: 0; top: 25px; z-index: 20; min-width: 150px; padding: 5px; background: #1b1e29; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px #0008; }
+.project-options { position: absolute; right: 0; top: 25px; z-index: 20; min-width: 150px; padding: 5px; background: var(--popup-glass-background); backdrop-filter: var(--popup-glass-filter); -webkit-backdrop-filter: var(--popup-glass-filter); border: var(--popup-glass-border); border-radius: 8px; box-shadow: var(--popup-glass-shadow); }
 .project-options button { display: block; width: 100%; text-align: left; padding: 8px; border: 0; background: transparent; color: var(--text-primary); border-radius: 4px; cursor: pointer; }
 .project-options button:hover { background: #ffffff12; }
-.project-action-dialog { padding: 12px; margin: 8px 0; border: 1px solid var(--border); border-radius: 8px; background: #1b1e29; font-size: 12px; }
+.project-action-dialog { padding: 12px; margin: 8px 0; border: var(--popup-glass-border); border-radius: 8px; background: var(--popup-glass-background); backdrop-filter: var(--popup-glass-filter); -webkit-backdrop-filter: var(--popup-glass-filter); box-shadow: var(--popup-glass-shadow); font-size: 12px; }
 .project-action-dialog input { box-sizing: border-box; width: 100%; margin: 10px 0; padding: 8px; color: var(--text-primary); background: #10131c; border: 1px solid var(--border); border-radius: 5px; }
 .project-action-dialog button { padding: 7px 10px; border-radius: 5px; border: 1px solid var(--border); background: #ffffff0d; color: var(--text-primary); cursor: pointer; }

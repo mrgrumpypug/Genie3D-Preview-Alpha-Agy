@@ -230,15 +230,15 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
           onMouseDown={event => { if (event.target === event.currentTarget && !session) setOpen(false); }}
           style={{
             position: 'fixed', inset: 0, zIndex: 20000, display: 'grid', placeItems: 'center', padding: 24,
-            background: 'rgba(2, 5, 12, .28)',
+            background: 'var(--popup-backdrop)',
           }}
         >
           <div style={{
             position: 'relative', width: 'min(440px, 100%)', borderRadius: 26, padding: 24,
             border: '1px solid rgba(151, 187, 237, .24)',
-            background: 'linear-gradient(155deg, rgba(24, 37, 60, .72), rgba(9, 14, 26, .64))',
-            backdropFilter: 'blur(24px) saturate(140%)',
-            WebkitBackdropFilter: 'blur(24px) saturate(140%)',
+            background: 'var(--popup-glass-background)',
+            backdropFilter: 'var(--popup-glass-filter)',
+            WebkitBackdropFilter: 'var(--popup-glass-filter)',
             boxShadow: '0 32px 90px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.07)', color: 'var(--text-primary)',
           }}>
             <div style={{ paddingTop: 24, textAlign: 'center' }}>

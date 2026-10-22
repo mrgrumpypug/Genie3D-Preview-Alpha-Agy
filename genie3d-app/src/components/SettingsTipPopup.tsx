@@ -222,9 +222,9 @@ export const SettingsTipIcon: React.FC<SettingsTipIconProps> = ({ tipKey, custom
                 left: popupPos.left,
                 width: 300,
                 zIndex: 99999,
-                background: 'linear-gradient(150deg, rgba(15, 23, 42, 0.94) 0%, rgba(10, 15, 30, 0.98) 100%)',
-                backdropFilter: 'blur(28px)',
-                WebkitBackdropFilter: 'blur(28px)',
+                background: 'var(--popup-glass-background)',
+                backdropFilter: 'var(--popup-glass-filter)',
+                WebkitBackdropFilter: 'var(--popup-glass-filter)',
                 borderRadius: 14,
                 border: '1px solid rgba(255, 255, 255, 0.14)',
                 boxShadow:
