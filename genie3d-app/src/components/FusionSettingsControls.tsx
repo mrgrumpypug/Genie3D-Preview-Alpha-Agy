@@ -1,4 +1,5 @@
-import { InferenceSettingsControls, ResolutionSettingsControls, settingsSelectStyle } from './GeometrySettingsControls';
+import { GenerationModelSelect, PipelineToggle } from './GenerationSettingsLayout';
+import { InferenceSettingsControls, ResolutionSettingsControls } from './GeometrySettingsControls';
 import type { useGenerationSettings } from './useGenerationSettings';
 
 export type PhotoInferenceSettings = { steps: number; guidance: number };
@@ -20,9 +21,7 @@ export function FusionSettingsControls({ settings, photos, applyToAll, setApplyT
         </div>
       </details>
     </div>
-    <label style={{ fontSize: 11, color: 'var(--text-muted)', letterSpacing: '.7px' }}>MODEL
-      <select aria-label="Fusion shape model" value="2.1" style={{ ...settingsSelectStyle, marginTop: 6 }}><option value="2.1">Hunyuan3D 2.1</option></select>
-    </label>
+    <GenerationModelSelect />
     <ResolutionSettingsControls value={settings.genSettings.octree} onChange={value => settings.handleSliderChange('octree', value)} />
     <div style={{ height: 1, background: 'var(--border)' }} />
     <div style={{ fontSize: 12, fontWeight: 600 }}>Hunyuan generation</div>
@@ -46,16 +45,4 @@ export function FusionSettingsControls({ settings, photos, applyToAll, setApplyT
       <PipelineToggle label="Photo textures" description="Project photo colour onto the reconstructed surface" checked={settings.generateTexture} onChange={() => settings.setGenerateTex(value => !value)} />
     </details>
   </>;
-}
-
-
-function PipelineToggle({ label, description, checked, onChange }: { label: string; description: string; checked: boolean; onChange: () => void }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange}
-    style={{ display: 'flex', gap: 10, alignItems: 'center', width: '100%', padding: 0, marginBottom: 14, background: 'transparent', border: 0, cursor: 'pointer', textAlign: 'left' }}>
-    <span aria-hidden="true" style={{ position: 'relative', width: 40, height: 22, borderRadius: 11, flexShrink: 0, background: checked ? 'var(--blue-500)' : 'var(--border)' }}>
-      <span style={{ position: 'absolute', top: 3, left: checked ? 21 : 3, width: 16, height: 16, borderRadius: '50%', background: '#fff', transition: 'left .2s' }} />
-    </span>
-    <span><span style={{ display: 'block', fontSize: 13, color: checked ? 'var(--blue-300)' : 'var(--text-muted)' }}>{label}</span>
-      <span style={{ display: 'block', fontSize: 11, lineHeight: 1.4, color: 'var(--text-dim)', marginTop: 2 }}>{description}</span></span>
-  </button>;
 }

@@ -167,6 +167,11 @@ test('subject preparation is serial, saves before publishing, continues failures
   fail = false; queue.retry(images[1].id); assert.equal(requests.length, 4);
   requests[3].resolve(requests[3].source); await settle();
   assert.ok(images.every(item => item.preparedFile)); assert.equal(writes.length, 4);
+  queue.retry(images[0].id);
+  assert.equal(images[0].preparedFile, undefined, 'Auto Select must clear a completed cutout before preparing again');
+  assert.equal(requests.length, 5);
+  requests[4].resolve(requests[4].source); await settle();
+  assert.equal(images[0].selectionStatus, 'ready');
   await queue.dispose();
 });
 

@@ -1,3 +1,4 @@
+import { generationLayout } from './generationLayout';
 import { FusionSettingsControls } from './FusionSettingsControls';
 import type { PhotoInferenceSettings } from './FusionSettingsControls';
 import { useGenerationSettings, generationParameters, PHOTO_SETTINGS } from './useGenerationSettings';
@@ -332,10 +333,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
       onDragOver={event => event.preventDefault()}
       onDrop={event => { event.preventDefault(); if (!busy) add(Array.from(event.dataTransfer.files)); }}
     >
-      <header style={{
-        display: 'flex', alignItems: 'center', gap: 8, height: 48, padding: '0 16px', boxSizing: 'border-box',
-        background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)', flexShrink: 0, zIndex: 150, userSelect: 'none',
-      }}>
+      <header style={generationLayout.toolbar}>
         <button type="button" className="btn btn-ghost" onClick={onBack} disabled={busy} style={{ height: 32, borderRadius: 6, padding: '0 12px', fontSize: 12 }}>← Back</button>
         <button type="button" className="btn btn-primary" disabled={busy || activeReview?.status === 'selecting'} onClick={() => void retrySelection()} style={{ height: 32, borderRadius: 6, padding: '0 14px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <SparklesIcon size={14} />
@@ -466,12 +464,9 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
           </div>
         </div>
 
-        <aside style={{
-          width: 320, flexShrink: 0, height: '100%', overflow: 'hidden', background: 'var(--bg-panel)', borderLeft: '1px solid var(--border)',
-          display: 'flex', flexDirection: 'column', zIndex: 25,
-        }}>
-          <div style={{ flex: 1, padding: '16px 14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <fieldset disabled={busy} style={{ display: 'flex', flexDirection: 'column', gap: 14, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <aside style={generationLayout.sidebar}>
+          <div style={generationLayout.body}>
+            <fieldset disabled={busy} style={generationLayout.fieldset}>
               <FusionSettingsControls settings={generationSettings}
                 photos={files.map((file, index) => ({ key: subjectReviewKey(file), name: file.name, preview: originalPreviews[index]?.url }))}
                 applyToAll={applyToAll} setApplyToAll={value => {
@@ -506,10 +501,10 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
               </div>
             )}
           </div>
-          <div style={{ padding: '14px 16px', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
+          <div style={generationLayout.footer}>
             <button type="button" className="btn btn-primary" onClick={continueReview}
               disabled={busy || !canGenerate || reselecting || modelId === 'vggt-omega'}
-              style={{ width: '100%', height: 46, borderRadius: 8, fontSize: 14, fontWeight: 650, justifyContent: 'center', textAlign: 'center' }}>
+              style={generationLayout.generateButton}>
               {busy ? 'Preparing…' : modelId === 'vggt-omega' ? 'Select Genie Fusion to Generate' : files.length === 0 ? 'Add photos to continue' : canGenerate ? 'Generate 3D →' : 'Preparing photos…'}
             </button>
           </div>

@@ -62,8 +62,8 @@ export class BatchSubjectPreparation {
   retry(id: string) {
     this.blocked = false;
     this.finished.delete(id);
-    this.images = this.images.map(image => image.id === id ? { ...image, selectionStatus: undefined, selectionError: undefined } : image);
-    this.update(id, { selectionStatus: undefined, selectionError: undefined });
+    this.images = this.images.map(image => image.id === id ? { ...image, preparedFile: undefined, selectionStatus: undefined, selectionError: undefined } : image);
+    this.update(id, { preparedFile: undefined, selectionStatus: undefined, selectionError: undefined });
     this.kick();
   }
   private kick() {

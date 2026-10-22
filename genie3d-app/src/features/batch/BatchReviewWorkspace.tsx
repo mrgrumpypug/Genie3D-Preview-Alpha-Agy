@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GeometrySettingsControls, settingsSelectStyle } from '../../components/GeometrySettingsControls';
 import { ConnectionIcon } from '../../components/ConnectionIcon';
+import { generationLayout } from '../../components/generationLayout';
+import { GenerationModelSelect, PipelineToggle } from '../../components/GenerationSettingsLayout';
+import { SparklesIcon } from '../../components/icons/ToolIcons';
 import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { BATCH_API, batchRequest, childProjectPath, uploadBatchImages } from './batchApi';
 import type { BatchCapacity, BatchGroup, BatchItem } from './batchApi';
@@ -205,24 +208,24 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
     else void action('resume');
   };
   return <section className={`batch-review${settingsOpen ? ' br-settings-open' : ''}`} aria-label="Batch review workspace">
-    <header className="br-toolbar">
-      <button ref={backRef} disabled={busy} onClick={onClose}>← Back to input</button>
+    <header className="br-toolbar" style={generationLayout.toolbar}>
+      <button ref={backRef} className="btn btn-ghost" style={generationLayout.toolbarButton} disabled={busy} onClick={onClose}>← Back</button>
+      {!locked && draft.kind === 'images' && <button className="btn btn-primary" style={{ ...generationLayout.toolbarButton, padding: '0 14px', fontWeight: 600 }} disabled={!image || image.selectionStatus === 'selecting'} onClick={() => image && preparation.current?.retry(image.id)}><SparklesIcon size={14} />Auto Select</button>}
+      {!locked && <div className="br-input-tabs" role="group" aria-label="Batch input type">
+        <button className="btn btn-ghost" aria-pressed={draft.kind === 'images'} onClick={() => setKind('images')}>Images</button>
+        <button className="btn btn-ghost" aria-pressed={draft.kind === 'prompts'} onClick={() => setKind('prompts')}>Prompts</button>
+      </div>}
+      {!locked && (draft.kind === 'images' ? <label className="btn btn-ghost br-add-files">+ Add images<input type="file" multiple accept=".png,.jpg,.jpeg,.webp" onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} /></label> : <button className="btn btn-ghost" style={generationLayout.toolbarButton} onClick={addPrompt}>+ Add prompt</button>)}
+      <button className="btn-icon" aria-label={grid ? 'Large preview' : 'Collection grid'} title={grid ? 'Large preview' : 'Collection grid'} aria-pressed={grid} onClick={() => setGrid(value => !value)}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+      {!locked && draft.kind === 'images' && image && <button className="btn btn-ghost" style={generationLayout.toolbarButton} aria-pressed={!image.included} onClick={() => change(value => ({ ...value, images: value.images.map(item => item.id === image.id ? { ...item, included: !item.included } : item) }))}>{image.included ? 'Exclude' : 'Include'}</button>}
+      <button ref={settingsRef} className="btn btn-ghost br-settings-toggle" style={generationLayout.toolbarButton} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}>Settings</button>
       <span className="br-title"><ConnectionIcon variant="batch" />Batch processing</span>
-      <span className="br-toolbar-count">{locked ? group?.total ?? '…' : count} models</span>
-      <button aria-pressed={grid} onClick={() => setGrid(value => !value)}>{grid ? 'Large preview' : 'Collection grid'}</button>
-      <button ref={settingsRef} className="br-settings-toggle" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}>Settings</button>
     </header>
     <div className="br-layout">
       <main className="br-main" inert={narrow && settingsOpen}>
-        <div className="br-input-tabs" role="group" aria-label="Batch input type">
-          <button disabled={locked} aria-pressed={draft.kind === 'images'} onClick={() => setKind('images')}>Images</button>
-          <button disabled={locked} aria-pressed={draft.kind === 'prompts'} onClick={() => setKind('prompts')}>Prompts</button>
-          <span>{locked ? 'Saved group project' : draft.kind === 'images' ? 'One picture, one model' : 'Every variation becomes an independent model'}</span>
-          {!locked && (draft.kind === 'images' ? <label className="br-add-files">+ Add images<input type="file" multiple accept=".png,.jpg,.jpeg,.webp" onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} /></label> : <button onClick={addPrompt}>+ Add prompt</button>)}
-        </div>
         {error && <p role="alert" className="br-error">{error}</p>}
         {copyStatus && <p role="status" className="br-notice">{copyStatus}</p>}
-        {!locked && draft.kind === 'images' && <p className="br-preparation" role="status">{preparationFailed ? 'Subject selection needs attention' : preparing ? 'Selecting subjects automatically…' : 'Subjects ready'} · {preparedCount} / {count} prepared. {preparationFailed ? <button onClick={() => { change(value => ({ ...value, selectedId: preparationFailed.id })); setGrid(false); }}>Review failed image</button> : 'Start batch creates the 3D models.'}</p>}
+        {preparationFailed && !locked && (grid || image?.id !== preparationFailed.id) && <p className="br-notice" role="status"><button className="btn btn-ghost" onClick={() => { change(value => ({ ...value, selectedId: preparationFailed.id })); setGrid(false); }}>Review failed image</button></p>}
         {group && <div className="br-job-summary" aria-live="polite">
           {['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'].map(status => <span key={status}><b>{group.counts[status] || 0}</b> {status === 'SUCCEEDED' ? 'completed' : status.toLowerCase()}</span>)}
           <progress aria-label="Overall batch progress" max={1} value={group.progress} />
@@ -234,23 +237,18 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
             {job && <div className="br-item-detail"><strong>{job.name}</strong><span>{job.status.toLowerCase()} · {job.stage || 'Waiting'}</span>
               {job.status === 'RUNNING' && <progress aria-label={`${job.name} progress`} max={1} value={job.progress} />}
               {job.error && <p className="br-error">{job.error}</p>}
-              {job.result && group && <button onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: childProjectPath(group, job) })); }}>Open in editor →</button>}
+              {job.result && group && <button className="btn btn-ghost" onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: childProjectPath(group, job) })); }}>Open in editor →</button>}
             </div>}
           </> : draft.kind === 'images' ? <>
             <BatchReviewPreview file={image?.preparedFile || image?.file} subject={!!image?.preparedFile} label={image?.file.name || 'Image preview'} />
-            {image?.selectionStatus === 'selecting' && <p className="br-notice" role="status">Selecting the main subject…</p>}
-            {image?.selectionError && <p className="br-error" role="alert">{image.selectionError} <button onClick={() => preparation.current?.retry(image.id)}>Retry subject selection</button></p>}
-            {image && <div className="br-item-detail"><strong>{image.file.name}</strong><label><input type="checkbox" checked={image.included} onChange={event => change(value => ({ ...value, images: value.images.map(item => item.id === image.id ? { ...item, included: event.target.checked } : item) }))} />Include in batch</label></div>}
+            {image?.selectionError && <p className="br-error" role="alert">{image.selectionError} <button className="btn btn-ghost" onClick={() => preparation.current?.retry(image.id)}>Retry subject selection</button></p>}
           </> : <div className="br-prompt-stage">
-            <div className="br-pipeline">Prompt → Concept image → Isolate subject → 3D model</div>
             {prompt ? <div className="br-composer">
               <label htmlFor={`batch-prompt-${prompt.id}`}>Prompt {draft.prompts.indexOf(prompt) + 1}</label>
               <textarea id={`batch-prompt-${prompt.id}`} rows={5} maxLength={4000} placeholder="Describe an object to add to this collection" value={prompt.prompt} onChange={event => change(value => ({ ...value, prompts: value.prompts.map(row => row.id === prompt.id ? { ...row, prompt: event.target.value } : row) }))} />
               <div className="br-composer-controls"><label>Variations<input aria-label="Variations for selected prompt" type="number" min={1} max={10000} value={prompt.count} onChange={event => change(value => ({ ...value, prompts: value.prompts.map(row => row.id === prompt.id ? { ...row, count: Number(event.target.value) } : row) }))} /></label>
-                <span>Distinct saved seed for every variation</span>
-                <button onClick={() => { change(value => { const prompts = value.prompts.filter(row => row.id !== prompt.id); return { ...value, prompts, selectedId: prompts[0]?.id ?? null }; }); setPage(0); }}>Remove prompt</button></div>
-            </div> : <button onClick={addPrompt}>+ Add your first prompt</button>}
-            <p className="br-note">Concept previews appear automatically during processing. Each result is saved as its own editable project.</p>
+                <button className="btn btn-ghost" onClick={() => { change(value => { const prompts = value.prompts.filter(row => row.id !== prompt.id); return { ...value, prompts, selectedId: prompts[0]?.id ?? null }; }); setPage(0); }}>Remove prompt</button></div>
+            </div> : null}
           </div>}
         </div>}
         <div className={grid ? 'br-grid' : 'br-filmstrip'} aria-label={grid ? 'Collection overview' : 'Independent batch items'}>
@@ -266,33 +264,28 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
             {'included' in item && <label className="br-include"><input type="checkbox" aria-label={`Include ${item.file.name}`} checked={item.included} onChange={event => change(value => ({ ...value, images: value.images.map(row => row.id === item.id ? { ...row, included: event.target.checked } : row) }))} /></label>}
           </div>)}
         </div>
-        <div className="br-pagination"><button disabled={page === 0} onClick={() => { setPage(value => value - 1); setSelectedJob(null); }}>← Previous</button><span>Page {page + 1} / {pages} · {total.toLocaleString()} {locked ? 'items' : draft.kind}</span><button disabled={page + 1 >= pages} onClick={() => { setPage(value => value + 1); setSelectedJob(null); }}>Next →</button></div>
+        {pages > 1 && <div className="br-pagination"><button className="btn btn-ghost" aria-label="Previous page" disabled={page === 0} onClick={() => { setPage(value => value - 1); setSelectedJob(null); }}>←</button><span>{page + 1} / {pages}</span><button className="btn btn-ghost" aria-label="Next page" disabled={page + 1 >= pages} onClick={() => { setPage(value => value + 1); setSelectedJob(null); }}>→</button></div>}
       </main>
       {settingsOpen && <button className="br-settings-backdrop" aria-label="Close batch settings" onClick={() => setSettingsOpen(false)} />}
-      <aside ref={sidebarRef} className="br-sidebar" role={narrow && settingsOpen ? 'dialog' : undefined} aria-modal={narrow && settingsOpen ? true : undefined} aria-label="Batch generation settings">
-        <div className="br-sidebar-scroll">
-          {narrow && <button className="br-sidebar-close" onClick={() => { setSettingsOpen(false); settingsRef.current?.focus(); }}>Close settings ×</button>}
-          <h2>Batch generation settings</h2><p className="br-note">Applies to all items</p>
-          <fieldset disabled={locked || busy}>
-            <label className="br-field">Collection name<input maxLength={120} value={draft.name} onChange={event => change(value => ({ ...value, name: event.target.value }))} /></label>
-            <div className="br-model"><span>MODEL</span><strong>Hunyuan3D 2.1</strong><small>v2.1 Architecture</small></div>
+      <aside ref={sidebarRef} className="br-sidebar" style={{ ...generationLayout.sidebar, display: narrow && !settingsOpen ? 'none' : 'flex', width: narrow ? 'min(320px,90%)' : 320 }} role={narrow && settingsOpen ? 'dialog' : undefined} aria-modal={narrow && settingsOpen ? true : undefined} aria-label="Batch generation settings">
+        <div className="br-sidebar-scroll" style={generationLayout.body}>
+          {narrow && <button className="btn btn-ghost br-sidebar-close" onClick={() => { setSettingsOpen(false); settingsRef.current?.focus(); }}>Close settings ×</button>}
+          <fieldset disabled={locked || busy} style={generationLayout.fieldset}>
+            <div className="br-settings-heading"><strong style={{ fontSize: 14 }}>Batch generation settings</strong><details className="br-settings-menu"><summary aria-label="Settings menu">Menu</summary><div><label className="br-field">Collection name<input style={settingsSelectStyle} maxLength={120} value={draft.name} onChange={event => change(value => ({ ...value, name: event.target.value }))} /></label></div></details></div>
+            <GenerationModelSelect label="Shape model" />
             {draft.kind === 'prompts' && <label className="br-field">Concept image model<select style={settingsSelectStyle} value={draft.settings.concept_model} onChange={event => change(value => ({ ...value, settings: { ...value.settings, concept_model: event.target.value } }))}><option value="flux2-klein-4b">FLUX.2 klein 4B</option><option value="flux2-klein-9b">FLUX.2 klein 9B</option></select></label>}
             <GeometrySettingsControls value={{ ...draft.settings, octree: draft.settings.octree_res }} onChange={(field, value) => change(previous => ({ ...previous, settings: { ...previous.settings, [field === 'octree' ? 'octree_res' : field]: value } }))} />
-            <div className="br-options"><span>3D OPTIONS</span><label><input type="checkbox" role="switch" checked={draft.settings.generate_texture} onChange={event => change(value => ({ ...value, settings: { ...value.settings, generate_texture: event.target.checked } }))} /><span>UV textures<small>Geometry only when off</small></span></label>
-              <label><input type="checkbox" role="switch" checked={draft.settings.cadfit} onChange={event => change(value => ({ ...value, settings: { ...value.settings, cadfit: event.target.checked } }))} /><span>CADFit<small>Refine supported geometric structure</small></span></label></div>
-            <div className="br-processing"><h3>Processing</h3><div className="br-mode" role="group" aria-label="Processing mode">{(['tandem', 'parallel'] as const).map(mode => <button key={mode} type="button" aria-pressed={draft.mode === mode} onClick={() => change(value => ({ ...value, mode }))}>{mode === 'tandem' ? 'Tandem' : 'Parallel'}</button>)}</div>
-              <p className="br-note">{draft.mode === 'tandem' ? 'Finish and save one model, then start the next.' : 'Start extra workers only when live memory permits.'}</p>
+            <details className="br-pipeline-options"><summary>Pipeline options</summary><PipelineToggle label="CADFit" checked={draft.settings.cadfit} onChange={() => change(value => ({ ...value, settings: { ...value.settings, cadfit: !value.settings.cadfit } }))} /><PipelineToggle label="UV textures" checked={draft.settings.generate_texture} onChange={() => change(value => ({ ...value, settings: { ...value.settings, generate_texture: !value.settings.generate_texture } }))} /></details>
+            <details className="br-processing"><summary>Processing · {draft.mode === 'tandem' ? 'Tandem' : 'Parallel'}</summary><div className="br-mode" role="group" aria-label="Processing mode">{(['tandem', 'parallel'] as const).map(mode => <button className="btn btn-ghost" key={mode} type="button" aria-pressed={draft.mode === mode} onClick={() => change(value => ({ ...value, mode }))}>{mode === 'tandem' ? 'Tandem' : 'Parallel'}</button>)}</div>
               {draft.mode === 'parallel' && <><label className="br-check"><input type="checkbox" checked={draft.manualOverride} onChange={event => change(value => ({ ...value, manualOverride: event.target.checked }))} />Override worker recommendation</label><label className="br-field">Requested workers<input type="number" min={1} max={8} disabled={!draft.manualOverride} value={draft.workers} onChange={event => change(value => ({ ...value, workers: Number(event.target.value) }))} /></label></>}
-              <p className="br-capacity" role="status">{capacity ? `Recommended: ${capacity.recommended_workers > 1 ? 'parallel' : 'tandem'} · ${capacity.recommended_workers} worker${capacity.recommended_workers === 1 ? '' : 's'}. ${capacity.message}` : 'Tandem by default. Live resources are checked before every worker starts.'}</p>
-            </div>
+              {draft.mode === 'parallel' && <p className="br-capacity" role="status" title={capacity?.message}>{capacity ? `Recommended: ${capacity.recommended_workers} worker${capacity.recommended_workers === 1 ? '' : 's'}` : 'Checking resources…'}</p>}
+            </details>
           </fieldset>
         </div>
-        <footer className="br-sidebar-footer">
-          <strong>{locked ? group?.total ?? '…' : count} models · {draft.name || 'Unnamed collection'}</strong>
-          <p>Saved together. Independently editable.</p>
-          <button className="br-primary" disabled={busy || preparing || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED)} onClick={primary}>{busy ? copyStatus || 'Saving collection…' : preparing ? `Preparing photos · ${preparedCount} / ${count}` : !locked ? `Start batch · ${count} models →` : group?.status === 'DRAFT' ? 'Continue import & start →' : activeStatus(group?.status) ? group?.status === 'CANCELLING' ? 'Cancelling…' : 'Cancel remaining' : group?.status === 'COMPLETED' ? 'Batch complete' : 'Resume unfinished →'}</button>
-          {!!group?.counts.FAILED && <button disabled={busy} onClick={() => void action('retry')}>Retry {group.counts.FAILED} failed items</button>}
-          {draft.groupId && <button disabled={busy} onClick={() => onOpenLegacy(draft.groupId!)}>Open saved collection</button>}
+        <footer className="br-sidebar-footer" style={generationLayout.footer}>
+          <button className="btn btn-primary" style={generationLayout.generateButton} disabled={busy || preparing || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED)} onClick={primary}>{busy ? copyStatus || 'Saving collection…' : preparing ? `Preparing photos · ${preparedCount} / ${count}` : !locked ? `Start batch · ${count} models →` : group?.status === 'DRAFT' ? 'Continue import & start →' : activeStatus(group?.status) ? group?.status === 'CANCELLING' ? 'Cancelling…' : 'Cancel remaining' : group?.status === 'COMPLETED' ? 'Batch complete' : 'Resume unfinished →'}</button>
+          {!!group?.counts.FAILED && <button className="btn btn-ghost" disabled={busy} onClick={() => void action('retry')}>Retry {group.counts.FAILED} failed items</button>}
+          {draft.groupId && <button className="btn btn-ghost" disabled={busy} onClick={() => onOpenLegacy(draft.groupId!)}>Open saved collection</button>}
         </footer>
       </aside>
     </div>
