@@ -1205,6 +1205,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                   </button>
                   {isBatchPill && (
                     <button
+                      key="batch-clear-selection"
                       type="button"
                       aria-label="Clear Batch processing selection"
                       onClick={() => {
@@ -1218,7 +1219,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         display: 'grid',
                         placeItems: 'center',
                         padding: 0,
-                        border: 'none',
+                        borderWidth: 0,
+                        borderStyle: 'none',
+                        borderColor: 'transparent',
                         borderRadius: 0,
                         background: 'transparent',
                         color: '#93C5FD',

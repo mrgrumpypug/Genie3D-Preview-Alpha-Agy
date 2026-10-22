@@ -10,6 +10,8 @@
 
 ## Checkpoints
 
+- User still sees a divider after 70bd10a. Browser preview on the running Vite server, fresh render: visually no divider and computed clear-action borders 0px/none. Likely retained inline longhand border from live updates on the former dropdown; native WebView DOM not inspected. Fix: give the clear action a distinct React key and explicit border width/style/color reset, then verify live browser selection/clear flow. No app restart.
+- Applied key/reset; running browser HMR retained selection and clear action computed borders now explicitly 0px/none/transparent. Verified popup open/close, clear returning to round Connections with focus, and reselect returning to seamless pill. Screenshot: output/verification/batch-pill-divider-20261022/composer.jpg. Temporary browser tab closed. Final build/context279/diff checks PASS; native WebView-specific confirmation remains unrun. No model/generation started.
 - New refinement after 02533be: visually unify the pill, thicken its clear cross, and show batch-specific omnibox placeholder guidance using the existing styling. Scope: DropZone styling/copy and suppress ordinary prompt suggestions while Batch is selected. Preserve corner popup and input processing behavior. Build/context checks next.
 - Implemented: divider removed, clear icon increased to 14px with stroke 3, label spacing tightened. Placeholder reads “One picture, one model. / Choose images or a folder in Batch processing…” in existing textarea typography; remains visible when focused and empty. Ordinary animated ideas and their Tab insertion pause while selected. Existing prompt text is preserved.
 - User clarified no segmentation anywhere inside the pill: both inner actions now have no border, radius or independent background/shadow when selected. Only the shared outer capsule draws the pill surface and outline. Clear remains a separate accessible action without a visual segment.
@@ -32,7 +34,7 @@
 
 ## Recovery / next action
 
-Implementation and internal checks complete. No owned process remains. Next optional action is native visual acceptance during the user's normal app session; no launch/restart performed. Shared pre-existing documentation edits remain preserved and are excluded from the scoped source/task checkpoint.
+Implementation, internal checks and browser visual check complete. No owned process remains and temporary verification tab closed. Next optional action is native WebView acceptance during the user's normal app session; no app restart performed. Shared pre-existing documentation edits remain preserved and excluded from the scoped source/task checkpoint.
 
 ## Handoff / completion
 

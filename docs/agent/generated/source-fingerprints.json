@@ -10,7 +10,7 @@
   "genie3d-app/src/components/DevTools/FluidEraserControls.tsx": "15fb2dda4ad7c2d8e83cb5b7fb2c6a1943878ee1823150e9156e44fb9a8da5e2",
   "genie3d-app/src/components/DevTools/metrics/MeshDiagnostics.tsx": "512d0c624a3043887b2504c4f429cc83da503f8e38195d6fdc56eb9f4e15aae0",
   "genie3d-app/src/components/disposeScene.ts": "e059e2db7f48e50a4dac651b08163bfb3848dde85fd6a31d87ffca4a8a0e5dc8",
-  "genie3d-app/src/components/DropZone.tsx": "87d2e4660913d2a7feef430faf6896b0e93f94019e732218bbf0f49c4a6ac3dc",
+  "genie3d-app/src/components/DropZone.tsx": "1454e83acdd27847aec97ab481645be5cdc94cb11ef954c23d8478fdb4905dd2",
   "genie3d-app/src/components/fusionCompletion.ts": "080fe7de66d8f5f76d3e17cce9cd34aad8a5bf8794a2dd9b8b3e28fb462d664a",
   "genie3d-app/src/components/FusionInspector.tsx": "fb8eb1bcb83a91f10e46c945a5ce8eef286cddf9c5a4e9df38a542cbaa0f6723",
   "genie3d-app/src/components/FusionSettingsControls.tsx": "b767d513c335c2287d1e3f0dd74fa86c1842091a810c3abe44e679f71ce6065b",
