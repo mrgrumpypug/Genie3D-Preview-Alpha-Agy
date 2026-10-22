@@ -1039,11 +1039,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
               const isOpen = activeActionMenu === action;
               const isBatchPill = action === 'plug' && batchSelected;
               const label = action === 'add' ? 'Add images' : 'Connections';
-              const options: { label: string; multiple?: boolean; phone?: boolean; batch?: boolean; icon?: 'batch' | 'cube' | 'layers' }[] = action === 'add'
+              const options: { label: string; multiple?: boolean; phone?: boolean; batch?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = action === 'add'
                 ? [
-                    { label: 'Pick an image', multiple: false },
-                    { label: 'Multiple image generation', multiple: true },
-                    { label: 'Send from phone', phone: true },
+                    { label: 'Pick an image', multiple: false, icon: 'image' },
+                    { label: 'Multiple image generation', multiple: true, icon: 'images' },
+                    { label: 'Send from phone', phone: true, icon: 'phone' },
                   ]
                 : [
                     { label: 'Batch processing', batch: true, icon: 'batch' },
@@ -1071,9 +1071,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         minWidth: 210,
                         padding: 4,
                         borderRadius: 8,
-                        background: 'var(--bg-panel)',
-                        border: '1px solid var(--border)',
-                        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+                        background: 'var(--popup-glass-background)',
+                        backdropFilter: 'var(--popup-glass-filter)',
+                        WebkitBackdropFilter: 'var(--popup-glass-filter)',
+                        border: 'var(--popup-glass-border)',
+                        boxShadow: 'var(--popup-glass-shadow)',
                         zIndex: 1000,
                         display: 'flex',
                         flexDirection: 'column',
@@ -1089,7 +1091,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: action === 'plug' ? 9 : undefined,
+                            gap: 9,
                             width: '100%',
                             height: 32,
                             padding: '0 12px',
@@ -1131,7 +1133,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                             }
                           }}
                         >
-                          {action === 'plug' && <ConnectionIcon variant={option.icon ?? 'cube'} />}
+                          <ConnectionIcon variant={option.icon} />
                           {option.label}
                           {option.batch && batchSelected && <span aria-hidden="true" style={{ marginLeft: 'auto', paddingLeft: 16, color: '#93C5FD' }}>✓</span>}
                         </button>
