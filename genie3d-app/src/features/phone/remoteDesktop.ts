@@ -14,18 +14,18 @@ type Transfer = { id: string; name: string; mime: string; size: number; digest: 
 // The polling owner stays alive independently of the QR dialog; dispose on app unmount.
 export class RemoteDesktop {
   trust: DesktopTrust;
-  private stopped = false;
+  protected stopped = false;
   private running = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private transfers = new Map<string, Transfer>();
   private replies = new Map<string, { payload: string; expires: number }>();
   private decisions = new Set<string>();
   private peerConnections = new Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel | null }>();
-  private save: (value: DesktopTrust) => Promise<void>;
+  protected save: (value: DesktopTrust) => Promise<void>;
   private onFile: (file: File, device: string, transfer: string) => Promise<void>;
   private handling = new Map<string, Promise<string>>();
-  private onRequests: (requests: PairRequest[]) => void;
-  private onError: (error: string) => void;
+  protected onRequests: (requests: PairRequest[]) => void;
+  protected onError: (error: string) => void;
   private onStartGeneration?: (params: any, device: string) => Promise<any>;
   private onJobStatus?: (jobId: string, device: string) => Promise<any>;
 
@@ -69,6 +69,7 @@ export class RemoteDesktop {
     delete this.trust.devices[id]; this.transfers.delete(id);
     const existingPeer = this.peerConnections.get(id);
     if (existingPeer) { existingPeer.dc?.close(); existingPeer.pc.close(); this.peerConnections.delete(id); }
+    if (this.trust.service.startsWith('peer:')) { await this.save(this.trust); return; }
     this.trust.revocations = [...new Set([...(this.trust.revocations || []), id])];
     await this.save(this.trust);
     await this.request(`/devices/${id}`, undefined, 'DELETE');
@@ -84,7 +85,7 @@ export class RemoteDesktop {
     for (const [, peer] of this.peerConnections) { peer.dc?.close(); peer.pc.close(); }
     this.peerConnections.clear();
   }
-  private async command(device: string, value: any): Promise<unknown> {
+  protected async command(device: string, value: any): Promise<unknown> {
     if (!value || typeof value !== 'object') throw new Error('Invalid transfer message.');
     const at = Date.now();
     if (!Number.isFinite(value.sentAt) || Math.abs(at - value.sentAt) > 120000) throw new Error('Transfer message expired. Check both device clocks and try again.');
@@ -100,6 +101,7 @@ export class RemoteDesktop {
         this.peerConnections.set(device, { pc, dc: null });
         pc.ondatachannel = (e) => {
           const dc = e.channel;
+          if (this.stopped || !this.trust.devices[device] || this.peerConnections.get(device)?.pc !== pc) { dc.close(); return; }
           this.peerConnections.set(device, { pc, dc });
           let tail = Promise.resolve();
           dc.onmessage = (evt) => {

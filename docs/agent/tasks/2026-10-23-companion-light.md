@@ -1,5 +1,7 @@
 # 2026-10-23-companion-light — Reuse, adapt, verify, ship
 
+Hosting activation below is superseded by [desktop peer mode](2026-10-23-companion-peer.md). The current default needs no configured Genie HTTP host. Physical device/network acceptance remains separate.
+
 - Status: source/artifacts delivered; public pairing and physical acceptance blocked
 - Owner: Codex /root
 - Updated: 2026-10-23, Europe/Prague

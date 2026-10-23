@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { createPortal } from 'react-dom';
+import { PeerDesktop } from './peerDesktop';
+import { PEER_SERVICE } from './peerDiscovery';
 import { RemoteGeneration } from './remoteGeneration';
 import { RemoteDesktop } from './remoteDesktop';
 import type { DesktopTrust, PairRequest } from './remoteDesktop';
@@ -26,24 +28,25 @@ export function RemotePairingProvider({ children }: { children: ReactNode }) {
     const generation = new RemoteGeneration();
     const save = async (value: DesktopTrust) => {
       const serialized = JSON.stringify(value);
-      const next = saveTail.current.catch(() => {}).then(() => invoke<void>('genie_link_remote_save', { value: serialized }));
+      const next = saveTail.current.catch(() => {}).then(() => invoke<void>('genie_link_remote_save', { value: serialized, peer: !service }));
       saveTail.current = next;
       await next;
       if (!disposed) setDevices({ ...value.devices });
     };
     void (async () => {
       try {
-        const base = serviceUrl(service);
+        const base = service ? serviceUrl(service) : PEER_SERVICE;
         const pwa = new URL(companion);
         if (pwa.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(pwa.hostname)) throw new Error('Companion URL must use HTTPS.');
-        const saved = await invoke<string | null>('genie_link_remote_load');
-        const trust: DesktopTrust = saved ? JSON.parse(saved) : await RemoteDesktop.register(base);
+        const saved = await invoke<string | null>('genie_link_remote_load', { peer: !service });
+        const trust: DesktopTrust = saved ? JSON.parse(saved) : await (service ? RemoteDesktop.register(base) : PeerDesktop.register());
         if (trust.service !== base) throw new Error('Pairing service changed. Restore the original service or explicitly migrate saved devices.');
-        if (!trust.identity?.privateKey || !trust.desktopId || !trust.desktopToken || !trust.devices) throw new Error('Saved remote pairing is invalid.');
+        if (!trust.identity?.privateKey || !trust.desktopId || (base !== PEER_SERVICE && !trust.desktopToken) || !trust.devices) throw new Error('Saved remote pairing is invalid.');
         if (disposed) return;
         await save(trust);
         if (disposed) return;
-        const next = new RemoteDesktop(trust, save, async (file, device, transfer) => {
+        const Engine = base === PEER_SERVICE ? PeerDesktop : RemoteDesktop;
+        const next = new Engine(trust, save, async (file, device, transfer) => {
           if (disposed) throw new Error('Desktop is closing. Send the photo again.');
           await invoke('genie_link_remote_receive', { name: file.name, mime: file.type, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
           generation.remember(device, transfer, file);
@@ -90,14 +93,14 @@ export function RemotePairing({ visible, target }: { visible: boolean; target: H
   const seconds = code ? Math.max(0, Math.ceil((code.expiresAt - now) / 1000)) : 0;
   if (!target) return null;
   return createPortal(<section hidden={!visible} aria-label="Companion 2.0 pairing" style={{ textAlign: 'center', paddingTop: 12 }}>
-    <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Scan or enter this code in Companion 2.0. Connection availability depends on the configured service and network.</p>
+    <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Scan or enter this code in Companion 2.0. Your phone connects directly to this computer.</p>
     {code && seconds > 0 && <>
       <img width={240} height={240} alt="Companion 2.0 pairing QR code" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(code.svg)}`} style={{ display: 'block', margin: '0 auto' }} />
       <div aria-label="Pairing code" style={{ textAlign: 'center', fontSize: 'clamp(28px, 6vw, 40px)', fontWeight: 800, letterSpacing: '.12em', lineHeight: 1.3, margin: '8px 0', color: '#fff', fontVariantNumeric: 'tabular-nums', userSelect: 'text', textTransform: 'uppercase' }}>{code.code}</div>
       <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>Expires in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
     </>}
     {code && seconds === 0 && <p role="status">Code expired. Generate a new code to pair.</p>}
-    {!remotePairingConfigured && <p role="status">Companion 2.0 pairing needs the hosted service URL configured in this desktop build.</p>}
+    {!remotePairingConfigured && <p role="status">Peer pairing is unavailable in this build.</p>}
     {remotePairingConfigured && <button className="btn btn-ghost" type="button" disabled={busy || !ready} onClick={() => void refresh()}>{busy ? 'Connecting…' : 'New pairing code'}</button>}
     {remotePairingConfigured && !ready && error && <button className="btn btn-ghost" type="button" onClick={retry}>Retry connection</button>}
     {requests.map(item => <div key={item.id} style={{ marginTop: 16, padding: 14, border: '1px solid rgba(255,255,255,.2)', borderRadius: 14 }}>

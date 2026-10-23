@@ -1,4 +1,37 @@
-# Companion 2.0 Light: pairing, transfer and generation
+# Companion: desktop peer server (current default)
+
+The PC now serves the encrypted Companion connection without a hosted Genie HTTP
+service. Antigravity's RTC/STUN, P256/HKDF/AESGCM, photo validation and command
+processor are reused. PeerDesktop generates the uppercase code locally, approves
+the actual matching SAS and reconnects remembered devices using their ECDH secret.
+Customers need no Docker, separate VPN installation, hosting account or domain.
+The primary reconstruction API remains on loopback and the pipeline is unchanged.
+
+Setup uses encrypted ephemeral introductions through public Nostr WSS relays
+(relay.damus.io, nos.lol, relay.primal.net) and the existing Google/Cloudflare STUN.
+These are external dependencies, not zero infrastructure: relays see IP/timing and
+may retain ciphertext. Only pairing/SDP enters discovery; photos and application
+commands use the direct encrypted RTC channel. Code-derived routing/encryption keys
+use PBKDF2/210000 and purpose-separated HKDF. Explicit SAS approval remains required.
+
+The same engine is bundled internally into existing native apps, with no replacement
+UI or downloaded scripts. Platform secure storage remains. Android uses a local
+HTTPS WebViewAssetLoader origin; iOS loads bundled files. Peer identity storage is
+separate from preserved LAN/legacy records. Empty service configuration selects
+peer mode; deliberately configured HTTPS mode remains available.
+
+Verified:27 focused checks, production desktop/PWA builds, Windows release build,
+and71641a3 native/PWA/integration GitHub builds PASS. Real public discovery + RTC
+browser test passes SAS, ping, recoverable transfer rejection, two exact synthetic
+photos, fixture generation/status, desktop restart/reconnect and revoke. Observed
+direct_p2p on one computer. Physical cellular/native/GPU qualification is unrun;
+no production TURN fallback is configured for networks blocking direct RTC.
+
+Current PWA: https://mrgrumpypug.github.io/Genie3D-Companion-Pages/ .
+Current evidence/artifacts/limits: [peer task](tasks/2026-10-23-companion-peer.md).
+Desktop executable: genie3d-app/src-tauri/target/release/app.exe; no user app restart.
+
+## Historical Light implementation notes (hosted prerequisite superseded)
 
 Customer flow: open Genie3D and the existing iOS app/PWA, scan the QR or enter the
 large centered bold uppercase code below it, compare the six-digit number on both
