@@ -24,6 +24,8 @@ base64 = "0.22"
 arboard = "3.6.1"
 png = "0.17.16"
 bytes = "1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-pemfile = "2"
 getrandom = "0.3"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
@@ -41,3 +43,6 @@ tauri-plugin-snap-layout = "1"
 webview2-com = "0.38.2"
 windows = "0.61"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+rcgen = "0.14"

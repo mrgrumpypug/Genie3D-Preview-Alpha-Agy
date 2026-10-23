@@ -9,6 +9,7 @@ pub mod slicer_manager;
 pub mod window_manager;
 pub mod hardware_monitor;
 pub mod genie_link;
+pub mod companion_direct;
 mod frontend_startup;
 mod native_clipboard;
 #[cfg(target_os = "windows")]
@@ -52,6 +53,7 @@ pub fn run() {
         .manage(window_manager::RendererRecoveryState::default())
         .manage(hardware_monitor)
         .manage(genie_link::GenieLinkState::default())
+        .manage(companion_direct::DirectState::default())
         .on_window_event(move |window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -150,6 +152,9 @@ pub fn run() {
             genie_link::genie_link_resume,
             genie_link::genie_link_stop,
             genie_link::genie_link_claim_image,
+            companion_direct::companion_direct_start,
+            companion_direct::companion_direct_stop,
+            companion_direct::companion_direct_reply,
             genie_link::genie_link_remote_load,
             genie_link::genie_link_remote_save,
             genie_link::genie_link_remote_qr,

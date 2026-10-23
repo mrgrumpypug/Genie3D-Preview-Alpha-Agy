@@ -683,8 +683,8 @@ pub async fn genie_link_claim_image(
 
 // Remote v2 keeps its private identity separate from the existing LAN pairing.
 #[tauri::command]
-pub fn genie_link_remote_load(app: AppHandle, peer: Option<bool>) -> Result<Option<String>, String> {
-    let path = pairing_path(&app)?.with_file_name(if peer.unwrap_or(false) { "link-peer-v1.json" } else { "link-remote-v2.json" });
+pub fn genie_link_remote_load(app: AppHandle, peer: Option<bool>, direct: Option<bool>) -> Result<Option<String>, String> {
+    let path = pairing_path(&app)?.with_file_name(if direct.unwrap_or(false) { "link-direct-v1.json" } else if peer.unwrap_or(false) { "link-peer-v1.json" } else { "link-remote-v2.json" });
     match std::fs::read_to_string(path) {
         Ok(value) if value.len() <= 131072 => Ok(Some(value)),
         Ok(_) => Err("Remote pairing record is too large.".into()),
@@ -694,11 +694,11 @@ pub fn genie_link_remote_load(app: AppHandle, peer: Option<bool>) -> Result<Opti
 }
 
 #[tauri::command]
-pub fn genie_link_remote_save(app: AppHandle, value: String, peer: Option<bool>) -> Result<(), String> {
+pub fn genie_link_remote_save(app: AppHandle, value: String, peer: Option<bool>, direct: Option<bool>) -> Result<(), String> {
     if value.len() > 131072 || serde_json::from_str::<serde_json::Value>(&value).is_err() {
         return Err("Invalid remote pairing record.".into());
     }
-    let path = pairing_path(&app)?.with_file_name(if peer.unwrap_or(false) { "link-peer-v1.json" } else { "link-remote-v2.json" });
+    let path = pairing_path(&app)?.with_file_name(if direct.unwrap_or(false) { "link-direct-v1.json" } else if peer.unwrap_or(false) { "link-peer-v1.json" } else { "link-remote-v2.json" });
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|_| "Could not save remote pairing.".to_string())?;
     }

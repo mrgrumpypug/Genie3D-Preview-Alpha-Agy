@@ -2,13 +2,14 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { createPortal } from 'react-dom';
-import { PeerDesktop } from './peerDesktop';
-import { PEER_SERVICE } from './peerDiscovery';
+import { listen } from '@tauri-apps/api/event';
+import { DirectDesktop } from './directDesktop';
+import { DIRECT_PREFIX } from './directProtocol';
 import { RemoteGeneration } from './remoteGeneration';
 import { RemoteDesktop } from './remoteDesktop';
 import type { DesktopTrust, PairRequest } from './remoteDesktop';
-import { serviceUrl, toBase64 } from './remoteClient';
-import { service, companion, remotePairingConfigured } from './remoteConfig';
+import { toBase64 } from './remoteClient';
+import { companion, remotePairingConfigured } from './remoteConfig';
 
 interface Runtime { engine: RemoteDesktop | null; requests: PairRequest[]; devices: DesktopTrust['devices']; error: string; ready: boolean; setError: (value: string) => void; retry: () => void }
 const RuntimeContext = createContext<Runtime>({ engine: null, requests: [], devices: {}, error: '', ready: false, setError: () => {}, retry: () => {} });
@@ -16,6 +17,7 @@ const RuntimeContext = createContext<Runtime>({ engine: null, requests: [], devi
 export function RemotePairingProvider({ children }: { children: ReactNode }) {
   const [engine, setEngine] = useState<RemoteDesktop | null>(null);
   const saveTail = useRef<Promise<void>>(Promise.resolve());
+  const lifecycle = useRef<Promise<void>>(Promise.resolve());
   const [requests, setRequests] = useState<PairRequest[]>([]);
   const [devices, setDevices] = useState<DesktopTrust['devices']>({});
   const [error, setError] = useState('');
@@ -24,37 +26,62 @@ export function RemotePairingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!remotePairingConfigured || !isTauri()) return;
     let disposed = false;
-    let runningEngine: RemoteDesktop | null = null;
+    let runningEngine: DirectDesktop | null = null;
+    let unlisten: (() => void) | undefined;
+    let listenerStarted = false;
     const generation = new RemoteGeneration();
     const save = async (value: DesktopTrust) => {
       const serialized = JSON.stringify(value);
-      const next = saveTail.current.catch(() => {}).then(() => invoke<void>('genie_link_remote_save', { value: serialized, peer: !service }));
+      const next = saveTail.current.catch(() => {}).then(() => invoke<void>('genie_link_remote_save', { value: serialized, direct: true }));
       saveTail.current = next;
       await next;
       if (!disposed) setDevices({ ...value.devices });
     };
-    void (async () => {
+    lifecycle.current = lifecycle.current.catch(() => {}).then(async () => {
+      if (disposed) return;
       try {
-        const base = service ? serviceUrl(service) : PEER_SERVICE;
+        unlisten = await listen<{ id: string; body: unknown }>('genie-direct:request', event => {
+          void (async () => {
+            let reply: unknown;
+            try {
+              if (!runningEngine || disposed) throw new Error('Desktop connection is starting or closed. Retry shortly.');
+              reply = await runningEngine.dispatch(event.payload.body);
+            } catch (cause) { reply = { error: cause instanceof Error ? cause.message : 'Companion request failed.' }; }
+            await invoke('companion_direct_reply', { id: event.payload.id, body: reply });
+          })().catch(() => {});
+        });
+        if (disposed) { unlisten(); return; }
+        const address = await invoke<string>('companion_direct_start');
+        listenerStarted = true;
+        if (disposed) return;
+        const base = DIRECT_PREFIX + address;
         const pwa = new URL(companion);
         if (pwa.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(pwa.hostname)) throw new Error('Companion URL must use HTTPS.');
-        const saved = await invoke<string | null>('genie_link_remote_load', { peer: !service });
-        const trust: DesktopTrust = saved ? JSON.parse(saved) : await (service ? RemoteDesktop.register(base) : PeerDesktop.register());
-        if (trust.service !== base) throw new Error('Pairing service changed. Restore the original service or explicitly migrate saved devices.');
-        if (!trust.identity?.privateKey || !trust.desktopId || (base !== PEER_SERVICE && !trust.desktopToken) || !trust.devices) throw new Error('Saved remote pairing is invalid.');
+        const saved = await invoke<string | null>('genie_link_remote_load', { direct: true });
+        const trust: DesktopTrust = saved ? JSON.parse(saved) : await DirectDesktop.register(address);
+        if (!trust.service?.startsWith(DIRECT_PREFIX)) throw new Error('Invalid direct pairing record.');
+        // Direct trust is pinned to keys; changing the local reachable address does not change identity.
+        trust.service = base;
+        if (!trust.identity?.privateKey || !trust.desktopId || !trust.devices) throw new Error('Saved remote pairing is invalid.');
         if (disposed) return;
         await save(trust);
         if (disposed) return;
-        const Engine = base === PEER_SERVICE ? PeerDesktop : RemoteDesktop;
-        const next = new Engine(trust, save, async (file, device, transfer) => {
+        const next = new DirectDesktop(trust, save, async (file, device, transfer) => {
           if (disposed) throw new Error('Desktop is closing. Send the photo again.');
           await invoke('genie_link_remote_receive', { name: file.name, mime: file.type, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
           generation.remember(device, transfer, file);
         }, items => { if (!disposed) setRequests(items); }, message => { if (!disposed) setError(message); }, (value, device) => generation.start(device, value), async (id, device) => generation.status(device, id));
         runningEngine = next; next.start(); setEngine(next);
-      } catch (cause) { if (!disposed) setError(String(cause)); }
-    })();
-    return () => { disposed = true; runningEngine?.stop(); generation.stop(); };
+      } catch (cause) {
+        if (listenerStarted) { await invoke('companion_direct_stop'); listenerStarted = false; }
+        unlisten?.();
+        if (!disposed) setError(String(cause));
+      }
+    });
+    return () => {
+      disposed = true; runningEngine?.stop(); generation.stop(); unlisten?.();
+      lifecycle.current = lifecycle.current.catch(() => {}).then(async () => { unlisten?.(); if (listenerStarted) { await invoke('companion_direct_stop'); listenerStarted = false; } });
+    };
   }, [attempt]);
   return <RuntimeContext.Provider value={{ engine, requests, devices, error, ready: Boolean(engine), setError, retry }}>{children}</RuntimeContext.Provider>;
 }
@@ -70,7 +97,7 @@ export function RemotePairing({ visible, target }: { visible: boolean; target: H
     setBusy(true); setError(''); setCode(null);
     try {
       const next = await engine.code();
-      const url = new URL(companion); url.hash = new URLSearchParams({ code: next.code }).toString();
+      const url = new URL(companion); url.hash = new URLSearchParams({ address: engine.trust.service.slice(DIRECT_PREFIX.length), code: next.code, key: engine.trust.identity.publicKey }).toString();
       const svg = await invoke<string>('genie_link_remote_qr', { url: url.toString() });
       setCode({ ...next, url: url.toString(), svg });
     } catch (cause) { setError(String(cause)); }
@@ -93,15 +120,16 @@ export function RemotePairing({ visible, target }: { visible: boolean; target: H
   const seconds = code ? Math.max(0, Math.ceil((code.expiresAt - now) / 1000)) : 0;
   if (!target) return null;
   return createPortal(<section hidden={!visible} aria-label="Companion 2.0 pairing" style={{ textAlign: 'center', paddingTop: 12 }}>
-    <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Scan or enter this code in Companion 2.0. Your phone connects directly to this computer.</p>
+    <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Scan in Companion 2.0 to connect directly to this computer. Manual pairing needs the computer address and code.</p>
     {code && seconds > 0 && <>
       <img width={240} height={240} alt="Companion 2.0 pairing QR code" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(code.svg)}`} style={{ display: 'block', margin: '0 auto' }} />
       <div aria-label="Pairing code" style={{ textAlign: 'center', fontSize: 'clamp(28px, 6vw, 40px)', fontWeight: 800, letterSpacing: '.12em', lineHeight: 1.3, margin: '8px 0', color: '#fff', fontVariantNumeric: 'tabular-nums', userSelect: 'text', textTransform: 'uppercase' }}>{code.code}</div>
+      <p style={{ color: 'var(--text-muted)', fontSize: 12, overflowWrap: 'anywhere', userSelect: 'text' }}>{engine?.trust.service.slice(DIRECT_PREFIX.length)}</p>
       <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>Expires in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</p>
     </>}
     {code && seconds === 0 && <p role="status">Code expired. Generate a new code to pair.</p>}
     {!remotePairingConfigured && <p role="status">Peer pairing is unavailable in this build.</p>}
-    {remotePairingConfigured && <button className="btn btn-ghost" type="button" disabled={busy || !ready} onClick={() => void refresh()}>{busy ? 'Connecting…' : 'New pairing code'}</button>}
+    {remotePairingConfigured && <button className="btn btn-ghost" type="button" disabled={busy || !ready} onClick={() => void refresh()}>{busy ? 'Preparing…' : 'New pairing code'}</button>}
     {remotePairingConfigured && !ready && error && <button className="btn btn-ghost" type="button" onClick={retry}>Retry connection</button>}
     {requests.map(item => <div key={item.id} style={{ marginTop: 16, padding: 14, border: '1px solid rgba(255,255,255,.2)', borderRadius: 14 }}>
       <strong>{item.name} wants to pair</strong>

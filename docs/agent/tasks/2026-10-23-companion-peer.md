@@ -1,3 +1,5 @@
+> Superseded: latest user requires no discovery intermediary. Nostr builds below are noncompliant. See [direct-only task](2026-10-23-companion-direct.md).
+
 # Companion embedded peer connectivity — October 23
 
 - Owner: Codex /root; status implementation/builds delivered; physical qualification pending.

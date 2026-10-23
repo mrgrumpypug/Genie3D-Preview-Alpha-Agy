@@ -1,3 +1,46 @@
+# Companion: direct-only requirement (current)
+
+The latest user directive excludes discovery/signaling/traffic intermediaries.
+Default desktop startup now uses DirectDesktop and a dedicated native HTTPS
+listener, not PeerDesktop/Nostr, STUN/TURN or the old hosted mailbox. Phone/tablet
+connects to the computer's /companion/v1 endpoint only. The main reconstruction
+API stays on loopback. Previous implementations and trust files are preserved;
+relay-based saved native/PWA records cannot silently reconnect in the updated UI.
+
+QR carries the computer HTTPS address, P256 public key and expiring uppercase code.
+Manual entry needs address plus code. The centered bold uppercase code below the
+QR remains. Desktop approves only after both screens display matching SAS; client
+pins scanned key and completes pairing only after an authenticated encrypted ping.
+The existing P256 ECDH/HKDF/AES-GCM, integrity-checked multi-photo transfer, bounded
+intake and generation/status adapter are reused. No arbitrary API proxy is exposed.
+
+## Local endpoint configuration and actual limits
+
+The listener is closed unless companion-direct.json exists in Tauri's app config
+directory (Windows normally %APPDATA%/com.genie3d.app). Use the schema/example in
+[companion-direct.example.json](../../genie3d-app/src-tauri/companion-direct.example.json):
+address is this computer's reachable HTTPS origin; bind is its local socket;
+certificateFile/privateKeyFile are local PEM paths. Example address is documentation
+space, not a live endpoint. Use [::]:5393 for IPv6 or 0.0.0.0:5393 for IPv4; match
+actual routing/port mapping. Restart normally or Retry connection after configuring.
+No app/API/router/firewall change or restart has been performed for activation.
+Never commit private keys/configuration or use TLS-verification bypasses.
+
+The address must reach this PC directly: public IPv6 or public IPv4 with a working
+incoming route. PWA requires browser-trusted TLS matching that address; a self-signed
+certificate does not work merely because the QR contains an application key.
+No automatic certificate provisioning, address discovery, router mapping or firewall
+configuration is implemented. A short code alone cannot locate an arbitrary PC
+without a directory. CGNAT/blocked incoming traffic may make strict direct unavailable.
+This is not yet qualified as internet plug-and-play. Current PC has no configured
+public IPv6; public IPv4 reachability and a certificate are not supplied/verified.
+Physical phone/tablet/cellular and actual GPU-generation acceptance remain pending.
+
+Code/build/evidence/next action: [direct-only task](tasks/2026-10-23-companion-direct.md).
+Old published peer artifacts use an intermediary and are superseded by direct builds.
+
+## Historical peer implementation (does not meet latest requirement)
+
 # Companion: desktop peer server (current default)
 
 The PC now serves the encrypted Companion connection without a hosted Genie HTTP

@@ -69,7 +69,7 @@ export class RemoteDesktop {
     delete this.trust.devices[id]; this.transfers.delete(id);
     const existingPeer = this.peerConnections.get(id);
     if (existingPeer) { existingPeer.dc?.close(); existingPeer.pc.close(); this.peerConnections.delete(id); }
-    if (this.trust.service.startsWith('peer:')) { await this.save(this.trust); return; }
+    if ((this.trust.service.startsWith('peer:') || this.trust.service.startsWith('direct:'))) { await this.save(this.trust); return; }
     this.trust.revocations = [...new Set([...(this.trust.revocations || []), id])];
     await this.save(this.trust);
     await this.request(`/devices/${id}`, undefined, 'DELETE');
@@ -93,6 +93,7 @@ export class RemoteDesktop {
     if (value.type === 'ping') return { connected: true };
 
     // WebRTC DataChannel connection negotiation
+    if (this.trust.service.startsWith('direct:') && value.type === 'webrtc-offer') throw new Error('Direct HTTPS mode does not use discovery or ICE servers.');
     if (value.type === 'webrtc-offer' && value.sdp && typeof RTCPeerConnection !== 'undefined') {
       try {
         const old = this.peerConnections.get(device);
@@ -187,7 +188,7 @@ export class RemoteDesktop {
       return { stored: true, transfer: transfer.id };
     } finally { this.transfers.delete(device); }
   }
-  private async handle(device: string, id: string, payload: string): Promise<string> {
+  protected async handle(device: string, id: string, payload: string): Promise<string> {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id) || typeof payload !== 'string') throw new Error('Invalid encrypted message.');
     const peer = this.trust.devices[device];
     if (!peer || this.stopped) throw new Error('Phone is no longer trusted.');
@@ -195,6 +196,8 @@ export class RemoteDesktop {
     const command = await decrypt(this.trust.identity, peer.publicKey, device, id, 'request', payload);
     if (this.trust.devices[device]?.publicKey !== peer.publicKey || this.stopped) throw new Error('Phone is no longer trusted.');
     const key = `${device}:${id}`;
+    for (const [replyId, reply] of this.replies) if (reply.expires < Date.now()) this.replies.delete(replyId);
+    if (this.replies.size >= 1024 && !this.replies.has(key)) throw new Error('Desktop command window is full. Wait a moment and retry.');
     const cached = this.replies.get(key);
     if (cached && cached.expires > Date.now()) return cached.payload;
     const pending = this.handling.get(key);
