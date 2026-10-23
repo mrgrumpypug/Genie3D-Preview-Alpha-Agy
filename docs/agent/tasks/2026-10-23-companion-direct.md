@@ -24,3 +24,5 @@
 
 ## Next action
 Resolve router/public IPv4 or IPv6 reachability with the user, configure a matching trusted TLS certificate in local companion-direct.json (schema linked in REMOTE_PAIRING.md), then retry/reopen the rebuilt app normally and test a physical phone/tablet off Wi-Fi. Primary FastAPI must stay private. Do not introduce any directory, STUN/TURN/Nostr or hosted mailbox as an automatic fallback. If ISP CGNAT blocks incoming and no public IPv6 exists, report direct-only unreachable; do not promise a software-only bypass. Retain code/SAS/ping verification and publish truthful test evidence.
+
+Final checkpoint: root ef6e78f scoped source/docs checkpoint; Companion f8b0c84 clean/published; Pages d6597e8 built. Final Rust release rebuild after reply-guard hardening PASS (3m15s), normal target/release/app.exe updated and SHA recorded in artifact-verification.json. No app/API/model restarted; no owned diagnostic process remains. Internet activation/physical acceptance remain pending as above.
