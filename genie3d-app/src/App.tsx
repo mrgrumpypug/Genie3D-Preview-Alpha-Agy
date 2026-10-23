@@ -1,4 +1,5 @@
 import { MemoryCleanup } from './components/MemoryCleanup';
+import { RemotePairingProvider } from './features/phone/RemotePairing';
 import { useProjectLibraryStore } from './store/useProjectLibraryStore';
 import { isShuttingDown, beginShutdown } from './appLifecycle';
 import React, { useState, useCallback, useRef } from 'react';
@@ -1152,6 +1153,7 @@ export default function App() {
 
   // ── Render ────────────────────────────────────────────────────
   return (
+    <RemotePairingProvider>
     <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'transparent' }}>
       <TitleBar
         onStartNew={handleStartNew}
@@ -1493,5 +1495,6 @@ export default function App() {
         }
       />
     </div>
+    </RemotePairingProvider>
   );
 }

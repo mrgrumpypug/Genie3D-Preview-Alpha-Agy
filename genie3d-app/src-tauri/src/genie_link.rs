@@ -61,6 +61,7 @@ pub struct GenieLinkSession {
 }
 
 struct PendingImage {
+    remote: bool,
     name: String,
     mime_type: String,
     bytes: Vec<u8>,
@@ -502,6 +503,7 @@ async fn serve_request(
         pending.insert(
             transfer_id.clone(),
             PendingImage {
+                remote: false,
                 name: filename.clone(),
                 mime_type: mime_type.to_string(),
                 bytes: bytes.to_vec(),
@@ -535,7 +537,7 @@ pub async fn genie_link_start(
     if let Some(active) = session.as_ref() {
         return Ok(active.info.clone());
     }
-    state.pending.lock().await.clear();
+    state.pending.lock().await.retain(|_, image| image.remote);
     let path = pairing_path(&app)?;
     let saved = read_pairing(&path)?;
     let ip = local_lan_ip()?;
@@ -618,10 +620,6 @@ pub async fn genie_link_resume(
     state: State<'_, GenieLinkState>,
     app: AppHandle,
 ) -> Result<Option<GenieLinkSession>, String> {
-    if !pairing_path(&app)?.exists() {
-        return Ok(None);
-    }
-    let info = genie_link_start(state.clone(), app.clone()).await?;
     // Photos received while home intake was unmounted remain bounded and are delivered on return.
     let pending = state.pending.lock().await;
     for (id, image) in pending.iter() {
@@ -634,7 +632,10 @@ pub async fn genie_link_resume(
             },
         );
     }
-    Ok(Some(info))
+    drop(pending);
+    if pairing_path(&app)?.exists() {
+        Ok(Some(genie_link_start(state.clone(), app.clone()).await?))
+    } else { Ok(None) }
 }
 
 #[tauri::command]
@@ -658,7 +659,7 @@ pub async fn genie_link_stop(
             let _ = stopped.await;
         }
     }
-    state.pending.lock().await.clear();
+    state.pending.lock().await.retain(|_, image| image.remote);
     Ok(())
 }
 
@@ -678,6 +679,69 @@ pub async fn genie_link_claim_image(
         mime_type: image.mime_type,
         data_base64: BASE64.encode(image.bytes),
     })
+}
+
+// Remote v2 keeps its private identity separate from the existing LAN pairing.
+#[tauri::command]
+pub fn genie_link_remote_load(app: AppHandle) -> Result<Option<String>, String> {
+    let path = pairing_path(&app)?.with_file_name("link-remote-v2.json");
+    match std::fs::read_to_string(path) {
+        Ok(value) if value.len() <= 131072 => Ok(Some(value)),
+        Ok(_) => Err("Remote pairing record is too large.".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("Could not read remote pairing.".into()),
+    }
+}
+
+#[tauri::command]
+pub fn genie_link_remote_save(app: AppHandle, value: String) -> Result<(), String> {
+    if value.len() > 131072 || serde_json::from_str::<serde_json::Value>(&value).is_err() {
+        return Err("Invalid remote pairing record.".into());
+    }
+    let path = pairing_path(&app)?.with_file_name("link-remote-v2.json");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| "Could not save remote pairing.".to_string())?;
+    }
+    let temporary = path.with_extension("tmp");
+    std::fs::write(&temporary, value).map_err(|_| "Could not save remote pairing.".to_string())?;
+    std::fs::rename(temporary, path).map_err(|_| "Could not save remote pairing.".to_string())
+}
+
+#[tauri::command]
+pub fn genie_link_remote_qr(url: String) -> Result<String, String> {
+    if url.len() > 2048 { return Err("Pairing URL is too long.".into()); }
+    Ok(QrCode::new(url.as_bytes()).map_err(|_| "Could not create pairing QR.".to_string())?
+        .render::<svg::Color>().min_dimensions(256, 256)
+        .dark_color(svg::Color("#ffffff")).light_color(svg::Color("transparent")).build())
+}
+
+#[tauri::command]
+pub fn genie_link_remote_validate(mime: String, data_base64: String) -> Result<(), String> {
+    decode_remote_image(&mime, &data_base64).map(|_| ())
+}
+
+fn decode_remote_image(mime: &str, data_base64: &str) -> Result<Vec<u8>, String> {
+    if data_base64.len() > ((MAX_IMAGE_BYTES + 2) / 3) * 4 { return Err("Image exceeds 32 MiB.".into()); }
+    let bytes = BASE64.decode(data_base64).map_err(|_| "Invalid image encoding.".to_string())?;
+    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES { return Err("Invalid image size.".into()); }
+    validated_image_type(mime, &bytes).map_err(str::to_string)?;
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn genie_link_remote_receive(app: AppHandle, state: State<'_, GenieLinkState>,
+    name: String, mime: String, data_base64: String) -> Result<(), String> {
+    let bytes = decode_remote_image(&mime, &data_base64)?;
+    let mut pending = state.pending.lock().await;
+    let retained: usize = pending.values().map(|image| image.bytes.len()).sum();
+    if pending.len() >= MAX_PENDING_IMAGES || retained + bytes.len() > 64 * 1024 * 1024 {
+        return Err("Return to the home intake before sending more photos.".into());
+    }
+    let id = random_hex(16)?;
+    let event = ImageReadyEvent { transfer_id: id.clone(), name: name.clone(), size: bytes.len() };
+    pending.insert(id, PendingImage { remote: true, name, mime_type: mime, bytes });
+    let _ = app.emit("genie-link:image-ready", event);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -725,5 +789,37 @@ mod tests {
         assert!(constant_time_equal("abc123", "abc123"));
         assert!(!constant_time_equal("abc123", "abc"));
         assert!(!constant_time_equal("abc123", "abc124"));
+    }
+
+    #[test]
+    fn remote_validation_rejects_encoding_spoofing_and_large_dimensions() {
+        assert!(genie_link_remote_validate("image/png".into(), "!bad".into()).is_err());
+        let mut png = vec![0u8; 24];
+        png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        png[12..16].copy_from_slice(b"IHDR");
+        png[16..20].copy_from_slice(&640u32.to_be_bytes());
+        png[20..24].copy_from_slice(&480u32.to_be_bytes());
+        assert!(genie_link_remote_validate("image/png".into(), BASE64.encode(&png)).is_ok());
+        assert!(genie_link_remote_validate("image/jpeg".into(), BASE64.encode(&png)).is_err());
+        png[16..20].copy_from_slice(&13000u32.to_be_bytes());
+        assert!(genie_link_remote_validate("image/png".into(), BASE64.encode(&png)).is_err());
+        let mut images = HashMap::new();
+        images.insert("remote", PendingImage { remote: true, name: "r.png".into(), mime_type: "image/png".into(), bytes: vec![] });
+        images.insert("local", PendingImage { remote: false, name: "l.png".into(), mime_type: "image/png".into(), bytes: vec![] });
+        images.retain(|_, image| image.remote);
+        assert_eq!(images.len(), 1);
+        assert!(images.contains_key("remote"));
+    }
+
+    #[test]
+    fn remote_qr_pairing_link_and_bounds() {
+        let preview = std::env::var("GENIE_TEST_QR_URL").ok();
+        let url = preview.clone().unwrap_or_else(|| "https://companion.example.com/#code=ABCD-EFGH".into());
+        let svg = genie_link_remote_qr(url).unwrap();
+        assert!(svg.contains("<svg"));
+        assert!(!svg.contains("<script"));
+        assert!(genie_link_remote_qr("x".repeat(2049)).is_err());
+        // Optional local diagnostic output; never used by the running application.
+        if preview.is_some() { println!("GENIE_QR_BEGIN{svg}GENIE_QR_END"); }
     }
 }

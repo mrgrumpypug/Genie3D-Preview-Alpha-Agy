@@ -149,7 +149,12 @@ pub fn run() {
             genie_link::genie_link_start,
             genie_link::genie_link_resume,
             genie_link::genie_link_stop,
-            genie_link::genie_link_claim_image
+            genie_link::genie_link_claim_image,
+            genie_link::genie_link_remote_load,
+            genie_link::genie_link_remote_save,
+            genie_link::genie_link_remote_qr,
+            genie_link::genie_link_remote_validate,
+            genie_link::genie_link_remote_receive
         ])
         .build(context)
         .expect("error while building tauri application")

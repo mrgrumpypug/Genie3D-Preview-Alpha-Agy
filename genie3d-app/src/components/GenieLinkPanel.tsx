@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } 
 import { createPortal } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { RemotePairing } from '../features/phone/RemotePairing';
+import { remotePairingConfigured } from '../features/phone/remoteConfig';
 
 interface GenieLinkPanelProps {
   disabled?: boolean;
@@ -48,11 +50,14 @@ function formatModernQrSvg(rawSvg: string): string {
 
 export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPanelProps>(({ disabled = false, onImagesReceived }, ref) => {
   const [open, setOpen] = useState(false);
+  const [remoteMode, setRemoteMode] = useState(remotePairingConfigured);
+  const [remoteTarget, setRemoteTarget] = useState<HTMLDivElement | null>(null);
   const [session, setSession] = useState<LinkSession | null>(null);
   const [phoneConnected, setPhoneConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [received, setReceived] = useState(0);
+  const [copiedLink, setCopiedLink] = useState('');
   const deliveryQueue = useRef(Promise.resolve());
   const lastHeartbeat = useRef(0);
 
@@ -147,10 +152,10 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
   useImperativeHandle(ref, () => ({
     open: () => {
       if (disabled) return;
-      if (session) setOpen(true);
+      if (remoteMode || session) setOpen(true);
       else void start();
     },
-  }), [disabled, session, start]);
+  }), [disabled, session, start, remoteMode]);
 
   const stop = async () => {
     setBusy(true);
@@ -172,7 +177,7 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
       <button
         type="button"
         disabled={disabled}
-        onClick={() => session ? setOpen(true) : void start()}
+        onClick={() => remoteMode || session ? setOpen(true) : void start()}
         aria-label="Send photos from a phone with Genie3D Link"
         style={{
           marginTop: 18,
@@ -222,6 +227,7 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
         )}
       </button>
 
+      <RemotePairing target={remoteTarget} visible={open && remoteMode} />
       {open && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
@@ -234,7 +240,7 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
           }}
         >
           <div style={{
-            position: 'relative', width: 'min(440px, 100%)', borderRadius: 26, padding: 24,
+            position: 'relative', width: 'min(440px, 100%)', borderRadius: 26, padding: 24, maxHeight: 'calc(100dvh - 48px)', overflowY: 'auto',
             border: '1px solid rgba(151, 187, 237, .24)',
             background: 'var(--popup-glass-background)',
             backdropFilter: 'var(--popup-glass-filter)',
@@ -244,7 +250,7 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
             <div style={{ paddingTop: 24, textAlign: 'center' }}>
               <div>
                 <h2 id="genie-link-title" style={{ margin: '0 0 5px', fontSize: 24, letterSpacing: '-.04em' }}>Send photos from your phone</h2>
-                <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.5 }}>Connect the phone to the same Wi-Fi, then scan this code.</p>
+                {!remoteMode && <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.5 }}>Connect the phone to the same Wi-Fi, then scan this code.</p>}
               </div>
               <button
                 type="button"
@@ -258,6 +264,12 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
               </button>
             </div>
 
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 16 }}>
+              <button className="btn btn-ghost" type="button" aria-pressed={!remoteMode} style={!remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => { setRemoteMode(false); if (!session) void start(); }}>Local Wi-Fi</button>
+              <button className="btn btn-ghost" type="button" aria-pressed={remoteMode} style={remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => setRemoteMode(true)}>Companion 2.0</button>
+            </div>
+            <div ref={setRemoteTarget} />
+            <div hidden={remoteMode}>
             {/* Central content area - Clean white QR code directly on modal background, no extra borders or animations */}
             <div style={{
               minHeight: 260,
@@ -334,14 +346,15 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
 
             {session && (
               <>
-                <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', gap: 12, color: 'var(--text-muted)', fontSize: 12 }}>
-                  <span>Pairing remembered</span>
+                <div role="status" style={{ marginTop: 14, display: 'flex', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: phoneConnected ? '#9de2c8' : 'var(--text-muted)' }}>
                     {phoneConnected && <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: '#63d7ae', boxShadow: '0 0 8px #63d7ae' }} />}
-                    {phoneConnected ? (received ? `${received} received` : 'Phone connected') : `Port ${session.port}`}
+                    {phoneConnected ? (received ? `Phone connected · ${received} received` : 'Phone connected') : 'Waiting for phone'}
                   </span>
                 </div>
-                <button type="button" onClick={() => void navigator.clipboard.writeText(session.url)} style={{ width: '100%', minHeight: 42, marginTop: 12, borderRadius: 13, border: '1px solid rgba(118, 166, 235, .18)', color: '#a9c9f4', background: 'rgba(61, 109, 180, .08)', cursor: 'pointer' }}>Copy connection link</button>
+                <div style={{ textAlign: 'center', marginTop: 6 }}>
+                  <button type="button" onClick={() => void navigator.clipboard.writeText(session.url).then(() => setCopiedLink(session.url)).catch(() => setError('Could not copy the link. Please scan the QR code.'))} style={{ minHeight: 36, padding: '0 10px', border: 0, color: 'var(--text-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 12, textDecoration: 'underline', textUnderlineOffset: 3 }}>{copiedLink === session.url ? 'Link copied' : 'Copy connection link'}</button>
+                </div>
               </>
             )}
             {error && session && <p role="alert" style={{ margin: '12px 0 0', color: '#ff9b91', fontSize: 12, lineHeight: 1.45 }}>{error}</p>}
@@ -391,7 +404,7 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
                 </button>
               )}
             </div>}
-            <p style={{ margin: '14px 2px 0', color: '#68758a', fontSize: 11, lineHeight: 1.5 }}>The connection is temporary. Only validated images can enter through it; Genie 3D’s main API stays private on this computer.</p>
+            </div>
           </div>
         </div>,
         document.body
