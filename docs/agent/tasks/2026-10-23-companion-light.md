@@ -1,6 +1,6 @@
 # 2026-10-23-companion-light — Reuse, adapt, verify, ship
 
-- Status: active — audit and preservation
+- Status: source/artifacts delivered; public pairing and physical acceptance blocked
 - Owner: Codex /root
 - Updated: 2026-10-23, Europe/Prague
 - Objective: deliver Companion 2.0 Light by adapting existing iOS/PWA, preserving encrypted pairing/transfer and WebRTC, adding real generation/status, and publishing Pages/native artifacts through existing GitHub workflows.
@@ -41,3 +41,29 @@ Create independent local source archives, inspect remaining PWA/native queue and
 - Local evidence: desktop production build PASS (before final small patches; rerun pending), PWA production build PASS,12 focused encrypted pairing/service/photo/adaptor/replay regressions PASS. First pre-optimization HTTP test timed out with16KiB mailbox chunks; corrected by retaining384KiB HTTPS chunks, final pass17s.
 - External blockers verified: Fly default hostname DNS failure; GitHub Pages creation HTTP422 explicitly says current plan does not support Pages for private repo. No visibility/account/paid-service changes. Pages deploy workflow prepared behind GENIE_PAGES_ENABLED after provisioning; static/native artifacts remain buildable. No repo service URL variable present. No physical cellular/phone/GPU acceptance claimed.
 - Next: scoped Companion GitHub source checkpoint/builds; fix real native CI failures; browser checks and durable documentation/context validation. Physical cellular/NAT acceptance and public endpoint remain external blockers.
+
+
+## Final source/artifact checkpoint — Codex
+
+- Root source checkpoint9b8b004 includes only phone-owned changes and the3-line App provider wrapper staged against current HEAD. Unrelated dirty App/UI/backend/docs changes remain uncommitted and preserved. Companion commits26d84fc/c7e1d2d/878a91b/88b6425/69aad0d/d318bc5 published on main; later README-only checkpoint does not change artifacts.
+- CI repairs: Swift immutable captures fix concurrency compilation; Android SDK action requested removed `tools` package, replaced with explicit platform/build-tools; enabled existing AndroidX and raised Gradle build heap3GiB/workers2 after actual D8 OOM. Existing AR scan delegate retained until tab disappears after compiler warned it was immediately deallocated. No AR/pipeline redesign.
+- Existing approved Companion icon pack discovered in STATE and reused across native/PWA with full source/provenance; initial temporary desktop-icon substitution superseded. Native gallery errors retained; New Batch permits recovery after full/expired batch. PWA empty retry disabled; observed route refresh and image-object-URL cleanup included.
+- Final local checks: desktop production build PASS; PWA production build PASS;12 crypto/service/two-photo/replay/job-adapter checks PASS;6 existing Link checks PASS;5 Rust Link/native validation/QR/trust checks PASS. API fixture test verifies real adapter parses backend SSE; it does not run GPU inference.
+- Browser evidence: production PWA Home/Settings/Transfers navigation and missing-service recoverable error verified. Isolated actual broker/crypto/WebRTC test PASS: SAS approval, authenticated ping,600000+450000-byte synthetic files compared exactly, revoke. Observed direct_p2p on one computer; no cellular/native validation implied. Temporary QA servers/tabs are being closed; no desktop/API/model restart.
+- GitHub artifacts verified and downloaded to output/verification/companion-light-20261023: PWA run39875729472 atd318bc5 (all manifest icons/no maps); iOS run39875729385 atd318bc5 (Payload/app, arm64 Mach-O, bundle ID, Assets.car; unsigned); Android run39875646595 at69aad0d (manifest/dex/resources; debug signed by Gradle, latest Android source). Native packages were inspected, not executed. artifact-verification.json records hashes.
+- CI contract/service checks run39875729444 PASS. First iOS/Android failures were corrected, rather than presented as signing blockers. Apple signing/provisioning remains required to install the unsigned IPA.
+- Pages workaround completed within authorized public PWA deployment: created public mrgrumpypug/Genie3D-Companion-Pages containing only the reviewed compiled artifact/no source maps/credentials, commit55620e4. Original Companion source repo stays private. Pages API build `built`, public URL HTTP200, actual browser UI loads with no captured errors. URL: https://mrgrumpypug.github.io/Genie3D-Companion-Pages/ . Future source-workflow artifacts require an authenticated maintainer publish; no new broad CI credential created.
+- Current external blocker: no reachable public signaling/pairing service. Former Fly default DNS fails; dead default removed from desktop/PWA. Native build variable absent. Public site deliberately reports missing pairing configuration. QR uppercase-code UI is implemented but needs a real service-issued code; no fake offline success or free-hosting promise.
+- Unrun acceptance: physical iOS/Android install/scanner/gallery, phone-to-desktop cellular/NAT traversal, real GPU generation/status through phone, and native PWA/iOS visual comparison. No TURN guarantee or mandatory paid Render introduced. Desktop API/model processes were not restarted.
+- Context check executed: reports existing shared source drift/index staleness including this phone work and unrelated parallel UI/backend edits. No global fingerprint refresh was used to label unrelated work reviewed. Application tests are separate evidence.
+
+## Next action / handoff
+
+Provide/approve a reachable HTTPS signaling deployment (no customer Docker needed),
+configure service URL and allowed PWA/Tauri origins, rebuild the existing workflows,
+then publish their new compiled PWA artifact to the public Pages repository. Sign
+and install the IPA, install the debug APK, and test both Wi-Fi and physical cellular
+pairing/transfer/generation with the updated desktop source. Confirm installed local
+models and available memory before real generation. Hosting choice/account remains
+required; no service was provisioned or purchased. Keep all previous implementations
+and the independent archives. Do not reuse the old precomputed App index patch.

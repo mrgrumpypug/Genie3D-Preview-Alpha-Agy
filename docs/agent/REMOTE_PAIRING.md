@@ -55,15 +55,21 @@ from docs/design/companion-v2-icons (copied with provenance into Companion packa
 
 Companion source is published in private mrgrumpypug/Genie3D-Companion/main. Existing
 GitHub workflows build a static PWA archive, unsigned iOS IPA and Android debug APK.
-A successful build is not a public deployment or signed iPhone installation.
+The PWA is publicly deployed at
+https://mrgrumpypug.github.io/Genie3D-Companion-Pages/ (HTTP200 and browser UI verified).
+The separate public Pages repository contains compiled assets only; original source
+visibility stays private. Existing private workflow builds the artifact, then an
+authenticated maintainer publishes it to the public repository's Pages main branch.
+No cross-repository token is installed. Native builds are not signed iPhone installs.
 
 Verified October23 blockers:
 - The earlier default genie3d-pair.fly.dev hostname does not resolve. The unavailable
   default was removed. No production pairing endpoint has been configured or proven.
 - GitHub Pages creation returnedHTTP422: current account plan does not support Pages
   for this private repository. Visibility was preserved; no paid hosting provisioned.
-- Pages deploy is ready behind GENIE_PAGES_ENABLED=true after Pages is provisioned.
-  Configure the public GENIE_PAIRING_SERVICE_URL repository variable before builds.
+- Private-source Pages deployment remains gated behind GENIE_PAGES_ENABLED. Public
+  compiled-artifact Pages deployment is live via the separate public repository.
+  Configure GENIE_PAIRING_SERVICE_URL before enabling public code pairing.
 - IPA is unsigned: Apple signing/provisioning is required before device installation.
 
 No mandatory Render deployment or customer Docker installation is introduced.
