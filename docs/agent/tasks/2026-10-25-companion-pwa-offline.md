@@ -53,3 +53,5 @@ Verify GitHub build/deployment and exact live JS hash, then ask user to reload e
 - Published source d51a1744575c878f02232032342c76bf31e20599; Pages artifact index-B-w7GGmQ.js pushed, live check pending. Need phone's newly visible reason to identify remaining cause; do not claim fixed from desktop fixture alone.
 
 - Diagnostics release verified live: Pages80000fdb1a789c92234d32305cc8eda7918b9887 serves index-B-w7GGmQ.js with exact tested SHA256 and connectioncheck2 marker. GitHub PWA40165255347 and integration40165255295 SUCCESS. Await phone error text after Check connection again; physical issue remains open.
+
+- User screenshot now shows Connected Direct P2P over4G, two completed photo receipts and one upload in progress. Phone transfer success is user evidence for this route; original same-Wi-Fi path was not separately reconfirmed. Follow-up task2026-10-25-companion-transfer-controls handles new queue UX request.

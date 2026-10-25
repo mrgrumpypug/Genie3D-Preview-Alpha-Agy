@@ -161,6 +161,12 @@ export class RemoteDesktop {
         data: new Uint8Array(value.size), offset: 0, seen: at });
       return { accepted: true };
     }
+    if (value.type === 'cancel_transfer') {
+      if (typeof value.transfer !== 'string' || value.transfer.length > 80) throw new Error('Invalid transfer.');
+      const active = this.transfers.get(device);
+      if (active?.id === value.transfer) this.transfers.delete(device);
+      return { cancelled: true, transfer: value.transfer };
+    }
     const transfer = this.transfers.get(device);
     if (!transfer || transfer.id !== value.transfer) throw new Error('Transfer expired. Send the photo again.');
     transfer.seen = at;
