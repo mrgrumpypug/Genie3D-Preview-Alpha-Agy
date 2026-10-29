@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Genie3D · Animation Lab</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div class="identity"><span class="mark" aria-hidden="true">◇</span><div><strong>Genie3D <span> / Animation Lab</span></strong><small>Reference generation · waving square field</small></div></div>
+    <span class="badge">ISOLATED PLAYGROUND</span>
+  </header>
+  <main>
+    <section class="workspace" aria-label="Animation preview">
+      <div class="toolbar"><div class="transport"><button id="play">Pause</button><button id="restart">Restart</button><button id="step">Step 1 frame</button></div><label class="compare"><input id="compare" type="checkbox"> Compare original</label></div>
+      <div class="stage-area"><div id="stages">
+        <figure id="draft-stage"><figcaption><span class="live-dot"></span> YOUR DRAFT <span id="dimensions"></span></figcaption><canvas id="draft" aria-label="Your adjustable animation"></canvas><div class="preview-label" hidden>Generating reference image<span>Imagining the details</span></div></figure>
+        <figure id="original-stage" hidden><figcaption>ORIGINAL SETTINGS <span>Frozen baseline</span></figcaption><canvas id="original" aria-label="Animation with original settings"></canvas></figure>
+      </div></div>
+      <div class="timeline"><label for="time">Time</label><input id="time" type="range" min="0" max="60" step="0.01" value="0"><output id="time-value">0.00s</output></div>
+      <div class="view-options"><label>Preview size <select id="size"><option value="fluid">Fill workspace</option><option value="square">Square · 1:1</option><option value="wide">Landscape · 16:9</option><option value="portrait">Portrait · 9:16</option></select></label><label><input id="show-label" type="checkbox"> Show loading text</label><button id="snapshot">Save PNG</button></div>
+      <p class="hint">Move your pointer across the field to explore the spotlight. Pause and scrub to inspect a moment.</p>
+      <div id="motion-note" hidden>Reduced motion is enabled. Preview starts paused; press Play to animate.</div>
+      <div class="safety-note"><span aria-hidden="true">◇</span><p><strong>A space to experiment.</strong> Changes stay in this lab. Export a preset when you love it; applying it to Genie3D is a separate step.</p></div>
+    </section>
+    <aside aria-label="Animation controls">
+      <div class="panel-heading"><div><small>MAKE IT YOURS</small><h1>Shape the motion</h1></div><button id="reset" title="Restore original animation settings">Reset</button></div>
+      <label class="preset-label">Starting point <select id="preset"><option value="original">Original</option><option value="calm">Slow current</option><option value="electric">Electric</option><option value="minimal">Quiet grid</option><option value="custom" disabled>Custom draft</option></select></label>
+      <div id="controls"></div>
+      <section class="saved"><h2>Your presets</h2><div class="save-row"><input id="preset-name" aria-label="Preset name" placeholder="Name this version" maxlength="80"><button id="save">Save</button></div><div id="saved-list"></div><div class="file-actions"><button id="export">Export JSON</button><button id="import">Import JSON</button><input id="file" type="file" accept="application/json,.json" hidden></div><p>Draft and named presets save automatically in this browser. Export JSON to keep a portable copy.</p></section>
+      <p id="status" role="status" aria-live="polite">Ready to explore.</p>
+    </aside>
+  </main>
+  <script type="module" src="./lab.mjs"></script>
+</body>
+</html>
