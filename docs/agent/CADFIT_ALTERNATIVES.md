@@ -2,6 +2,8 @@
 
 Research/proposal, 2026-11-06. Owner: Codex. [Task](tasks/2026-11-06-cadfit-alternatives.md). No replacement engine implemented or benchmarked.
 
+Follow-up: [Surface finish implementation/reuse plan](SURFACE_RECONSTRUCTION_PLAN.md) incorporates the user's shaded editable control-wireframe requirement, precision tools, generation-settings toggle and source-inspected ArtCraft/CADCraft, Truck, Instant Meshes and quadfit reuse. It supersedes the earlier entry-point and custom-stack assumptions.
+
 ## Interpretation and recommendation
 
 The user describes a whole-model surface finishing engine: infer geometric structure, replace imperfect geometry with controlled mathematical surfaces, and regenerate the model. This is surface reverse engineering with geometric regularization. Every surface participates, including freeform areas; primitive detection alone is insufficient.
