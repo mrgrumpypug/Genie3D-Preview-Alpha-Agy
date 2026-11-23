@@ -53,14 +53,13 @@ def check_memory_availability(manifest: dict, memory_snapshot: Optional[dict] = 
     Evaluates dynamic recommendation state for a specific model manifest:
     1. Comfortable: Measured peak leaves > 500-750MB VRAM headroom.
     2. Tight: Expected to run, but prompts user to close GPU-heavy apps if allocation fails.
-    3. Offloaded: Runs using system RAM (reduced speed) without causing paging.
-    4. Unsupported: Predicted peak exceeds safe VRAM + RAM budgets.
+    3. Offloaded: Supports CPU/system-RAM execution; OS paging is allowed.
+    4. Unsupported: GPU/adapter support is insufficient. Host RAM is telemetry.
     """
     snap = memory_snapshot or get_system_memory_snapshot()
     hw_profile = manifest.get("hardware_profile", {})
 
     tested_vram = float(hw_profile.get("tested_vram_mb", hw_profile.get("estimated_vram_mb", 4000)))
-    tested_ram = float(hw_profile.get("tested_ram_mb", hw_profile.get("estimated_ram_mb", 8000)))
     cpu_offload = hw_profile.get("cpu_offload", "none")
 
     vram_free = snap["vram_free_mb"]
@@ -69,7 +68,6 @@ def check_memory_availability(manifest: dict, memory_snapshot: Optional[dict] = 
 
     vram_headroom = vram_free - tested_vram
 
-    minimum_ram = hw_profile.get("minimum_ram_mb", 0)
     unavailable = manifest.get("availability", {}).get("state") == "UNAVAILABLE"
     if unavailable:
         return {
@@ -79,32 +77,15 @@ def check_memory_availability(manifest: dict, memory_snapshot: Optional[dict] = 
             "free_vram_mb": vram_free, "free_ram_mb": ram_free,
         }
 
-    if ram_free < minimum_ram:
-        return {
-            "status": "Unsupported",
-            "status_message": f"At least {minimum_ram / 1024:.1f} GiB free RAM is required. Close memory-heavy apps and retry.",
-            "headroom_vram_mb": round(vram_headroom, 1),
-            "free_vram_mb": vram_free, "free_ram_mb": ram_free,
-        }
-
     # If no CUDA GPU is detected or VRAM is 0
     if vram_total <= 0:
-        if ram_free >= (tested_ram * 0.5):
-            return {
-                "status": "Offloaded",
-                "status_message": "Running on CPU / System RAM (slow).",
-                "headroom_vram_mb": 0.0,
-                "free_vram_mb": 0.0,
-                "free_ram_mb": ram_free,
-            }
-        else:
-            return {
-                "status": "Unsupported",
-                "status_message": "Insufficient RAM for CPU execution.",
-                "headroom_vram_mb": 0.0,
-                "free_vram_mb": 0.0,
-                "free_ram_mb": ram_free,
-            }
+        return {
+            "status": "Offloaded",
+            "status_message": "Running on CPU / System RAM (slow).",
+            "headroom_vram_mb": 0.0,
+            "free_vram_mb": 0.0,
+            "free_ram_mb": ram_free,
+        }
 
     # 1. Comfortable: measured peak leaves > 600MB VRAM headroom (spec: > 500-750MB)
     if vram_headroom >= 600:
@@ -116,15 +97,15 @@ def check_memory_availability(manifest: dict, memory_snapshot: Optional[dict] = 
         status = "Tight"
         status_message = "Tight headroom. Close background GPU apps if allocation fails."
 
-    # 3. Offloaded: VRAM is insufficient, but system RAM is available and model supports selective offload
-    elif cpu_offload in ["selective", "sequential", "model"] and ram_free >= tested_ram:
+    # 3. Offloaded: VRAM is insufficient and the model supports selective offload.
+    elif cpu_offload in ["selective", "sequential", "model"]:
         status = "Offloaded"
         status_message = "Runs using system RAM offloading (reduced speed)."
 
-    # 4. Unsupported: Predicted peak exceeds safe VRAM + RAM budgets
+    # 4. Unsupported: no supported GPU/offload strategy.
     else:
         status = "Unsupported"
-        status_message = "Predicted peak exceeds safe VRAM + RAM budgets."
+        status_message = "Insufficient GPU capacity and no supported offload strategy."
 
     return {
         "status": status,
@@ -141,33 +122,8 @@ def wait_for_memory_availability(
     timeout_seconds: float = 2.0,
     poll_interval_seconds: float = 0.2,
 ) -> dict:
-    """Allow an in-process model unload to become visible to the OS.
-
-    Large CPU-offloaded pipelines release several gigabytes at once. On Windows,
-    ``virtual_memory().available`` can briefly retain the pre-unload value while
-    those pages are being returned. A single immediate sample therefore rejects
-    the first reroll even though the cleanup it just performed made the request
-    safe. Only the available-RAM guard is retried; unavailable models and other
-    unsupported hardware decisions still fail immediately.
-    """
-    result = check_memory_availability(manifest)
-    minimum_ram = float(manifest.get("hardware_profile", {}).get("minimum_ram_mb", 0))
-    explicitly_unavailable = manifest.get("availability", {}).get("state") == "UNAVAILABLE"
-    if (
-        explicitly_unavailable
-        or result.get("status") != "Unsupported"
-        or not minimum_ram
-        or float(result.get("free_ram_mb", 0)) >= minimum_ram
-    ):
-        return result
-
-    deadline = time.monotonic() + max(0.0, timeout_seconds)
-    while time.monotonic() < deadline:
-        time.sleep(min(poll_interval_seconds, max(0.0, deadline - time.monotonic())))
-        result = check_memory_availability(manifest)
-        if result.get("status") != "Unsupported" or float(result.get("free_ram_mb", 0)) >= minimum_ram:
-            break
-    return result
+    """Compatibility entry point: host-RAM snapshots never delay admission."""
+    return check_memory_availability(manifest)
 
 
 def get_all_preflight_statuses(active_model_id: str = "flux2-klein-4b") -> dict:

@@ -17,8 +17,12 @@ export interface ReviewPreview {
   sourceHeight: number;
 }
 
+const reviewKeys = new WeakMap<File, string>();
+let nextReviewKey = 0;
 export function subjectReviewKey(file: File): string {
-  return `${file.name}\u0000${file.size}\u0000${file.lastModified}`;
+  let key = reviewKeys.get(file);
+  if (!key) { key = `review-${++nextReviewKey}`; reviewKeys.set(file, key); }
+  return key;
 }
 
 export function priorReviewsComplete(reviews: SubjectReview[], activeIndex: number): boolean {

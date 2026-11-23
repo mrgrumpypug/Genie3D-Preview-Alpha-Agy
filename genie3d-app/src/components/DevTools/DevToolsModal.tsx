@@ -47,7 +47,6 @@ const CollapsibleDropdown: React.FC<CollapsibleDropdownProps> = ({
           padding: '9px 12px',
           background: isOpen ? 'rgba(30, 41, 59, 0.6)' : 'rgba(30, 41, 59, 0.3)',
           border: 'none',
-          borderBottom: isOpen ? '1px solid rgba(148, 163, 184, 0.15)' : 'none',
           cursor: 'pointer',
           color: '#F1F5F9',
           textAlign: 'left',
@@ -240,6 +239,9 @@ export const DevToolsModal: React.FC = () => {
     setDevModalOpen,
     legacyGeneration,
     setLegacyGeneration,
+    experimentalDocumentDock, setExperimentalDocumentDock,
+    showBatchCornerButton,
+    setShowBatchCornerButton,
     activeMethod,
     setActiveMethod,
     brushRadius,
@@ -440,7 +442,6 @@ export const DevToolsModal: React.FC = () => {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderBottom: '1px solid rgba(148, 163, 184, 0.15)',
             paddingBottom: 10,
             marginBottom: 12,
             cursor: isDragging ? 'grabbing' : 'grab',
@@ -558,11 +559,25 @@ export const DevToolsModal: React.FC = () => {
         {/* Collapsible Dropdown List */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
 
+          <fieldset style={{ margin: 0, padding: '10px 12px', border: '1px solid rgba(148, 163, 184, .18)', borderRadius: 8 }}>
+            <legend style={{ color: '#cbd5e1', fontSize: 12, fontWeight: 600, padding: '0 4px' }}>UI toggles</legend>
+            <label style={{ display: 'block', color: '#cbd5e1', fontSize: 12, marginBottom: 12 }}>
+              <input type="checkbox" checked={experimentalDocumentDock} onChange={event => setExperimentalDocumentDock(event.target.checked)} />
+              Experimental Document Dock
+            </label>
+            <label style={{ color: '#cbd5e1', fontSize: 12 }}>
+              <input type="checkbox" checked={showBatchCornerButton}
+                onChange={event => setShowBatchCornerButton(event.target.checked)} />
+              Show corner Batch processing button
+              <span style={{ display: 'block', color: '#94a3b8', marginTop: 4 }}>Hidden by default. Batch processing is always available in Connections. Changes apply for this session only.</span>
+            </label>
+          </fieldset>
+
           <label style={{ color: '#cbd5e1', fontSize: 12 }}>
             <input type="checkbox" checked={legacyGeneration}
               onChange={event => setLegacyGeneration(event.target.checked)} />
             Show legacy generation architectures and candidate inspection
-            <span style={{ display: 'block', color: '#94a3b8', marginTop: 4 }}>Normal generation uses Hunyuan3D 2.1 for one image and Fusion 2.5 for multiple images. Legacy options are enabled for this session only.</span>
+            <span style={{ display: 'block', color: '#94a3b8', marginTop: 4 }}>Legacy options are shown by default for now. Changes to this setting apply for this session only.</span>
           </label>
 
           <label style={{ color: '#cbd5e1', fontSize: 12 }}>

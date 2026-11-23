@@ -375,7 +375,6 @@ export const SendToSlicerPane: React.FC<SendToSlicerPaneProps> = ({ onClose, onL
               padding: '10px 14px',
               background: isExportSettingsOpen ? 'rgba(30, 41, 59, 0.5)' : 'transparent',
               border: 'none',
-              borderBottom: isExportSettingsOpen ? '1px solid rgba(51, 65, 85, 0.4)' : 'none',
               cursor: 'pointer',
               textAlign: 'left',
               userSelect: 'none',
@@ -553,7 +552,6 @@ export const SendToSlicerPane: React.FC<SendToSlicerPaneProps> = ({ onClose, onL
           justifyContent: 'flex-end',
           gap: 14,
           padding: '14px 32px 18px 32px',
-          borderTop: '1px solid rgba(51, 65, 85, 0.4)',
           background: 'rgba(10, 15, 30, 0.98)',
         }}
       >

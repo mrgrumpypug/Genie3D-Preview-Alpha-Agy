@@ -1,0 +1,26 @@
+{
+  "schema": "genie.bounded-detail-edit-profile",
+  "version": 1,
+  "id": "stage5i-corotational-detail-v1",
+  "transport": "native-corotational-source-detail-parent-anchor",
+  "operations": [
+    "identity",
+    "translate",
+    "rotate",
+    "handle"
+  ],
+  "parent_revision": 0,
+  "revision": 1,
+  "maximum_control_displacement_extent_fraction": 0.0005,
+  "maximum_rotation_radians": 0.0001,
+  "maximum_tangent_stretch_deviation": 0.01,
+  "maximum_frame_rotation_radians": 0.01,
+  "minimum_rest_area_extent_squared_fraction": 1e-12,
+  "minimum_tangent_sine": 0.0001,
+  "minimum_visible_edit_extent_fraction": 1e-08,
+  "registered_translation_extent_fraction": 0.0001,
+  "registered_handle_extent_fraction": 5e-05,
+  "registered_rotation_radians": 0.0001,
+  "segment_policy": "require-full-edit-no-damping",
+  "scope": "Offline single-edit proposals on the same four retained sources;3newedit variants plusidentity each. No fresh shape/noise, general editing, real-quality, interactive editor or product approval. Scoped immutable verified Session cache; no host-RAM guard."
+}

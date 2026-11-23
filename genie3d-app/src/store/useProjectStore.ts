@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { useProjectLibraryStore } from './useProjectLibraryStore';
 import { useMediaLibraryStore } from './useMediaLibraryStore';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { cutterProjectMetadata, CUTTER_IMAGE_ROLES, restoreCutterProject } from '../features/cookie-cutter/project';
+import type { CutterProject } from '../features/cookie-cutter/project';
 
 function slicerPreferences(): { paths: Record<string, string>; preferred?: string } {
   try {
@@ -20,6 +22,36 @@ async function fetchAsset(url: string): Promise<Blob> {
   const blob = await response.blob();
   if (!blob.size) throw new Error('A project asset is empty. The project has not been saved.');
   return blob;
+}
+
+export async function sameSelection(a: Blob | undefined, b: Blob): Promise<boolean> {
+  if (!a) return false;
+  if (a === b) return true;
+  if (a.size === b.size) {
+    const [left, right] = await Promise.all([a.arrayBuffer(), b.arrayBuffer()]);
+    const bytes = new Uint8Array(right);
+    if (new Uint8Array(left).every((byte, i) => byte === bytes[i])) return true;
+  }
+  // PNG encoders may differ even when the selected subject pixels are identical.
+  if (typeof createImageBitmap === 'undefined' || typeof document === 'undefined') return false;
+  const images: ImageBitmap[] = [];
+  try {
+    images.push(await createImageBitmap(a));
+    images.push(await createImageBitmap(b));
+    const [left, right] = images;
+    if (left.width !== right.width || left.height !== right.height) return false;
+    const canvas = document.createElement('canvas');
+    canvas.width = left.width; canvas.height = left.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(left, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(right, 0, 0);
+    const other = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] !== other[i]) return false;
+    return true;
+  } catch { return false; }
+  finally { images.forEach(image => image.close()); }
 }
 
 export type HubNav =
@@ -105,6 +137,13 @@ export interface ProjectSourceAsset {
   byteSize: number;
 }
 
+export interface PhotoReview {
+  id: string;
+  source: File;
+  selectedFile?: File;
+  manual: boolean;
+}
+
 export interface ProjectStoreState {
   // Hub visibility & active pane
   isHubOpen: boolean;
@@ -114,6 +153,9 @@ export interface ProjectStoreState {
   setHubNav: (nav: HubNav) => void;
 
   // Project document metadata & revisions
+  documentSessionId: string;
+  cutterProject: CutterProject | null;
+  updateCutterProject: (project: CutterProject) => void;
   projectName: string;
   isCustomName?: boolean;
   projectFilePath: string;
@@ -131,6 +173,8 @@ export interface ProjectStoreState {
   activeMeshId: string | null;
   sourceAsset: ProjectSourceAsset | null;
   multiFiles: File[] | null;
+  photoReviews: PhotoReview[];
+  setPhotoSelection: (source: File, selected: File, manual: boolean) => Promise<void>;
   conceptIterations: ConceptIteration[];
   meshVersions: MeshVersion[];
   sculptEditsCount: number;
@@ -182,9 +226,14 @@ export interface ProjectStoreState {
   // Close protection (CloseGuard)
   isCloseGuardOpen: boolean;
   closeGuardReason: string;
+  closeGuardMode: 'save' | 'stop-work';
   pendingCloseAction: (() => void) | null;
   openCloseGuard: (reason?: string, onConfirmClose?: () => void) => void;
-  closeCloseGuard: () => void;
+  closeCloseGuard: (confirmed?: boolean) => void;
+  closeGuardCancelled: (() => void) | null;
+  preserveEditor: (() => Promise<void>) | null;
+  actionPending: boolean;
+  requestAction: (reason: string | undefined, action: () => void | Promise<void>) => Promise<boolean>;
 
   // Actions
   setProjectName: (name: string, isCustom?: boolean) => void;
@@ -205,7 +254,7 @@ export interface ProjectStoreState {
   updateMeshPreview: (id: string, previewUrl: string) => void;
   updateMeshCamera: (id: string, camera: MeshCameraState) => void;
   snapshotMesh: (id: string, blob: Blob) => void;
-  updateConceptMask: (id: string, maskBlob: Blob, maskUrl: string, revision?: number) => void;
+  updateConceptMask: (id: string, maskBlob: Blob, maskUrl: string, revision?: number, edited?: boolean) => void;
   setSourceAsset: (asset: Partial<ProjectSourceAsset> | null) => void;
   setMultiFiles: (files: File[] | null, options?: { restored?: boolean }) => void;
   recordConceptIteration: (blob: Blob, url: string, prompt?: string, view_plan?: Record<string, any>, sourceKind?: ConceptSourceKind) => void;
@@ -270,7 +319,9 @@ const DEFAULT_SLICERS: SlicerInfo[] = [
 
 let exportAbortController: AbortController | null = null;
 
-export const useProjectStore = create<ProjectStoreState>((set, get) => ({
+// A background project owns its own actions/get/set closures. Copying actions
+// from the visible store would let late results mutate a different document.
+export const createProjectStore = () => create<ProjectStoreState>((set, get) => ({
   // Hub
   isHubOpen: false,
   hubNav: 'save_project',
@@ -292,6 +343,19 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   },
 
   // Project document metadata
+  documentSessionId: crypto.randomUUID(),
+  cutterProject: null,
+  updateCutterProject: (project) => set(state => {
+    const previous = state.cutterProject;
+    const changed = !previous || JSON.stringify(cutterProjectMetadata(previous)) !== JSON.stringify(cutterProjectMetadata(project))
+      || CUTTER_IMAGE_ROLES.some(role => previous.images[role]?.blob !== project.images[role]?.blob);
+    if (!changed) return {};
+    const meaningful = previous ? JSON.stringify({ ...cutterProjectMetadata(previous), editor: undefined }) !== JSON.stringify({ ...cutterProjectMetadata(project), editor: undefined })
+      || CUTTER_IMAGE_ROLES.some(role => previous.images[role]?.blob !== project.images[role]?.blob)
+      : project.design.points.length > 0 || !!project.images.original;
+    return { cutterProject: project, ...(previous?.design.name !== project.design.name ? { projectName: project.design.name } : {}),
+      ...(meaningful ? { currentRevision: state.currentRevision + 1, isDirty: true } : {}) };
+  }),
   projectName: 'Untitled project',
   isCustomName: false,
   projectFilePath: '',
@@ -309,6 +373,16 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   activeMeshId: null,
   sourceAsset: null,
   multiFiles: null,
+  photoReviews: [],
+  setPhotoSelection: async (source, selected, manual) => {
+    const previous = get().photoReviews.find(item => item.source === source);
+    if (!previous) return;
+    const equal = await sameSelection(previous.selectedFile, selected);
+    if (get().photoReviews.find(item => item.id === previous.id) !== previous) return;
+    set(state => ({ photoReviews: state.photoReviews.map(item => item.id === previous.id
+      ? { ...item, selectedFile: selected, manual: item.manual || (manual && !equal) } : item) }));
+    if (manual && !equal) get().incrementRevision();
+  },
   conceptIterations: [],
   meshVersions: [],
   sculptEditsCount: 0,
@@ -361,14 +435,37 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   // Close Guard
   isCloseGuardOpen: false,
   closeGuardReason: 'You have unsaved changes.',
+  closeGuardMode: 'save',
   pendingCloseAction: null,
+  closeGuardCancelled: null,
+  preserveEditor: null,
+  actionPending: false,
+  requestAction: async (reason, action) => {
+    if (get().isSaving || get().isCloseGuardOpen || get().actionPending) return false;
+    set({ actionPending: true, saveError: null });
+    try {
+      await get().preserveEditor?.();
+      if (!get().isDirty) { await action(); return true; }
+      return await new Promise<boolean>(resolve => {
+        get().openCloseGuard(reason, () => { void Promise.resolve().then(action).then(() => resolve(true), error => {
+          set({ saveError: String(error) }); resolve(false);
+        }); });
+        set({ closeGuardCancelled: () => resolve(false) });
+      });
+    } catch (error) { set({ saveError: String(error) }); return false; }
+    finally { set({ actionPending: false }); }
+  },
   openCloseGuard: (reason, onConfirmClose) =>
     set({
       isCloseGuardOpen: true,
+      closeGuardMode: 'save',
       closeGuardReason: reason || `You have unsaved changes in "${get().projectName}".`,
       pendingCloseAction: onConfirmClose || null,
     }),
-  closeCloseGuard: () => set({ isCloseGuardOpen: false, pendingCloseAction: null }),
+  closeCloseGuard: (confirmed = false) => {
+    if (!confirmed) get().closeGuardCancelled?.();
+    set({ isCloseGuardOpen: false, pendingCloseAction: null, closeGuardCancelled: null, closeGuardMode: 'save' });
+  },
 
   // Setters
   setProjectName: (name, isCustom = true) => {
@@ -485,19 +582,19 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     return { meshVersions: state.meshVersions.map(mesh => mesh.id === id
       ? { ...mesh, editedBlob: blob, editedUrl: URL.createObjectURL(blob) } : mesh) };
   }),
-  updateConceptMask: (id, maskBlob, maskUrl, revision) => set((state) => {
+  updateConceptMask: (id, maskBlob, maskUrl, revision, edited = true) => set((state) => {
+    const previous = state.conceptIterations.find(c => c.id === id);
+    if (!previous || previous.maskBlob === maskBlob) return {};
     const updated = state.conceptIterations.map(c => 
       c.id === id 
         ? { ...c, maskBlob, maskUrl, maskRevision: revision ?? ((c.maskRevision || 0) + 1) }
         : c
     );
-    return { conceptIterations: updated, currentRevision: state.currentRevision + 1, isDirty: true };
+    return { conceptIterations: updated, ...(edited ? { currentRevision: state.currentRevision + 1, isDirty: true } : {}) };
   }),
   setSourceAsset: (asset) =>
     set((state) => ({
       sourceAsset: asset ? { ...state.sourceAsset, ...asset } as ProjectSourceAsset : null,
-      currentRevision: state.currentRevision + 1,
-      isDirty: true,
     })),
   setMultiFiles: (files, options) =>
     set((state) => {
@@ -505,9 +602,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       const unchanged = files === previous || Boolean(files && previous && files.length === previous.length
         && files.every((file, index) => file === previous[index]));
       if (unchanged) return {};
-      return options?.restored ? { multiFiles: files } : {
-        multiFiles: files, currentRevision: state.currentRevision + 1, isDirty: true,
-      };
+      const photoReviews = (files || []).map(source => state.photoReviews.find(item => item.source === source)
+        || { id: `photo_${crypto.randomUUID()}`, source, manual: false });
+      const removedPhoto = previous?.some(file => !files?.includes(file));
+      return { multiFiles: files, photoReviews, ...(!options?.restored && removedPhoto
+        ? { currentRevision: state.currentRevision + 1, isDirty: true } : {}) };
     }),
 
   recordConceptIteration: (blob, url, prompt, view_plan, sourceKind) =>
@@ -528,8 +627,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         conceptIterations: updated,
         conceptIterationsCount: updated.length,
         activeConceptId: newIteration.id,
-        currentRevision: state.currentRevision + 1,
-        isDirty: true,
+        ...(effectiveSourceKind === 'generated' ? { currentRevision: state.currentRevision + 1, isDirty: true } : {}),
       };
     }),
 
@@ -574,6 +672,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
 
   clearProjectSession: () =>
     set({
+      documentSessionId: crypto.randomUUID(),
+      cutterProject: null,
       projectName: 'Untitled project',
       isCustomName: false,
       projectFilePath: '',
@@ -584,6 +684,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       activeMeshId: null,
       sourceAsset: null,
       multiFiles: null,
+      photoReviews: [],
       conceptIterations: [],
       meshVersions: [],
       sculptEditsCount: 0,
@@ -708,6 +809,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     const asset = (path: string) => fetchAsset(`${base}/asset?entry=${encodeURIComponent(path)}`);
     try {
       const document = data.project;
+      // Decode every reference before replacing the current document. A failed
+      // import leaves the existing editor and project identity intact.
+      const cutterProject = document.cookie_cutter
+        ? await restoreCutterProject(document.cookie_cutter, asset) : null;
       const concepts: ConceptIteration[] = [];
       for (const entry of document.concepts || []) {
         const blob = await asset(entry.path);
@@ -736,10 +841,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       const loadedMultiFiles: File[] = [];
       if (Array.isArray(document.multi_sources) && document.multi_sources.length > 0) {
         for (const entry of document.multi_sources) {
-          try {
-            const blob = await asset(entry.path);
-            loadedMultiFiles.push(new File([blob], entry.name || entry.path.split('/').pop() || 'photo.png', { type: blob.type || 'image/png' }));
-          } catch {}
+          const blob = await asset(entry.path);
+          loadedMultiFiles.push(new File([blob], entry.name || entry.path.split('/').pop() || 'photo.png', {
+            type: blob.type || 'image/png', lastModified: loadedMultiFiles.length }));
         }
       } else {
         const multiEntries = (data.file_entries || []).filter((e: string) => e.startsWith('multi/') && !e.endsWith('/'));
@@ -751,16 +855,24 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           } catch {}
         }
       }
+      const photoReviews: PhotoReview[] = [];
+      for (const [index, source] of loadedMultiFiles.entries()) {
+        const review = document.photo_review?.items?.[index];
+        const selection = review?.selected_path ? await asset(review.selected_path) : undefined;
+        photoReviews.push({ id: review?.id || `photo_${crypto.randomUUID()}`, source, manual: Boolean(review?.manual),
+          selectedFile: selection ? new File([selection], 'subject.png', { type: 'image/png' }) : undefined });
+      }
       await fetch(base, { method: 'DELETE' }).catch(() => {});
       released = true;
       // Replace the document only after every referenced asset has been read successfully.
-      set({ projectName: document.name || file.name.replace(/\.genie3d$/i, ''), isCustomName: true, projectFilePath: '',
+      set({ documentSessionId: crypto.randomUUID(), cutterProject, projectName: document.name || file.name.replace(/\.genie3d$/i, ''), isCustomName: true, projectFilePath: '',
         currentRevision: document.revision || 0, savedRevision: document.revision || 0,
         isDirty: false, saveError: null, saveSuccessFeedback: false,
         conceptIterations: concepts, meshVersions: meshes, conceptIterationsCount: concepts.length, meshVersionsCount: meshes.length,
         activeConceptId: document.active_concept_id, activeMeshId: document.active_mesh_id,
         sourceAsset: source ? { blob: source, url: urlFor(source), byteSize: source.size, prompt: document.prompt } : null,
         multiFiles: loadedMultiFiles.length > 0 ? loadedMultiFiles : null,
+        photoReviews,
         sculptHistoryRaw: history, sculptHistoryBytes: history ? new Blob([history]).size : 0,
         sculptEditsCount: history ? history.split('\n').filter(Boolean).length : 0,
         activeMeshBlobSupplier: null, collisionWarning: null, suggestedSaveName: null });
@@ -814,6 +926,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       const destPath = `${targetFolder}\\.autosave\\autosave.genie3d`;
 
       const fd = new FormData();
+      if (state.includeSourcePrompt && state.photoReviews.length) {
+        const response = await fetch('http://127.0.0.1:8765/project/format');
+        if (!response.ok || (await response.json()).capabilities?.photo_review !== 1) return;
+        for (const review of state.photoReviews) fd.append('multi_selection_files', review.selectedFile || new Blob(), 'selection.png');
+      }
       fd.append('destination_path', destPath);
       fd.append('name', state.projectName || 'Autosave');
       fd.append('prompt', state.sourceAsset?.prompt || '');
@@ -852,6 +969,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         revision: state.currentRevision,
         active_concept_id: state.activeConceptId,
         active_mesh_id: state.activeMeshId,
+        photo_review: state.includeSourcePrompt && state.photoReviews.length ? { schema_version: 1,
+          items: state.photoReviews.map((item, source_index) => ({ id: item.id, source_index, manual: item.manual })) } : undefined,
         concepts: state.includeConceptIterations ? state.conceptIterations.map(c => ({
           id: c.id, prompt: c.prompt, view_plan: c.view_plan, timestamp: c.timestamp, mask_revision: c.maskRevision,
         })) : [],
@@ -873,6 +992,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
 
   saveProject: async (isSaveAs = false) => {
     if (get().isSaving) return false;
+    set({ isSaving: true, saveError: null, saveSuccessFeedback: false });
+    try { await get().preserveEditor?.(); }
+    catch (error) { set({ isSaving: false, saveError: String(error) }); return false; }
     const {
       projectName,
       suggestedSaveName,
@@ -890,6 +1012,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       activeMeshId,
       currentRevision: snapshotRevision,
       activeMeshBlobSupplier,
+      photoReviews,
+      multiFiles: multi,
+      cutterProject,
+      documentSessionId: snapshotSession,
+      projectFilePath,
     } = get();
 
     set({ isSaving: true, saveError: null, saveSuccessFeedback: false });
@@ -900,8 +1027,9 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         : projectName;
 
       let targetPath = `${projectPath}\\${effectiveName}.genie3d`;
+      if (cutterProject && !isSaveAs && projectFilePath) targetPath = projectFilePath;
 
-      if (isTauri() && (isSaveAs || !projectPath)) {
+      if (isTauri() && (isSaveAs || !projectPath || (cutterProject && !projectFilePath))) {
         const chosen = await invoke<string | null>('pick_save_path', {
           defaultName: effectiveName,
           extension: 'genie3d',
@@ -917,8 +1045,18 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
 
       // Older backends silently ignore unknown multipart fields; check before any write.
       const formatResponse = await fetch('http://127.0.0.1:8765/project/format');
-      if (!formatResponse.ok || (await formatResponse.json()).format_version !== 2) {
+      const format = formatResponse.ok ? await formatResponse.json() : null;
+      if (format?.format_version !== 2) {
         throw new Error('Restart the backend to save complete generation history. No project was overwritten.');
+      }
+      if (cutterProject && format.capabilities?.cookie_cutter !== 1) {
+        throw new Error('The backend needs the cookie cutter project update. Save your design JSON for now; no project was overwritten.');
+      }
+      if (includeSourcePrompt && photoReviews.some(item => item.selectedFile) && format.capabilities?.photo_review !== 1) {
+        throw new Error('Restart the backend to save photo subject selections. No project was overwritten.');
+      }
+      if (includeMeshVersions && meshVersions.some(mesh => mesh.generation?.surface_document === true) && format.capabilities?.surface_controls !== 1) {
+        throw new Error('Restart the updated backend to save editable surface controls. No project was overwritten.');
       }
 
       // Package real assets via FastAPI /project/save
@@ -935,11 +1073,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       if (includeSourcePrompt && sourceBlob) {
         fd.append('source_image', sourceBlob, 'original.png');
       }
-      const multi = get().multiFiles;
       if (includeSourcePrompt && multi && multi.length > 0) {
         for (const file of multi) {
           fd.append('multi_files', file, file.name);
         }
+        for (const review of photoReviews) fd.append('multi_selection_files', review.selectedFile || new Blob(), 'selection.png');
       }
       if (includeConceptIterations) {
         for (const [idx, concept] of conceptIterations.entries()) {
@@ -960,8 +1098,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       }
       fd.append('project_state_json', JSON.stringify({
         revision: snapshotRevision,
+        cookie_cutter: cutterProject ? cutterProjectMetadata(cutterProject) : undefined,
         active_concept_id: activeConceptId,
         active_mesh_id: activeMeshId,
+        photo_review: includeSourcePrompt && photoReviews.length ? { schema_version: 1,
+          items: photoReviews.map((item, source_index) => ({ id: item.id, source_index, manual: item.manual })) } : undefined,
         concepts: includeConceptIterations ? conceptIterations.map(c => ({
           id: c.id, prompt: c.prompt, view_plan: c.view_plan, timestamp: c.timestamp, mask_revision: c.maskRevision,
         })) : [],
@@ -972,6 +1113,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           camera: m.camera,
         })) : [],
       }));
+      if (cutterProject) for (const role of CUTTER_IMAGE_ROLES) {
+        const image = cutterProject.images[role];
+        if (image) fd.append('cutter_files', image.blob, `${role}.png`);
+      }
       if (includeSculptHistory && sculptHistoryRaw) {
         fd.append('sculpt_history_json', sculptHistoryRaw);
       }
@@ -981,10 +1126,12 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       const result = await saveRes.json();
       if (result.status !== 'ok') throw new Error('The backend did not confirm the project was saved.');
       if (result.manifest?.format_version !== 2) throw new Error('Restart the backend to save complete generation history. This save was not confirmed by the current project format.');
+      if (cutterProject && result.manifest?.required_capabilities?.cookie_cutter !== 1) throw new Error('The backend did not confirm the editable cutter was saved.');
 
       useProjectLibraryStore.getState().remember(result.path || result.file_path || targetPath);
       if (typeof useMediaLibraryStore !== 'undefined' && useMediaLibraryStore?.getState) void useMediaLibraryStore.getState().refresh();
       if (get().recoveredSession) void get().discardAutosavedSession();
+      if (get().documentSessionId !== snapshotSession) { set({ isSaving: false }); return true; }
       set((state) => ({
         projectFilePath: result.path || result.file_path || targetPath,
         projectName: targetPath.split(/[\\/]/).pop()!.replace(/\.genie3d$/i, ''),
@@ -1110,3 +1257,5 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     } catch (error) { set({ exportError: String(error) }); }
   },
 }));
+
+export const useProjectStore = createProjectStore();

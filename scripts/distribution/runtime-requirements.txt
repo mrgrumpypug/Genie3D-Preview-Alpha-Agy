@@ -10,6 +10,7 @@ numpy==2.4.4
 scipy==1.18.0
 scikit-image==0.26.0
 trimesh==5.0.0
+rtree==1.4.1
 pymeshlab==2025.7.post1
 pygltflib==1.16.5
 xatlas==0.0.11

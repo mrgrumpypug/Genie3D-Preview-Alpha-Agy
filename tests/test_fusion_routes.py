@@ -98,7 +98,7 @@ class FusionRouteTests(unittest.TestCase):
                 self.assertEqual(submit.call_args.kwargs['cadfit'], expected)
                 server._active_jobs.pop(response.json()['job_id'], None)
 
-    def _photo_route(self, fusion25=False):
+    def _photo_route(self, fusion25=False, semantic_materials=False, surface_finish=False):
         profiles = [dict(steps=25, guidance=5), dict(steps=60, guidance=7)]
         from genie3d_api import server
         with tempfile.TemporaryDirectory() as directory:
@@ -121,19 +121,25 @@ class FusionRouteTests(unittest.TestCase):
                  patch('genie3d_api.gen_runner.is_busy', return_value=False), \
                  patch('genie3d_api.gen_runner.WEIGHTS_PATH', str(root)), \
                  patch('genie3d_api.fusion_capabilities.texture_requirements', return_value=[]), \
+                 patch('genie3d_api.surfaces.finish.require_runtime',return_value={}), \
                  patch('genie3d_api.server.OUTPUT_DIR', str(root)), \
+                 patch('genie3d_api.server.require_material_backends') as require_materials, \
                  patch('genie3d_api.gen_runner.submit_job', return_value=SimpleNamespace()) as submit:
                 response = self.client.post('/reconstruct', files=uploads,
-                    data={'model_id': 'genie-fusion', 'seed': '73', 'generate_texture': 'true', 'cadfit': 'true', 'reconstruction_id': previous, 'fusion25': str(fusion25).lower(), 'image_settings': json.dumps(profiles)})
+                    data={'model_id': 'genie-fusion', 'seed': '73', 'generate_texture': 'true', 'cadfit': str(not surface_finish).lower(), 'surface_finish':str(surface_finish).lower(), 'surface_finish_options':json.dumps({'version':1,'strength':.6,'detail':.9}), 'reconstruction_id': previous, 'fusion25': str(fusion25).lower(), 'image_settings': json.dumps(profiles), 'semantic_materials': str(semantic_materials).lower()})
             self.assertEqual(response.status_code, 200, response.text)
             body = response.json()
             self.assertNotEqual(body['reconstruction_id'], previous)
             self.assertEqual(body['pipeline'], 'fusion-2.5-surface-transfer-v1' if fusion25 else 'fusion-evidence-v1')
             values = submit.call_args.kwargs
             self.assertEqual(values['fusion25'], fusion25)
+            self.assertEqual(values['semantic_materials'], semantic_materials)
+            require_materials.assert_called_once_with(False, semantic_materials)
             self.assertEqual(values['image_settings'], profiles)
             self.assertTrue(values['generate_texture'])
-            self.assertTrue(values['cadfit'])
+            self.assertEqual(values['cadfit'],not surface_finish)
+            self.assertEqual(values['surface_finish'],surface_finish)
+            self.assertEqual(values['surface_finish_options'],{'version':1,'strength':.6,'detail':.9})
             self.assertEqual(values['seed'], 73)
             self.assertEqual(values['previous_reconstruction_state'], str(old_state))
             with Image.open(values['photo_paths'][0]) as restored:
@@ -145,6 +151,31 @@ class FusionRouteTests(unittest.TestCase):
 
     def test_fusion25_opt_in_reaches_job(self):
         self._photo_route(fusion25=True)
+
+    def test_fusion_semantic_materials_reach_admission_and_job(self):
+        self._photo_route(fusion25=True, semantic_materials=True)
+
+    def test_surface_finish_reaches_fusion_job(self):
+        self._photo_route(fusion25=True,surface_finish=True)
+
+    def test_surface_finish_reaches_single_job_and_mutual_flags_never_submit(self):
+        from genie3d_api import server
+        with patch('genie3d_api.gen_runner.is_busy',return_value=False), \
+             patch('genie3d_api.segmentation.purge_all_segmentation_vram'), \
+             patch('genie3d_api.surfaces.finish.require_runtime',return_value={}), \
+             patch('genie3d_api.gen_runner.submit_job',return_value=SimpleNamespace()) as submit:
+            response=self.client.post('/generate',data={'prompt':'surface fixture','surface_finish':'true',
+                'surface_finish_options':json.dumps({'strength':.6,'detail':.9})})
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertTrue(submit.call_args.kwargs['surface_finish'])
+            self.assertEqual(submit.call_args.kwargs['surface_finish_options'],{'version':1,'strength':.6,'detail':.9})
+            server._active_jobs.pop(response.json()['job_id'],None)
+            submit.reset_mock()
+            for endpoint,arguments in [('/generate',{'data':{'prompt':'surface fixture','cadfit':'true','surface_finish':'true'}}),
+                ('/reconstruct',{'files':self.files,'data':{'cadfit':'true','surface_finish':'true'}})]:
+                invalid=self.client.post(endpoint,**arguments)
+                self.assertEqual(invalid.status_code,422,invalid.text)
+                submit.assert_not_called()
 
 
 if __name__ == '__main__':

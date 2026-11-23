@@ -14,6 +14,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Optional, Tuple
 from PIL import Image
+from genie3d_api.reference_progress import report as report_reference_progress
 
 try:
     import torch
@@ -159,6 +160,7 @@ class ModelOrchestrator:
         with self._hardware_reservation(), self._lock:
             self._is_generating = True
             try:
+                report_reference_progress("preparing")
                 clean_prompt = prompt.strip()
                 if seed is None or seed < 0:
                     seed = random.randint(100000, 999999999)
@@ -233,6 +235,7 @@ class ModelOrchestrator:
                                     "height": 512,
                                 }
 
+                            report_reference_progress("generating")
                             out_img_bytes = adapter.generate(request_params)
                             executed_model_id = candidate
                             print(f"[ModelOrchestrator] Generation succeeded using model: '{candidate}'.")
@@ -260,11 +263,13 @@ class ModelOrchestrator:
                         break # Found a successful candidate
 
                 # Always unload if handoff says so
+                report_reference_progress("releasing")
                 manifest = get_manifest(executed_model_id)
                 if out_img_bytes is not None and manifest and manifest.get("handoff", {}).get("unload_after_generation", True):
                     self.purge_gpu_memory()
 
                 if out_img_bytes is not None:
+                    report_reference_progress("background")
                     # Strip background into transparent alpha for Hunyuan3D / SAM2
                     print("[ModelOrchestrator] Applying canonical 3D reference adapter (rembg)...")
                     out_img = Image.open(io.BytesIO(out_img_bytes))
@@ -285,6 +290,40 @@ class ModelOrchestrator:
                 raise RuntimeError(f"Generation failed for {target_model_id}: {last_failure or 'No output image was produced.'}")
             finally:
                 self._is_generating = False
+
+    def generate_cookie_lineart(self, image: Image.Image, seed: int = 42, description: str = "") -> bytes:
+        """Reference-aware line art, without the 3D background-removal adapter."""
+        model_id = "flux2-klein-4b"
+        if not isinstance(description, str) or len(description) > 2000:
+            raise ValueError("Keep the subject description within 2000 characters.")
+        manifest = get_manifest(model_id)
+        if not manifest or not manifest.get("capabilities", {}).get("image_editing"):
+            raise ValueError("The installed cookie drawing model does not support image editing.")
+        with self._hardware_reservation(), self._lock:
+            self._is_generating = True
+            try:
+                adapter = self._get_or_load_adapter_for_model(model_id, manifest)
+                return adapter.generate({
+                    "image": image, "seed": seed, "width": 512, "height": 512,
+                    "steps": 4, "guidance_scale": 4.0,
+                    "prompt": (
+                        "Transform the subject in this reference into a simple cartoon cookie stamp drawing. "
+                        "Preserve its pose, proportions and recognisable character. Pure white background. "
+                        "Only smooth bold thin black outlines of uniform width. One continuous closed outer "
+                        "silhouette. Inside it draw the essential eyes, nose, mouth, ears, folds and limbs "
+                        "as clear widely spaced simple black contour lines. All body areas remain white. "
+                        "No black filled areas, shading, texture, fur, colour, shadows, text or border. "
+                        "Clean minimal colouring book line drawing, centred with generous white margins. "
+                        + (f"Subject description: {description.strip()}" if description.strip() else "")
+                    ),
+                })
+            finally:
+                # Release actual owners even on failed inference, before releasing
+                # admission. No tensors or pipelines escape into the design record.
+                try:
+                    self.purge_gpu_memory()
+                finally:
+                    self._is_generating = False
 
     def cancel_generation(self):
         """Cancels the active generation if supported by the adapter."""

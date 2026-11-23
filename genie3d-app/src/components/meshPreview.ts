@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export function captureMeshPreview(renderer: THREE.WebGLRenderer, model: THREE.Object3D): string {
   const size = 160;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#151922');
+  scene.background = new THREE.Color('#929292');
   const copy = model.clone(true);
   scene.add(copy);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x526078, 0.9));
@@ -18,11 +18,17 @@ export function captureMeshPreview(renderer: THREE.WebGLRenderer, model: THREE.O
   camera.position.copy(center).add(new THREE.Vector3(1, 0.65, 1.5).normalize().multiplyScalar(radius * 3.8));
   camera.lookAt(center);
   const target = new THREE.WebGLRenderTarget(size, size);
+  // PNG readback needs display-encoded pixels, matching the thumbnail CSS backing.
+  target.texture.colorSpace = THREE.SRGBColorSpace;
   const previous = renderer.getRenderTarget();
+  const pixelRatio = renderer.getPixelRatio();
   const viewport = renderer.getViewport(new THREE.Vector4());
   const scissor = renderer.getScissor(new THREE.Vector4());
   const scissorTest = renderer.getScissorTest();
+  const clearColor = renderer.getClearColor(new THREE.Color());
+  const clearAlpha = renderer.getClearAlpha();
   try {
+    renderer.setPixelRatio(1);
     renderer.setRenderTarget(target);
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, size, size);
@@ -42,9 +48,11 @@ export function captureMeshPreview(renderer: THREE.WebGLRenderer, model: THREE.O
     return canvas.toDataURL('image/png');
   } finally {
     renderer.setRenderTarget(previous);
+    renderer.setPixelRatio(pixelRatio);
     renderer.setViewport(viewport);
     renderer.setScissor(scissor);
     renderer.setScissorTest(scissorTest);
+    renderer.setClearColor(clearColor, clearAlpha);
     target.dispose();
     // The clone shares model geometry/materials: only the render target is owned here.
     scene.clear();

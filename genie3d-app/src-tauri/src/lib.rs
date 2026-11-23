@@ -3,6 +3,9 @@ use tauri::{Emitter, Manager};
 pub mod backend_manager;
 pub mod lifecycle_trace;
 pub mod desktop_popup;
+mod model_menu;
+#[cfg(windows)]
+mod model_menu_material;
 pub mod mesh_ops;
 pub mod native_dialogs;
 pub mod slicer_manager;
@@ -10,6 +13,8 @@ pub mod window_manager;
 pub mod hardware_monitor;
 pub mod genie_link;
 pub mod companion_direct;
+pub mod companion_network;
+pub mod companion_identity;
 mod frontend_startup;
 mod native_clipboard;
 #[cfg(target_os = "windows")]
@@ -49,12 +54,19 @@ pub fn run() {
         )
         .manage(backend_manager.clone())
         .manage(desktop_popup::TooltipState::default())
+        .manage(model_menu::MenuState::default())
         .manage(window_manager::ProjectDirtyState::default())
         .manage(window_manager::RendererRecoveryState::default())
         .manage(hardware_monitor)
         .manage(genie_link::GenieLinkState::default())
         .manage(companion_direct::DirectState::default())
+        .on_page_load(|webview,payload| {
+            if matches!(payload.event(),tauri::webview::PageLoadEvent::Started) {
+                model_menu::owner_navigation(webview.app_handle(),webview.label());
+            }
+        })
         .on_window_event(move |window, event| {
+            model_menu::owner_event(window,event);
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -114,8 +126,6 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_millis(1500));
                 if handle.state::<backend_manager::BackendManager>().is_shutting_down() { return; }
                 let _ = desktop_popup::get_or_create_popup(&handle, "tooltip");
-                let _ = desktop_popup::get_or_create_popup(&handle, "instructions");
-                let _ = desktop_popup::get_or_create_popup(&handle, "view");
             });
             Ok(())
         })
@@ -145,6 +155,15 @@ pub fn run() {
             native_dialogs::check_file_exists,
             native_dialogs::check_project_collision,
             native_dialogs::atomic_write_file,
+            model_menu::model_menu_begin,
+            model_menu::model_menu_end,
+            model_menu::model_menu_present,
+            model_menu::model_menu_hide,
+            model_menu::model_menu_ready,
+            model_menu::model_menu_painted,
+            model_menu::model_menu_action,
+            model_menu::model_menu_focus,
+            model_menu::model_menu_focus_owner,
             desktop_popup::desktop_tooltip_text,
             desktop_popup::show_desktop_submenu,
             desktop_popup::hide_desktop_submenu,

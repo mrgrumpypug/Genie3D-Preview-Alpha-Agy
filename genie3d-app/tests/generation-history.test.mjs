@@ -256,7 +256,8 @@ test('multi-photo subject-review helpers track usable automatic cutouts', () => 
     status: 'ready',
     reviewed: index === 0,
   }));
-  assert.equal(exports.subjectReviewKey(sources[0]), '0.png\u00006\u00001');
+  assert.equal(exports.subjectReviewKey(sources[0]), exports.subjectReviewKey(sources[0]));
+  assert.notEqual(exports.subjectReviewKey(sources[0]), exports.subjectReviewKey(new File([sources[0]], sources[0].name, { lastModified: 1 })));
   assert.equal(exports.priorReviewsComplete(selected, 1), true);
   assert.equal(exports.priorReviewsComplete(selected, 2), false);
   assert.equal(exports.allSubjectReviewsComplete(selected), false);

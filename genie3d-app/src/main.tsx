@@ -1,10 +1,10 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { DesktopTooltipSurface } from './components/DesktopTooltip';
 import { installAppLifecycle } from './appLifecycle';
-import React, { StrictMode } from 'react'
+import React, { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import App from './App.tsx'
+import './styles/globals.css'
 import { GlobalTooltips } from './components/GlobalTooltips'
 import { ModelSubmenuSurface } from './components/ModelSubmenuSurface.tsx'
 
@@ -52,12 +52,11 @@ if (isDesktopPopup) {
   document.body.style.setProperty('background', 'transparent', 'important');
   const rootElem = document.getElementById('root')!;
   rootElem.style.setProperty('background', 'transparent', 'important');
-  const initialType =
-    windowLabel.includes('view') || window.location.hash.includes('view') ? 'view' : 'instructions';
   createRoot(rootElem).render(windowLabel === 'model-tooltip-popup'
     ? <DesktopTooltipSurface />
-    : <ModelSubmenuSurface initialMenuType={initialType} />);
+    : <ModelSubmenuSurface />);
 } else {
+  const App = lazy(() => import('./App.tsx'));
   installAppLifecycle();
   if (isTauri()) {
     void invoke('frontend_milestone', { milestone: 'react-loaded' }).then(() => {
@@ -146,7 +145,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
       <GlobalTooltips />
-      <App />
+      <Suspense fallback={null}><App /></Suspense>
     </AppErrorBoundary>
   </StrictMode>,
 );

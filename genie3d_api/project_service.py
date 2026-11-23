@@ -10,6 +10,7 @@ from typing import Dict, Any, Optional, List
 PROJECT_MIMETYPE = "application/x-genie3d-project"
 CURRENT_FORMAT_VERSION = 2
 APPLICATION_VERSION = "Genie3D 0.8.0"
+PROJECT_CAPABILITIES = {"photo_review": 1, "surface_controls": 1, "cookie_cutter": 1}
 
 class ProjectService:
     @staticmethod
@@ -50,7 +51,9 @@ class ProjectService:
         reconstruction_dirs: Optional[List[str]] = None,
         multi_image_bytes_list: Optional[List[bytes]] = None,
         multi_image_filenames: Optional[List[str]] = None,
+        multi_selection_bytes_list: Optional[List[bytes]] = None,
         mesh_paths_list: Optional[List[str]] = None,
+        cutter_image_bytes_list: Optional[List[bytes]] = None,
     ) -> Dict[str, Any]:
         """
         Atomically saves a Genie3D project as a versioned ZIP64 container.
@@ -116,14 +119,38 @@ class ProjectService:
                     if multi_image_bytes_list and multi_image_filenames:
                         project_json_content["multi_sources"] = []
                         for idx, (mbytes, mname) in enumerate(zip(multi_image_bytes_list, multi_image_filenames)):
-                            safe_name = os.path.basename(mname) or f"image_{idx+1:02d}.png"
-                            arcname = f"multi/{safe_name}"
+                            safe_name = os.path.basename(mname.replace('\\', '/')) or f"image_{idx+1:02d}.png"
+                            arcname = f"multi/{idx+1:02d}/{safe_name}"
                             archive.writestr(arcname, mbytes)
                             project_json_content["multi_sources"].append({
                                 "name": safe_name,
                                 "path": arcname,
                                 "size": len(mbytes),
                             })
+
+                    review = project_state.get("photo_review")
+                    if review:
+                        sources = project_json_content.get("multi_sources", [])
+                        items = review.get("items", [])
+                        selections = multi_selection_bytes_list or []
+                        if review.get("schema_version") != 1 or len(items) != len(sources) or len(selections) != len(items) or len(items) > 20:
+                            raise ValueError("Photo review sources and selections must match")
+                        ids = set()
+                        saved_items = []
+                        for idx, item in enumerate(items):
+                            identity = item.get("id")
+                            if not isinstance(identity, str) or not identity or identity in ids or item.get("source_index") != idx:
+                                raise ValueError("Invalid photo review identity")
+                            ids.add(identity)
+                            metadata = {"id": identity, "source_index": idx, "manual": bool(item.get("manual"))}
+                            if selections[idx]:
+                                path = f"multi/selections/{idx+1:02d}.png"
+                                archive.writestr(path, selections[idx])
+                                metadata["selected_path"] = path
+                            elif metadata["manual"]:
+                                raise ValueError("Missing manual photo selection")
+                            saved_items.append(metadata)
+                        project_json_content["photo_review"] = {"schema_version": 1, "items": saved_items}
 
                 # 3. Concepts
                 if include_concepts:
@@ -257,6 +284,20 @@ class ProjectService:
                         mesh["generation"] = generation
 
                 # 6. manifest.json and project.json
+                cutter = project_state.get('cookie_cutter')
+                if cutter is not None:
+                    from genie3d_api.cutter_project import validate_cutter_document
+                    validate_cutter_document(cutter)
+                    assets = cutter_image_bytes_list or []
+                    if len(assets) != len(cutter['images']) or any(not data or len(data) > 20 * 1024 * 1024 for data in assets):
+                        raise ValueError('Missing or oversized cutter reference image')
+                    for entry, data in zip(cutter['images'], assets):
+                        archive.writestr(entry['path'], data)
+                    project_json_content['cookie_cutter'] = cutter
+                    project_json_content['workspace'] = 'cookie-cutter'
+                    manifest.setdefault('required_capabilities', {})['cookie_cutter'] = 1
+                if any((mesh.get('generation') or {}).get('surface_document') for mesh in project_json_content['meshes']):
+                    manifest.setdefault('required_capabilities', {})['surface_controls'] = 1
                 archive.writestr("manifest.json", json.dumps(manifest, indent=2))
                 archive.writestr("project.json", json.dumps(project_json_content, indent=2))
 
@@ -308,6 +349,20 @@ class ProjectService:
                 raise ValueError("Unsupported project format")
             if manifest_data.get("format_version") not in (1, CURRENT_FORMAT_VERSION):
                 raise ValueError("Unsupported project version; update Genie3D before opening this file")
+            required=manifest_data.get('required_capabilities',{})
+            if not isinstance(required,dict) or any(type(version)is not int or version<1 or PROJECT_CAPABILITIES.get(key,0)<version for key,version in required.items()):
+                raise ValueError('Update Genie3D to preserve the editing features in this project')
+            cutter = project_data.get('cookie_cutter')
+            if project_data.get('workspace') == 'cookie-cutter' and cutter is None:
+                raise ValueError('Missing cookie cutter document')
+            if cutter is not None:
+                from genie3d_api.cutter_project import validate_cutter_document
+                validate_cutter_document(cutter)
+                if required.get('cookie_cutter') != 1:
+                    raise ValueError('Missing cookie cutter reader capability')
+                for entry in cutter['images']:
+                    if entry['path'] not in names or not 0 < archive.getinfo(entry['path']).file_size <= 20 * 1024 * 1024:
+                        raise ValueError('Missing or oversized cutter reference image')
             reconstruction = project_data.get("reconstruction")
             if reconstruction:
                 if reconstruction.get("schema_version") != 1:
@@ -323,6 +378,20 @@ class ProjectService:
                 for entry in multi_sources:
                     if entry.get("path") and entry["path"] not in names:
                         raise ValueError("Missing multi source asset")
+            review = project_data.get("photo_review")
+            if review:
+                items = review.get("items", [])
+                if review.get("schema_version") != 1 or len(items) != len(multi_sources or []) or len(items) > 20:
+                    raise ValueError("Unsupported or incomplete photo review")
+                ids = set()
+                for idx, item in enumerate(items):
+                    identity = item.get("id")
+                    if not isinstance(identity, str) or not identity or identity in ids or item.get("source_index") != idx:
+                        raise ValueError("Invalid photo review identity")
+                    ids.add(identity)
+                    selected = item.get("selected_path")
+                    if (selected and (not selected.startswith("multi/selections/") or selected not in names)) or (item.get("manual") and not selected):
+                        raise ValueError("Missing photo selection asset")
             # Version 1 has no source relationships or per-concept masks. Preserve its
             # artifacts and IDs without inventing relationships during migration.
             for kind, collection in (("concept", "concepts"), ("mesh", "meshes")):

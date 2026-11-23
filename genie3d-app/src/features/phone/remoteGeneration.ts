@@ -3,6 +3,8 @@ type Job = { device: string; state: string; progressPercent: number; error?: str
 export class RemoteGeneration {
   private photos = new Map<string, Map<string, { file: File; expires: number }>>();
   private jobs = new Map<string, Job>();
+  // A timeout can occur after the backend accepted a job. Never retry that POST blindly.
+  private submission: 'idle' | 'submitting' | 'unknown' = 'idle';
   private base: string;
   constructor(base = 'http://127.0.0.1:8765') { this.base = base; }
   remember(device: string, transfer: string, file: File): void {
@@ -25,7 +27,8 @@ export class RemoteGeneration {
   }
   forget(device: string): void {
     this.photos.delete(device);
-    for (const [id, job] of this.jobs) if (job.device === device) { job.controller.abort(); this.jobs.delete(id); }
+    // Revoking a phone does not cancel its backend job or release generation admission.
+    for (const [id, job] of this.jobs) if (job.device === device && ['completed', 'failed'].includes(job.state)) this.jobs.delete(id);
   }
   stop(): void { for (const job of this.jobs.values()) job.controller.abort(); this.jobs.clear(); this.photos.clear(); }
   async start(device: string, value: { transfers?: unknown }): Promise<{ jobId: string }> {
@@ -34,21 +37,35 @@ export class RemoteGeneration {
     if (new Set(value.transfers).size !== value.transfers.length) throw new Error('Each photo must be selected only once.');
     const files = value.transfers.map(id => this.photos.get(device)?.get(id)?.file);
     if (files.some(file => !file)) throw new Error('Photos expired or are unavailable. Transfer the selected photos again.');
-    if ([...this.jobs.values()].some(job => job.state === 'running')) throw new Error('A Companion generation is already running.');
+    if (this.submission !== 'idle' || [...this.jobs.values()].some(job => ['running', 'unknown'].includes(job.state))) throw new Error('A Companion generation is running or its outcome is unknown. Check the desktop before starting another job.');
     if (this.jobs.size >= 32) throw new Error('Companion job limit reached. Reconnect the desktop to clear old job records.');
     const body = new FormData();
     const multiple = files.length > 1;
     for (const file of files) body.append(multiple ? 'images' : 'image', file!, file!.name);
     body.append('steps', '40'); body.append('octree_res', '256'); body.append('generate_texture', 'false');
     if (multiple) body.append('input_kind', 'photos');
-    const response = await fetch(`${this.base}/${multiple ? 'reconstruct' : 'generate'}`, { method: 'POST', body, signal: AbortSignal.timeout(60000) });
-    const result = await response.json();
-    if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : result.error || `Desktop rejected generation (${response.status}).`);
-    if (typeof result.job_id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(result.job_id)) throw new Error('Desktop did not return a real job ID.');
-    const job: Job = { device, state: 'running', progressPercent: 0, controller: new AbortController() };
-    this.jobs.set(result.job_id, job);
-    void this.watch(result.job_id, job);
-    return { jobId: result.job_id };
+    this.submission = 'submitting';
+    try {
+      const response = await fetch(`${this.base}/${multiple ? 'reconstruct' : 'generate'}`, { method: 'POST', body, signal: AbortSignal.timeout(60000) });
+      const result = await response.json();
+      if (!response.ok) {
+        // A well-formed client rejection is definitive; a server failure may follow admission.
+        if (response.status >= 400 && response.status < 500) this.submission = 'idle';
+        throw new Error(typeof result.detail === 'string' ? result.detail : result.error || `Desktop rejected generation (${response.status}).`);
+      }
+      if (typeof result.job_id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(result.job_id)) throw new Error('Desktop did not return a real job ID.');
+      const job: Job = { device, state: 'running', progressPercent: 0, controller: new AbortController() };
+      this.jobs.set(result.job_id, job);
+      this.submission = 'idle';
+      void this.watch(result.job_id, job);
+      return { jobId: result.job_id };
+    } catch (error) {
+      if (this.submission !== 'idle') {
+        this.submission = 'unknown';
+        throw new Error('Generation submission outcome is unknown. Check the desktop; this request will not be submitted again automatically.', { cause: error });
+      }
+      throw error;
+    }
   }
   status(device: string, id: string): { jobId: string; state: string; progressPercent: number; error?: string } {
     const job = this.jobs.get(id);

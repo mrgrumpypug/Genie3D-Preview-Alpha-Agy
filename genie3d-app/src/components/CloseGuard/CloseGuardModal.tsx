@@ -7,26 +7,33 @@ export const CloseGuardModal: React.FC = () => {
   const {
     isCloseGuardOpen,
     closeGuardReason,
+    closeGuardMode,
     closeCloseGuard,
     pendingCloseAction,
     saveProject,
     projectName,
+    isSaving,
+    saveError,
   } = useProjectStore();
 
   if (!isCloseGuardOpen) return null;
 
   const handleSaveAndClose = async () => {
     const success = await saveProject(false);
-    if (success) {
+    if (success && useProjectStore.getState().isDirty) {
+      useProjectStore.setState({ saveError: 'New changes were made while saving. Save again before closing.' });
+      return;
+    }
+    if (success && !useProjectStore.getState().isDirty) {
       const action = pendingCloseAction;
-      closeCloseGuard();
+      closeCloseGuard(true);
       if (action) action();
     }
   };
 
   const handleDontSave = () => {
     const action = pendingCloseAction;
-    closeCloseGuard();
+    closeCloseGuard(true);
     if (action) action();
   };
 
@@ -37,7 +44,7 @@ export const CloseGuardModal: React.FC = () => {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={closeCloseGuard}
+        onClick={() => { if (!isSaving) closeCloseGuard(); }}
         className="close-guard-backdrop"
       />
 
@@ -63,7 +70,7 @@ export const CloseGuardModal: React.FC = () => {
           </div>
           <div>
             <h3 id="close-guard-title" style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#F8FAFC' }}>
-              Save changes before closing?
+              {closeGuardMode === 'stop-work' ? 'Stop generation and close?' : 'Save changes before closing?'}
             </h3>
             <p id="close-guard-description" style={{ margin: '6px 0 0 0', fontSize: 13, color: '#94A3B8', lineHeight: 1.5 }}>
               {closeGuardReason || `You have unsaved changes in "${projectName}".`}
@@ -72,30 +79,34 @@ export const CloseGuardModal: React.FC = () => {
         </div>
 
         {/* Buttons */}
+        {saveError && <p role="alert" style={{ color: '#ffb4b4' }}>{saveError}</p>}
         <div className="close-guard-actions">
           <button
             type="button"
-            onClick={closeCloseGuard}
+            disabled={isSaving}
+            onClick={() => closeCloseGuard()}
             className="close-guard-cancel"
           >
-            Cancel
+            {closeGuardMode === 'stop-work' ? 'Keep app open' : 'Cancel'}
           </button>
 
           <button
             type="button"
             onClick={handleDontSave}
+            disabled={isSaving}
             className="close-guard-discard"
           >
-            Don't Save
+            {closeGuardMode === 'stop-work' ? 'Close and stop' : "Don't Save"}
           </button>
 
-          <button
+          {closeGuardMode !== 'stop-work' && <button
             type="button"
             onClick={handleSaveAndClose}
+            disabled={isSaving}
             className="close-guard-save"
           >
             Save & Close
-          </button>
+          </button>}
         </div>
       </motion.div>
     </div>

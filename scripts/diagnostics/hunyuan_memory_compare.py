@@ -1,7 +1,7 @@
 """Bounded first-step comparison. No export, no downloads, no app shutdown.
 
-Run with --mode single or fusion. Parent stops its own child below 768 MiB
-available RAM or after 120 seconds. Input is a preserved reconstruction mask.
+Run with --mode single or fusion. Parent stops its own child after 120 seconds;
+host-RAM readings are telemetry only. Input is a preserved reconstruction mask.
 """
 import argparse
 import json
@@ -159,9 +159,6 @@ def main():
                     samples.append(dict(seconds=round(time.monotonic()-started, 2), available=available,
                                         rss=rss, private=private))
                 except psutil.NoSuchProcess:
-                    break
-                if available < 768*1024**2:
-                    reason = 'reserve_stop'
                     break
                 if time.monotonic()-started > 120:
                     reason = 'timeout'

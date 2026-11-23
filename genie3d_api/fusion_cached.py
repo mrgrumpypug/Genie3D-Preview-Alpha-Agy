@@ -18,7 +18,8 @@ from genie3d_api.error_formatter import ReconstructionQualityError
 
 
 def refuse_saved(state_path, output_path, preferred_source_id, *, log=lambda m: None,
-                 progress=lambda v: None, check_cancel=lambda: None, generate_texture=None, action='assemble'):
+                 progress=lambda v: None, check_cancel=lambda: None, generate_texture=None, action='assemble',
+                 surface_finish=False, surface_finish_options=None):
     if action not in ('assemble', 'use_candidate'):
         raise ValueError('Unknown cached reconstruction action')
     original = Path(state_path).parent
@@ -50,6 +51,7 @@ def refuse_saved(state_path, output_path, preferred_source_id, *, log=lambda m: 
     state['settings'].update(preferred_source_id=preferred_source_id, fusion_strategy=REGIONAL_REVISION)
     if generate_texture is not None:
         state['settings']['generate_texture'] = bool(generate_texture)
+    state['settings']['surface_finish'] = bool(surface_finish)
     state['refusion_source'] = {p.name: _revision(p) for p in Path(__file__).parent.glob('fusion_*.py')}
     _write_json(work/'state.json', state)
     started = time.perf_counter()
@@ -131,6 +133,11 @@ def refuse_saved(state_path, output_path, preferred_source_id, *, log=lambda m: 
                 printable = 'printable.stl'
             except Exception as error:
                 warnings.append('Printable derivative unavailable: '+str(error))
+        if surface_finish:
+            from genie3d_api.surfaces.finish import finish_mesh
+            mesh,state['surface_finish']=finish_mesh(mesh,work/'surface-finish',surface_finish_options,
+                log=log,check_cancel=check_cancel)
+            mesh.export(canonical)
         if state['settings'].get('generate_texture'):
             from genie3d_api.fusion_texture import bake_photos
             from genie3d_api.gen_runner import validate_textured_glb
@@ -155,6 +162,7 @@ def refuse_saved(state_path, output_path, preferred_source_id, *, log=lambda m: 
                      resources=monitor.finish(), elapsed_seconds=round(time.perf_counter()-started,2))
         _write_json(work/'state.json',state)
         diagnostics = dict(pipeline='fusion-evidence-v1', fusion_strategy=REGIONAL_REVISION,
+            surface_finish=state.get('surface_finish'),
             reconstruction_id=output.stem, camera_count=len(evidence.depth), mesh_vertices=len(mesh.vertices),
             mesh_faces=len(mesh.faces), mesh_watertight=bool(mesh.is_watertight), printable_validated=bool(printable),
             quality=quality, warnings=warnings, elapsed_seconds=state['elapsed_seconds'], cached_candidates_only=True,

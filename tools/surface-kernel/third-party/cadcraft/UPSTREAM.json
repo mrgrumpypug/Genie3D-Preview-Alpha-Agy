@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/storytold/cadcraft",
+  "revision": "a655cee0c1399ca1629675605074897e2cb6850e",
+  "source": "crates/constraints/src/lm.rs",
+  "sha256": "386f4eb5e09085ade7af9c9bf5337ad9d4a0c2da5e98d45fb0da8aa70ee22315",
+  "local": "src/cadcraft_lm.rs",
+  "modifications": "None. A separate bounded adapter supplies 3D point-to-plane residuals to the dimension-independent solver."
+}

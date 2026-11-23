@@ -37,6 +37,8 @@ export interface ModelManifest {
 }
 
 export interface ModelPreflightInfo {
+  adapter_available?: boolean;
+  runtime_reason?: string;
   id: string;
   name: string;
   tier: 'Lightweight' | 'Balanced' | 'Quality' | 'Experimental';

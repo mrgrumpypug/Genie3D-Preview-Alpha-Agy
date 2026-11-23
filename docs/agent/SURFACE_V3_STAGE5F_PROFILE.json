@@ -1,0 +1,10 @@
+{
+  "schema": "genie.source-guided-authoring-profile",
+  "version": 1,
+  "id": "stage5f-source-guided-cage-v1",
+  "continuation": "source-affine-exact-zero-columns",
+  "planning": "source-self-fit-longest-axis-bisection",
+  "maximum_charts": 16,
+  "child_overlap_parent_fraction": 0.1,
+  "scope": "Offline authoring only. Original centered/scaled fit on observed columns; source-affine continuation only on exactly zero columns. Panda source-only refinement, other three original supports. Unchanged Stage5/5b/5e gates and original complete cohorts. No fresh, real-quality or product approval; no host-RAM admission."
+}

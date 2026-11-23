@@ -5,7 +5,7 @@ const API = 'http://127.0.0.1:8765';
 
 interface ProgressOverlayProps {
   jobId: string;
-  onComplete: (glbUrl: string) => void;
+  onComplete: (glbUrl: string, materialReport?: Record<string, any>) => void;
   onError: (msg: string) => void;
   onProgressChange?: (progress: number) => void;
 }
@@ -45,7 +45,8 @@ export const ProgressOverlay: React.FC<ProgressOverlayProps> = ({ jobId, onCompl
           if (data.error) {
             onError(data.error);
           } else {
-            onComplete(`${API}/download/${jobId}`);
+            onComplete(`${API}/download/${jobId}`, data.surface_report
+              ? { ...data.material_report, surface_finish: data.surface_report } : data.material_report);
           }
         }
       } catch (e) {
@@ -213,6 +214,8 @@ export const ProgressOverlay: React.FC<ProgressOverlayProps> = ({ jobId, onCompl
         display: 'flex', flexDirection: 'column',
         zIndex: 200,
         boxShadow: '0 -8px 40px rgba(59,130,246,0.15)',
+        // Preserve the top halo while clipping shadow spill along the sides.
+        clipPath: 'inset(-80px 0 0 0)',
         overflow: 'hidden',
       }}
     >

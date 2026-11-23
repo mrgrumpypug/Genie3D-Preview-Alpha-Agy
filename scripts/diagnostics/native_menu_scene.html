@@ -1,0 +1,26 @@
+<!-- Synthetic workspace surroundings. Menus still render the actual React/CSS component. -->
+<style>
+body{background:#07070e!important;border:1px solid #303244!important;box-sizing:border-box;color:var(--text-primary);overflow:hidden}
+.preview-title{height:46px;border-bottom:1px solid #242433;display:flex;align-items:center;padding:0 18px;gap:12px;background:#0e0e1a;font-size:13px}
+.preview-logo{width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 32% 25%,#c4cbff,#6854cc 50%,#17162b);box-shadow:0 0 18px #6654bd33}
+.preview-title small{color:#77778e;margin-left:10px}.preview-controls{margin-left:auto;display:flex;gap:6px}
+.preview-controls button{border:1px solid #36364c;color:#cdd0e4;background:#191925;border-radius:7px;padding:6px 9px;font:11px system-ui;cursor:pointer}
+.preview-controls button:hover{background:#2a2941}
+.preview-sidebar{position:absolute;left:0;top:46px;bottom:0;width:172px;border-right:1px solid #222232;padding:22px 14px;background:#0d0d18;font-size:12px;color:#9291a8}
+.preview-sidebar strong{display:block;font-size:13px;color:#dddcee;margin-bottom:18px}.preview-sidebar p{padding:10px;border-radius:7px}.preview-sidebar .active{color:#d7d2ff;background:#8470e21a}
+.preview-workspace{position:absolute;left:173px;right:0;top:46px;bottom:0;background:radial-gradient(ellipse at 65% 18%,#27223c55,transparent 65%),#0a0a13}
+.preview-empty{position:absolute;left:40px;right:40px;top:72px;text-align:center;color:#6b6a80}.preview-empty h2{font-size:23px;font-weight:500;color:#d0cde2;margin:0 0 12px}.preview-empty p{font-size:12px;line-height:1.8}
+.preview-composer{position:absolute;left:36px;right:28px;bottom:72px;height:140px;border:1px solid #44415f;border-radius:20px;background:linear-gradient(145deg,#222030ee,#12121dee);box-shadow:0 18px 50px #0006;padding:18px;font-size:13px;color:#9290a8}
+.preview-composer .footer{position:absolute;bottom:15px;left:18px;right:18px;display:flex;align-items:center;gap:9px}.preview-pill{border:1px solid #4b4568;background:#2b263e;color:#ddd8f1;border-radius:8px;padding:8px 10px;font-size:11px}.preview-send{margin-left:auto;color:#cac0ff;background:#574484;border-radius:9px;padding:8px 14px}
+.preview-model{position:fixed;left:378px;top:200px;width:248px;border-radius:16px;padding:6px;display:flex;flex-direction:column;gap:2px;z-index:20000}
+.preview-model .heading{font-size:10px;letter-spacing:1px;color:var(--text-muted);padding:2px 8px;font-weight:700}.preview-model .row{height:44px;display:flex;align-items:center;font-size:14px;padding:6px 8px;border-radius:11px;gap:10px}.preview-model .checked{background:rgba(59,130,246,.14);font-weight:600}.preview-model .row span{margin-left:auto;color:#8f94ae}.preview-model .section{border-top:1px solid #ffffff16;margin-top:3px;padding-top:3px}
+[data-model-submenu=instructions]{visibility:visible!important;left:630px!important;top:200px!important}
+[data-model-submenu=view]{left:630px!important;top:312px!important}
+body:not([data-stage=contained]) [data-model-submenu=view]{visibility:hidden!important}
+.readout{left:191px!important;top:65px!important;font-size:11px!important;color:#858098!important}
+#selection{left:209px!important;bottom:22px!important;max-width:650px!important;color:#aaa5be!important}
+</style>
+<header class="preview-title"><span class="preview-logo"></span><strong>Genie3D</strong><small>Desktop popup test</small><nav class="preview-controls"><button onclick="fetch('/command',{method:'POST',body:'reopen'})">Reopen menu</button><button onclick="fetch('/command',{method:'POST',body:'contained'})">Compare contained</button><button onclick="fetch('/command',{method:'POST',body:'composition-rounded'})">Native popup</button></nav></header>
+<aside class="preview-sidebar"><strong>Workspace</strong><p class="active">＋ New project</p><p>⌕ Search projects</p><p>▧ Media library</p><p>▦ Batch processing</p><div style="margin-top:230px;font-size:10px;line-height:1.7;color:#67657d">Interactive menu preview<br>Surroundings are synthetic</div></aside>
+<main class="preview-workspace"><div class="preview-empty"><h2>Bring your ideas into 3D</h2><p>Start with an image or describe what you want to create.</p></div><div class="preview-composer">Describe what you want to create…<div class="footer"><span class="preview-pill">＋ Add images</span><span class="preview-pill">Hunyuan3D 2.1⌄</span><span class="preview-send">↑</span></div></div></main>
+<div class="preview-model popup-glass-surface"><div class="heading">MODEL</div><div class="row checked">Hunyuan3D 2.1<span>✓</span></div><div class="row" style="background:#ffffff0b">Instructions<span>›</span></div><div class="section"><div class="row" style="color:#a5a2b8">Manage models<span>⚙</span></div></div></div>

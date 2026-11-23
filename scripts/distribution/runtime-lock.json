@@ -592,6 +592,14 @@
     "size": 220380
   },
   {
+    "name": "rtree-1.4.1-py3-none-win_amd64.whl",
+    "package": "rtree",
+    "version": "1.4.1",
+    "sha256": "efe125f416fd27150197ab8521158662943a40f87acab8028a1aac4ad667a489",
+    "url": "https://files.pythonhosted.org/packages/74/25/5282c8270bfcd620d3e73beb35b40ac4ab00f0a898d98ebeb41ef0989ec8/rtree-1.4.1-py3-none-win_amd64.whl",
+    "size": 389358
+  },
+  {
     "name": "safetensors-0.8.0-cp310-abi3-win_amd64.whl",
     "package": "safetensors",
     "version": "0.8.0",

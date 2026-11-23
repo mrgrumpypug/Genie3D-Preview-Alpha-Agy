@@ -1,3 +1,11 @@
+import { DocumentDock, DocumentNavigationControls, useDocumentLayout } from './features/documents/DocumentDock';
+import { registerDocumentProjectOpener } from './features/documents/registry';
+import { useProjectStages, useStageNavigation } from './features/navigation/store';
+import type { ProjectStage, StageContext } from './features/navigation/stages';
+import { useDocumentDock } from './features/documents/store';
+import { companionWorkspace, workspaceHistory } from './features/phone/workspaceDesktop';
+import { useCompanionWorkspace } from './features/phone/useCompanionWorkspace';
+import { useWorkspaceJob } from './features/phone/useWorkspaceJob';
 import { MemoryCleanup } from './components/MemoryCleanup';
 import { RemotePairingProvider } from './features/phone/RemotePairing';
 import { useProjectLibraryStore } from './store/useProjectLibraryStore';
@@ -14,6 +22,9 @@ import { SegmentView } from './components/SegmentView';
 import { ReferenceGenerationVisualizer } from './components/ReferenceGenerationVisualizer';
 import { ProgressOverlay } from './components/ProgressOverlay';
 import { Viewport3D } from './components/Viewport3D';
+import { ProjectExplorer, ProjectExplorerToggle, ProjectAssetView } from './components/ProjectExplorer';
+import { projectSources } from './components/projectExplorerTree';
+import { runProjectNavigation, useProjectExplorer, type ExplorerTarget } from './store/useProjectExplorer';
 import { TitleBar } from './components/TitleBar';
 import { DevToolsModal } from './components/DevTools/DevToolsModal';
 import { PrintBuildPreview } from './components/PrintBuildPreview';
@@ -21,12 +32,32 @@ import { SaveExportHub } from './features/save-export/SaveExportHub';
 import { CloseGuardModal } from './components/CloseGuard/CloseGuardModal';
 import { HardwareMeter, type HardwareStats } from './components/HardwareMeter';
 import { useProjectStore } from './store/useProjectStore';
+import { activeProjectRuntime, generationQueue, projectSessions, useProjectSessions } from './features/projects/projectSessions';
+import { QueuedGenerationCancelled } from './features/projects/generationQueue';
+import { ProjectGenerationControls } from './features/projects/ProjectGenerationControls';
+import { ProjectJobObservers } from './features/projects/ProjectJobObservers';
+import { reviewProjectSessionsBeforeClose } from './features/projects/closeSessions';
 import { useDevStore } from './store/useDevStore';
 import { useMediaLibraryStore } from './store/useMediaLibraryStore';
 import { navigationVisible, useExpandedView, useExpandedViewStore } from './store/useExpandedView';
 import { FusionInspector } from './components/FusionInspector';
 import { SetupWizard } from './components/SetupWizard';
-import { BatchWorkspace } from './features/batch/BatchWorkspace';
+import type { CutterInput } from './features/cookie-cutter/intake';
+import type { CutterWorkspaceNavigation } from './features/cookie-cutter/CookieCutterWorkspace';
+const CookieCutterWorkspace = React.lazy(() => import('./features/cookie-cutter/CookieCutterWorkspace').then(module => ({ default: module.CookieCutterWorkspace })));
+import { BatchReviewWorkspace } from './features/batch/BatchReviewWorkspace';
+import { batchRequest, childProjectPath } from './features/batch/batchApi';
+import type { BatchGroup } from './features/batch/batchApi';
+import {
+  batchReviewCount,
+  createBatchReview,
+  hydrateBatchReviewDraft,
+  reviewImages,
+  reviewPrompts,
+  selectActiveBatchJob,
+  shouldOpenBatchItemInViewport,
+} from './features/batch/batchReviewModel';
+import type { BatchReviewDraft } from './features/batch/batchReviewModel';
 import { fusionCompletionPolicy } from './components/fusionCompletion';
 import {
   WorkspaceRevealShell,
@@ -38,26 +69,6 @@ import {
 const API = 'http://127.0.0.1:8765';
 
 // ── View states ──────────────────────────────────────────────────
-type View = 'drop' | 'multi' | 'reference' | 'segment' | 'generating' | 'viewport';
-
-interface AppState {
-  view: View;
-  imageFile?: File;
-  multiFiles?: File[];
-  reconstructionSelection?: ReconstructionSelection;
-  isSubmittingMulti?: boolean;
-  imageUrl?: string;
-  cutoutUrl?: string;
-  prompt?: string;
-  selectedModelId?: string;
-  jobId?: string;
-  glbUrl?: string;
-  generateTexture?: boolean;
-  isGeneratingConcept?: boolean;
-  isRegenerating?: boolean;
-  error?: string;
-  fusionAttemptId?: string;
-}
 
 
 interface AppToast {
@@ -374,29 +385,238 @@ const StatusBar: React.FC<{
 
 // ── App ──────────────────────────────────────────────────────────
 export default function App() {
+  const documentLayout = useDocumentLayout();
+  const explorerOpen = useProjectExplorer(s => s.open);
+  const hasExplorerProject = useProjectStore(s => Boolean(s.cutterProject || s.sourceAsset || s.multiFiles?.length || s.conceptIterations.length || s.meshVersions.length || s.projectFilePath || s.isCustomName));
+  const explorerProject = useProjectStore(s => s.activeConceptId);
+  const explorerMesh = useProjectStore(s => s.activeMeshId);
   const legacyGeneration = useDevStore(state => state.legacyGeneration);
-  const [state, setState] = useState<AppState>(() => ({
+  projectSessions.initialize({
     view: 'drop',
     selectedModelId: localStorage.getItem('genie3d:selected_model') || 'flux2-klein-4b',
-  }));
-  const [generationProgress, setGenerationProgress] = useState<number>(0);
-  const [batchOpen, setBatchOpen] = useState(false);
+  });
+  const activeSession = useProjectSessions(s => s.sessions.find(session => session.id === s.activeId)!);
+  const state = activeSession.workspace;
+  const setState = projectSessions.updateActive;
+  const generationProgress = activeSession.progress;
+  const setGenerationProgress = useCallback((progress: number) => projectSessions.capture().setGenerationProgress(progress), []);
+  const [newProjectChoiceOpen, setNewProjectChoiceOpen] = useState(false);
+  const retainComposerPrompt = useCallback((prompt: string) => {
+    projectSessions.updateActive(previous => previous.composerPrompt === prompt ? previous : { ...previous, composerPrompt: prompt });
+  }, []);
+  const [cookieCutterOpen, setCookieCutterOpen] = useState(false);
+  const [cookieCutterSession, setCookieCutterSession] = useState<string | null>(null);
+  const [cookieCutterSelected, setCookieCutterSelected] = useState(false);
+  const [photogrammetrySelected, setPhotogrammetrySelected] = useState(false);
+  const [cookieCutterStagedFiles, setCookieCutterStagedFiles] = useState<File[]>([]);
+  const [cookieCutterInput, setCookieCutterInput] = useState<CutterInput | undefined>();
+  const [cutterNavigation, setCutterNavigation] = useState<CutterWorkspaceNavigation | null>(null);
+  const [stageOwner, setStageOwner] = useState<ProjectStage>('composer');
+  const editorBlocked = useProjectExplorer(s => s.editorBlockedReason);
+  const editorNavigating = useProjectExplorer(s => s.navigating);
+  const cutterProject = useProjectStore(s => s.cutterProject);
+  const selectCookieCutter = useCallback(() => { setBatchSelected(false); setPhotogrammetrySelected(false); setCookieCutterSelected(true); }, []);
+  const clearCookieCutter = useCallback(() => setCookieCutterSelected(false), []);
+  const selectPhotogrammetry = useCallback(() => { setBatchSelected(false); setCookieCutterSelected(false); setPhotogrammetrySelected(true); }, []);
+  const clearPhotogrammetry = useCallback(() => setPhotogrammetrySelected(false), []);
   const [batchSelected, setBatchSelected] = useState(false);
-  const [batchGroupId, setBatchGroupId] = useState<string | null>(null);
-  const closeBatch = useCallback(() => setBatchOpen(false), []);
-  const clearBatchSelection = useCallback(() => setBatchSelected(false), []);
-  const openBatch = useCallback(() => {
-    setBatchSelected(true);
-    setBatchOpen(true);
+  const [activeBatchGroup, setActiveBatchGroup] = useState<BatchGroup | null>(null);
+  const [activeBatchItemId, setActiveBatchItemId] = useState<string | null>(null);
+  const [batchFocusItemId, setBatchFocusItemId] = useState<string | null>(null);
+  const loadedBatchItemKeyRef = useRef<string>('');
+  const loadingBatchItemKeyRef = useRef<string>('');
+  const activeBatchGroupRef = useRef(activeBatchGroup);
+  React.useEffect(() => { activeBatchGroupRef.current = activeBatchGroup; }, [activeBatchGroup]);
+  const batchGroupId = activeBatchGroup?.id ?? null;
+  const clearActiveBatchGroup = useCallback(() => {
+    setActiveBatchGroup(null);
+    setActiveBatchItemId(null);
+    setBatchFocusItemId(null);
+    loadedBatchItemKeyRef.current = '';
+    loadingBatchItemKeyRef.current = '';
   }, []);
   React.useEffect(() => {
-    const open = (event: Event) => {
-      setBatchGroupId((event as CustomEvent<string | undefined>).detail || null);
-      openBatch();
+    if (state.view === 'segment' || state.view === 'multi' || state.view === 'reference' || state.view === 'generating') {
+      clearActiveBatchGroup();
+    }
+  }, [state.view, clearActiveBatchGroup]);
+  const [batchReviewDraft, setBatchReviewDraft] = useState<BatchReviewDraft | null>(null);
+  const [batchStagedFiles, setBatchStagedFiles] = useState<File[]>([]);
+  const [batchReviewOpen, setBatchReviewOpen] = useState(false);
+  const batchDraftRef = useRef(batchReviewDraft);
+  React.useEffect(() => { batchDraftRef.current = batchReviewDraft; }, [batchReviewDraft]);
+  const closeBatchReview = useCallback(() => {
+    const draft = batchDraftRef.current;
+    if (draft?.kind === 'images' && !draft.groupId) setBatchStagedFiles(draft.images.map(item => item.file));
+    setBatchReviewOpen(false);
+    if (!activeBatchGroupRef.current) {
+      setState(previous => ({ ...previous, view: 'drop' }));
+    }
+  }, []);
+  const changeBatchReview = useCallback((update: (draft: BatchReviewDraft) => BatchReviewDraft) => {
+    setBatchReviewDraft(value => value ? update(value) : value);
+  }, []);
+  const openBatchReview = useCallback((input: File[] | string) => {
+    try {
+      const incoming = createBatchReview(input);
+      if (Array.isArray(input) && !incoming.images.length) throw new Error('Use PNG, JPEG or WebP images up to 32 MiB.');
+      setBatchReviewDraft(previous => {
+        if (!previous || previous.groupId) return incoming;
+        if (Array.isArray(input)) {
+          const key = (file: File) => `${file.webkitRelativePath || file.name}:${file.size}:${file.lastModified}`;
+          const known = new Map<string, typeof previous.images>();
+          previous.images.forEach(item => {
+            const sourceKey = key(item.sheet?.file ?? item.file);
+            const items = known.get(sourceKey) ?? []; items.push(item); known.set(sourceKey, items);
+          });
+          const images = reviewImages(input).flatMap(item => {
+            const retained = known.get(key(item.file)) ?? [];
+            return retained.length ? retained : [item];
+          });
+          return { ...previous, kind: 'images', images, selectedId: images.some(item => item.id === previous.selectedId) ? previous.selectedId : images[0]?.id ?? null };
+        }
+        const added = reviewPrompts(input).filter(row => !previous.prompts.some(item => item.prompt === row.prompt && item.count === row.count));
+        return { ...previous, kind: 'prompts', prompts: [...previous.prompts, ...added], selectedId: added[0]?.id ?? previous.prompts[0]?.id ?? null };
+      });
+      setBatchSelected(true); setBatchReviewOpen(true);
+    } catch (reason) { setState(previous => ({ ...previous, error: reason instanceof Error ? reason.message : String(reason) })); }
+  }, []);
+  const openBatchReviewFiles = useCallback((files?: File[]) => {
+    if (files?.length) openBatchReview(files);
+  }, [openBatchReview]);
+  const openCustomBatchPrompts = useCallback((prompts: string[], count = 1) => {
+    const rows = prompts.map(prompt => prompt.trim()).filter(Boolean).map(prompt => ({ id: crypto.randomUUID(), prompt, count }));
+    if (!rows.length) return;
+    const incoming = createBatchReview(rows[0].prompt);
+    setBatchReviewDraft(previous => ({ ...incoming,
+      name: previous && !previous.groupId ? previous.name : incoming.name,
+      settings: previous?.settings ?? incoming.settings,
+      prompts: rows, selectedId: rows[0].id,
+    }));
+    setBatchSelected(true);
+    setBatchReviewOpen(true);
+  }, []);
+  const clearBatchSelection = useCallback(() => setBatchSelected(false), []);
+  const selectBatch = useCallback(() => { setCookieCutterSelected(false); setPhotogrammetrySelected(false); setBatchSelected(true); }, []);
+  const handleBatchStart3D = useCallback((group: BatchGroup, focusItemId: string | null) => {
+    setCookieCutterSelected(false);
+    setPhotogrammetrySelected(false);
+    setCookieCutterOpen(false);
+    setActiveBatchGroup(group);
+    setActiveBatchItemId(focusItemId);
+    setBatchFocusItemId(focusItemId);
+    loadedBatchItemKeyRef.current = '';
+    loadingBatchItemKeyRef.current = '';
+    setBatchSelected(true);
+    setBatchReviewOpen(false);
+    setNavigationOpen(false);
+    setState(previous => ({ ...previous, view: 'viewport', glbUrl: undefined, error: undefined }));
+  }, []);
+  const handleOpenBatchReferences = useCallback(() => {
+    const group = activeBatchGroupRef.current;
+    if (!group) return;
+    const focusId = activeBatchItemId ?? selectActiveBatchJob(group.items || [], null)?.id ?? group.items?.[0]?.id ?? null;
+    setBatchReviewDraft(hydrateBatchReviewDraft(group, focusId));
+    setBatchFocusItemId(focusId);
+    setBatchSelected(true);
+    setBatchReviewOpen(true);
+  }, [activeBatchItemId]);
+  const handleSelectBatchItem = useCallback((itemId: string) => {
+    const group = activeBatchGroupRef.current;
+    if (!group) return;
+    const item = (group.items || []).find(row => row.id === itemId);
+    if (!item) return;
+    setActiveBatchItemId(item.id);
+    setBatchFocusItemId(item.id);
+    if (item.status === 'CONCEPT_READY') {
+      setBatchReviewDraft(hydrateBatchReviewDraft(group, item.id));
+      setBatchReviewOpen(true);
+      return;
+    }
+    if (item.status === 'SUCCEEDED' && item.result?.project) {
+      const key = `${group.id}:${item.id}:${item.attempt}:${item.result.project}`;
+      if (loadedBatchItemKeyRef.current === key && state.glbUrl) return;
+      loadedBatchItemKeyRef.current = '';
+      setState(previous => ({ ...previous, view: 'viewport', glbUrl: undefined, error: undefined }));
+      return;
+    }
+    loadedBatchItemKeyRef.current = '';
+    loadingBatchItemKeyRef.current = '';
+    setState(previous => ({ ...previous, view: 'viewport', glbUrl: undefined, error: undefined }));
+  }, [state.glbUrl]);
+  const openBatchGroupItem = useCallback(async (detail: { groupId: string; itemId?: string; projectPath?: string; status?: string; phase?: string }) => {
+    if (!detail.groupId) return;
+    try {
+      const group = await batchRequest<BatchGroup>(`/${encodeURIComponent(detail.groupId)}?offset=0&limit=200`);
+      const items = group.items || [];
+      const target = (detail.itemId ? items.find(item => item.id === detail.itemId) : undefined)
+        ?? selectActiveBatchJob(items, null)
+        ?? items[0]
+        ?? null;
+      setCookieCutterSelected(false);
+      setPhotogrammetrySelected(false);
+      setCookieCutterOpen(false);
+      setNavigationOpen(false);
+      setActiveBatchGroup(group);
+      setActiveBatchItemId(target?.id ?? null);
+      setBatchFocusItemId(target?.id ?? null);
+      setBatchSelected(true);
+      if (shouldOpenBatchItemInViewport(group, target)) {
+        setBatchReviewOpen(false);
+        loadedBatchItemKeyRef.current = '';
+        loadingBatchItemKeyRef.current = '';
+        setState(previous => ({ ...previous, view: 'viewport', glbUrl: undefined, error: undefined }));
+      } else {
+        setBatchReviewDraft(hydrateBatchReviewDraft(group, target?.id ?? null));
+        setBatchReviewOpen(true);
+      }
+    } catch (reason) {
+      setState(previous => ({ ...previous, error: reason instanceof Error ? reason.message : String(reason) }));
+    }
+  }, []);
+  React.useEffect(() => {
+    const onOpenGroupItem = (event: Event) => {
+      const detail = (event as CustomEvent<{ groupId: string; itemId?: string; projectPath?: string; status?: string; phase?: string }>).detail;
+      if (detail?.groupId) void openBatchGroupItem(detail);
     };
-    window.addEventListener('genie:open-batch', open);
-    return () => window.removeEventListener('genie:open-batch', open);
-  }, [openBatch]);
+    const onOpenBatch = (event: Event) => {
+      const groupId = (event as CustomEvent<string | undefined>).detail;
+      if (groupId) void openBatchGroupItem({ groupId });
+    };
+    window.addEventListener('genie:open-group-item', onOpenGroupItem);
+    window.addEventListener('genie:open-batch', onOpenBatch);
+    return () => {
+      window.removeEventListener('genie:open-group-item', onOpenGroupItem);
+      window.removeEventListener('genie:open-batch', onOpenBatch);
+    };
+  }, [openBatchGroupItem]);
+  const activeBatchNeedsPoll = Boolean(
+    activeBatchGroup?.id
+    && (['RUNNING', 'WAITING', 'CANCELLING'].includes(activeBatchGroup.status)
+      || (activeBatchGroup.items || []).some(item => item.status === 'RUNNING' || item.status === 'QUEUED')),
+  );
+  React.useEffect(() => {
+    const groupId = activeBatchGroup?.id;
+    if (!groupId || !activeBatchNeedsPoll) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const updated = await batchRequest<BatchGroup>(`/${encodeURIComponent(groupId)}?offset=0&limit=200`);
+        if (cancelled) return;
+        setActiveBatchGroup(updated);
+        const stillActive = ['RUNNING', 'WAITING', 'CANCELLING'].includes(updated.status)
+          || (updated.items || []).some(item => item.status === 'RUNNING' || item.status === 'QUEUED');
+        if (stillActive) {
+          timer = window.setTimeout(() => { void poll(); }, 1000);
+        }
+      } catch {
+        if (!cancelled) timer = window.setTimeout(() => { void poll(); }, 2000);
+      }
+    };
+    timer = window.setTimeout(() => { void poll(); }, 1000);
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [activeBatchGroup?.id, activeBatchNeedsPoll]);
   const [isIntro, setIsIntro] = useState<boolean>(true);
   const [navigationRequestedOpen, setNavigationOpen] = useState(false);
   const expandedViewCount = useExpandedViewStore(state => state.activeCount);
@@ -462,15 +682,10 @@ export default function App() {
     window.addEventListener('mousedown', handleGlobalMouseDown);
     return () => window.removeEventListener('mousedown', handleGlobalMouseDown);
   }, [isHoverPreviewOpen]);
-  const isGeneratingRef = useRef(false);
-  const meshRequestRef = useRef<{ sourceConceptId?: string; generation?: Record<string, unknown> } | null>(null);
-  const meshEpochRef = useRef(0);
-  const conceptEpochRef = useRef(0);
-  const activeMeshJobRef = useRef<string | null>(null);
+  const { isGeneratingRef, meshEpochRef, conceptEpochRef, activeMeshJobRef, interruptedJobRef } = activeProjectRuntime;
   const projectInputRef = useRef<HTMLInputElement>(null);
   const [isOpeningProject, setIsOpeningProject] = useState(false);
   const wasReady = useRef(false);
-  const interruptedJobRef = useRef<{ jobId?: string; timestamp: number } | null>(null);
 
   const [toast, setToast] = useState<AppToast | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -534,7 +749,7 @@ export default function App() {
   // Periodic idle memory dump (every 45s when idle)
   React.useEffect(() => {
     const interval = setInterval(() => {
-      if (!isGeneratingRef.current && state.view !== 'generating') {
+      if (!useProjectSessions.getState().sessions.some(session => session.status !== 'idle') && state.view !== 'generating') {
         fetch('http://127.0.0.1:8765/memory/clean', { method: 'POST' }).catch(() => {});
       }
     }, 45000);
@@ -542,33 +757,48 @@ export default function App() {
   }, [state.view]);
 
   // ── Handlers ──────────────────────────────────────────────────
-  const handleImageDropped = useCallback((file: File, url: string) => {
-    const baseName = file.name.replace(/\.[^/.]+$/, '');
-    useProjectStore.getState().clearProjectSession();
-    useProjectStore.getState().setProjectName(baseName);
-    useProjectStore.getState().setSourceAsset({
-      file,
-      url,
-      sourceKind: 'imported',
-      byteSize: file.size,
+  const handleImageDropped = useCallback(async (file: File, url: string) => {
+    const { project, setState } = projectSessions.capture();
+    return useProjectStore.getState().requestAction('Save changes before starting another project?', async () => {
+      await useMediaLibraryStore.getState().importFiles([file]);
+      const baseName = file.name.replace(/\.[^/.]+$/, '');
+      project.getState().clearProjectSession();
+      project.getState().setProjectName(baseName, false);
+      project.getState().setSourceAsset({
+        file,
+        url,
+        sourceKind: 'imported',
+        byteSize: file.size,
+      });
+      project.getState().recordConceptIteration(file, url, undefined, undefined, 'imported');
+      setState({ view: 'segment', imageFile: file, imageUrl: url, prompt: undefined });
     });
-    useProjectStore.getState().recordConceptIteration(file, url, undefined, undefined, 'imported');
-    void useMediaLibraryStore.getState().importFiles([file]);
-    setState({ view: 'segment', imageFile: file, imageUrl: url, prompt: undefined });
   }, []);
 
-  const handleMultipleImages = useCallback((files: File[], modelId?: string) => {
-    useProjectStore.getState().clearProjectSession();
-    useProjectStore.getState().setProjectName(files[0]?.name.replace(/\.[^/.]+$/, '') || 'Untitled project');
-    useProjectStore.getState().setMultiFiles(files);
-    // A single-image model/stale preference must not leak into photo routing.
-    const effectiveMultiModel = modelId === 'da3-base' ? 'da3-base' : 'genie-fusion';
-    void useMediaLibraryStore.getState().importFiles(files);
-    setState(previous => ({ ...previous, view: 'multi', multiFiles: files, selectedModelId: effectiveMultiModel }));
+  const handleMultipleImages = useCallback(async (files: File[], modelId?: string) => {
+    const { project, setState } = projectSessions.capture();
+    const current = project.getState().multiFiles;
+    if (current?.length === files.length && files.every((file, index) => file === current[index])) {
+      setState(previous => ({ ...previous, view: 'multi', multiFiles: current }));
+      return true;
+    }
+    return useProjectStore.getState().requestAction('Save changes before starting another project?', async () => {
+      await useMediaLibraryStore.getState().importFiles(files);
+      project.getState().clearProjectSession();
+      project.getState().setProjectName(files[0]?.name.replace(/\.[^/.]+$/, '') || 'Untitled project', false);
+      project.getState().setMultiFiles(files);
+      // A single-image model/stale preference must not leak into photo routing.
+      const effectiveMultiModel = modelId === 'da3-base' ? 'da3-base' : 'genie-fusion';
+      setState(previous => ({ ...previous, view: 'multi', multiFiles: files, selectedModelId: effectiveMultiModel }));
+    });
   }, []);
 
   const handleReconstruct = useCallback(async (selection: ReconstructionSelection) => {
+    const { session, project, setState, setGenerationProgress, isGeneratingRef, meshEpochRef, meshRequestRef, activeMeshJobRef } = projectSessions.capture();
+    companionWorkspace.assertReviewed();
     if (isGeneratingRef.current) return;
+    selection = { ...selection, files: [...selection.files], sources: selection.sources && [...selection.sources],
+      views: [...selection.views], settings: structuredClone(selection.settings) };
     const fusion25 = !useDevStore.getState().legacyGeneration || selection.settings.fusion25 === true;
     isGeneratingRef.current = true;
     const epoch = ++meshEpochRef.current;
@@ -580,9 +810,10 @@ export default function App() {
     const preview = URL.createObjectURL(file);
     setGenerationProgress(0);
     setState(previous => ({ ...previous, view: 'generating', jobId: undefined,
-      reconstructionSelection: selection, multiFiles: selection.sources || previous.multiFiles, cutoutUrl: preview, imageUrl: preview,
-      isSubmittingMulti: true, generateTexture: selection.settings.generate_texture, error: undefined }));
+      reconstructionSelection: selection, multiFiles: previous.multiFiles || selection.sources, cutoutUrl: preview, imageUrl: preview,
+      isSubmittingMulti: true, generateTexture: Boolean(selection.settings.generate_texture || selection.settings.semantic_materials || selection.settings.advanced_pbr), error: undefined }));
     try {
+      await projectSessions.acquire(session.id);
       const form = new FormData();
       selection.files.forEach(file => form.append('images', file));
       (selection.sources || selection.files).forEach(file => form.append('source_images', file));
@@ -595,7 +826,8 @@ export default function App() {
         if (key !== 'model_id' && key !== 'fusion25') form.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
       });
       form.append('fusion25', String(fusion25));
-      const response = await fetch(`${API}/reconstruct`, { method: 'POST', body: form });
+      companionWorkspace.beginSubmission();
+      const response = await projectSessions.submit(session.id, `${API}/reconstruct`, { method: 'POST', body: form });
       let result: any = null;
       try {
         result = await response.json();
@@ -605,20 +837,23 @@ export default function App() {
         return;
       }
       if (!response.ok) {
+        if (response.status >= 400 && response.status < 500) companionWorkspace.confirmSubmission();
         const errorDetail = result?.detail || result?.error || `Reconstruction request rejected (HTTP ${response.status})`;
         throw new Error(typeof errorDetail === 'string' ? errorDetail : JSON.stringify(errorDetail));
       }
       if (typeof result?.job_id !== 'string' || !result.job_id) throw new Error('Reconstruction returned no generation job. Please try again.');
+      companionWorkspace.confirmSubmission();
       meshRequestRef.current = { generation: { ...meshRequestRef.current?.generation,
         reconstruction_id: result.reconstruction_id, pipeline: result.pipeline, seed: result.seed } };
       activeMeshJobRef.current = result.job_id;
-      useProjectStore.getState().setSourceAsset({ file, url: preview, byteSize: file.size });
-      useProjectStore.getState().setMultiFiles(selection.sources || selection.files);
+      project.getState().setSourceAsset({ file, url: preview, byteSize: file.size });
+      project.getState().setMultiFiles(selection.sources || selection.files);
       setState(previous => ({ ...previous, view: 'generating', jobId: result.job_id,
-        imageUrl: preview, isSubmittingMulti: false, generateTexture: selection.settings.generate_texture }));
+        imageUrl: preview, isSubmittingMulti: false, generateTexture: Boolean(selection.settings.generate_texture || selection.settings.semantic_materials || selection.settings.advanced_pbr) }));
     } catch (error) {
       if (epoch !== meshEpochRef.current) return;
       isGeneratingRef.current = false;
+      projectSessions.finish(session.id);
       URL.revokeObjectURL(preview);
       let message = 'Reconstruction failed';
       if (error instanceof Error) {
@@ -629,6 +864,7 @@ export default function App() {
       if (message.includes('Failed to fetch')) {
         message = 'Unable to reach the Genie 3D backend (http://127.0.0.1:8765). Ensure the service is running.';
       }
+      if (error instanceof QueuedGenerationCancelled) message = '';
       setState(previous => ({ ...previous, view: 'multi', jobId: undefined,
         cutoutUrl: undefined, imageUrl: undefined, isSubmittingMulti: false, error: message }));
     }
@@ -640,17 +876,21 @@ export default function App() {
     viewMode?: string,
     enableViewOptimizer: boolean = true,
   ) => {
+    if (!await useProjectStore.getState().requestAction('Save changes before starting another project?', () => {})) return;
+    const { session, project, setState, conceptEpochRef } = projectSessions.capture();
+    if (session.status !== 'idle' || session.runtime.isGeneratingRef.current) return;
+    companionWorkspace.assertReviewed();
     const effectiveModelId = modelId || localStorage.getItem('genie3d:selected_model') || 'flux2-klein-4b';
     try {
       localStorage.setItem('genie3d:selected_model', effectiveModelId);
     } catch {}
 
     const safeName = promptText.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').slice(0, 60).replace(/[ .]+$/, '');
-    useProjectStore.getState().clearProjectSession();
-    useProjectStore.getState().setProjectName(safeName || 'Untitled project');
-    useProjectStore.getState().incrementRevision();
+    project.getState().clearProjectSession();
+    project.getState().setProjectName(safeName || 'Untitled project', false);
 
     const epoch = ++conceptEpochRef.current;
+    const referenceProgressId = crypto.randomUUID();
 
     setState(prev => ({
       ...prev,
@@ -658,21 +898,27 @@ export default function App() {
       imageFile: undefined,
       imageUrl: undefined,
       cutoutUrl: undefined,
+      composerPrompt: undefined,
       isGeneratingConcept: true,
+      referenceProgressId,
       prompt: promptText,
       selectedModelId: effectiveModelId,
       error: undefined,
     }));
 
     try {
+      await projectSessions.acquire(session.id);
       const fd = new FormData();
       fd.append('prompt', promptText);
+      fd.append('progress_id', referenceProgressId);
       fd.append('model_id', effectiveModelId);
       fd.append('view_mode', viewMode || 'auto');
       fd.append('enable_view_optimizer', String(enableViewOptimizer));
 
-      const res = await fetch(`${API}/text2image`, { method: 'POST', body: fd });
+      companionWorkspace.beginSubmission();
+      const res = await projectSessions.submit(session.id, `${API}/text2image`, { method: 'POST', body: fd });
       if (!res.ok) {
+        if (res.status >= 400 && res.status < 500) companionWorkspace.confirmSubmission();
         let errMsg = `Concept error: ${res.statusText}`;
         try {
           const errData = await res.json();
@@ -690,16 +936,17 @@ export default function App() {
       }
       const byteArray = new Uint8Array(byteNumbers);
       const blob = new Blob([byteArray], { type: 'image/png' });
+      companionWorkspace.confirmSubmission();
       const safeName = promptText.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').slice(0, 60).replace(/[ .]+$/, '');
       const file = new File([blob], `${safeName || 'prompt'}_concept.png`, { type: 'image/png' });
       const url = URL.createObjectURL(blob);
 
       if (epoch !== conceptEpochRef.current) return;
 
-      const currentName = useProjectStore.getState().projectName;
-      useProjectStore.getState().clearProjectSession();
-      useProjectStore.getState().setProjectName(currentName || safeName || 'Untitled project');
-      useProjectStore.getState().setSourceAsset({
+      const currentName = project.getState().projectName;
+      project.getState().clearProjectSession();
+      project.getState().setProjectName(currentName || safeName || 'Untitled project', false);
+      project.getState().setSourceAsset({
         file,
         blob,
         url,
@@ -707,7 +954,7 @@ export default function App() {
         sourceKind: 'generated',
         byteSize: blob.size,
       });
-      useProjectStore.getState().recordConceptIteration(blob, url, promptText, data.view_plan, 'generated');
+      project.getState().recordConceptIteration(blob, url, promptText, data.view_plan, 'generated');
 
       setState(prev => ({
         ...prev,
@@ -720,26 +967,31 @@ export default function App() {
       }));
     } catch (err) {
       if (epoch !== conceptEpochRef.current) return;
-      setState(prev => ({ ...prev, view: 'drop', error: String(err), isGeneratingConcept: false }));
+      setState(prev => ({ ...prev, view: 'drop', composerPrompt: promptText, error: err instanceof QueuedGenerationCancelled ? undefined : String(err), isGeneratingConcept: false }));
+    } finally {
+      projectSessions.finish(session.id);
     }
   }, []);
 
 
 
-  const handleSegmentConfirm = useCallback(async (blob: Blob, generateTexture: boolean, params: { steps: number, guidance: number, octree_res: number, bas_relief: boolean, bas_relief_scale: number, enhancement_mode: string, integration_method: string, wk_lambda: number, wk_mu: number, mesh_upscale: boolean, mesh_upscale_level: number, auto_displacement: boolean, cadfit?: boolean, model_version?: string }) => {
+  const handleSegmentConfirm = useCallback(async (blob: Blob, generateTexture: boolean, params: { steps: number, guidance: number, octree_res: number, bas_relief: boolean, bas_relief_scale: number, enhancement_mode: string, integration_method: string, wk_lambda: number, wk_mu: number, mesh_upscale: boolean, mesh_upscale_level: number, auto_displacement: boolean, cadfit?: boolean, surface_finish?: boolean, surface_finish_options?: { version: 1; strength: number; detail: number }, advanced_pbr?: boolean, semantic_materials?: boolean, model_version?: string }) => {
+    const { session, project, setState, setGenerationProgress, isGeneratingRef, meshEpochRef, activeMeshJobRef, meshRequestRef } = projectSessions.capture();
     if (isGeneratingRef.current) return;
+    companionWorkspace.assertReviewed();
     params = { ...params, model_version: useDevStore.getState().legacyGeneration ? params.model_version || '2.1' : '2.1' };
     isGeneratingRef.current = true;
     const epoch = ++meshEpochRef.current;
     activeMeshJobRef.current = null;
 
-    meshRequestRef.current = { sourceConceptId: useProjectStore.getState().activeConceptId || undefined,
+    meshRequestRef.current = { sourceConceptId: project.getState().activeConceptId || undefined,
       generation: { ...params, generateTexture } };
     const cutoutUrl = URL.createObjectURL(blob);
     setState(prev => ({ ...prev, view: prev.view === 'viewport' ? 'viewport' : 'generating',
       isRegenerating: prev.view === 'viewport', jobId: undefined, cutoutUrl }));
     setGenerationProgress(0);
     try {
+      await projectSessions.acquire(session.id);
       const fd = new FormData();
       fd.append('image', blob, 'segmented.png');
       fd.append('generate_texture', String(generateTexture));
@@ -756,41 +1008,71 @@ export default function App() {
       fd.append('mesh_upscale_level', String(params.mesh_upscale_level));
       fd.append('auto_displacement', String(params.auto_displacement));
       fd.append('cadfit', String(params.cadfit ?? false));
+      fd.append('surface_finish', String(params.surface_finish ?? false));
+      fd.append('surface_finish_options', JSON.stringify(params.surface_finish_options ?? {}));
+      fd.append('advanced_pbr', String(params.advanced_pbr ?? false));
+      fd.append('semantic_materials', String(params.semantic_materials ?? false));
       fd.append('model_version', params.model_version || '2.1');
 
-      const res = await fetch(`${API}/generate`, { method: 'POST', body: fd });
+      companionWorkspace.beginSubmission();
+      const res = await projectSessions.submit(session.id, `${API}/generate`, { method: 'POST', body: fd });
       if (!res.ok) {
+        if (res.status >= 400 && res.status < 500) companionWorkspace.confirmSubmission();
         let errMsg = `Generate error: ${res.statusText}`;
         try {
           const errData = await res.json();
-          if (errData.error) errMsg = errData.error;
+          if (typeof errData.detail === 'string') errMsg = errData.detail;
+          else if (errData.error) errMsg = errData.error;
         } catch { }
         throw new Error(errMsg);
       }
       const { job_id } = await res.json();
+      if (typeof job_id !== 'string' || !job_id) throw new Error('Desktop returned no job ID. Check generation status before retrying.');
+      companionWorkspace.confirmSubmission();
       if (epoch !== meshEpochRef.current) {
         if (job_id) fetch(`${API}/jobs/${job_id}/cancel`, { method: 'POST' }).catch(() => {});
         return;
       }
       activeMeshJobRef.current = job_id;
-      setState(prev => ({ ...prev, jobId: job_id, generateTexture: generateTexture }));
+      setState(prev => ({ ...prev, jobId: job_id, generateTexture: Boolean(generateTexture || params.advanced_pbr || params.semantic_materials) }));
     } catch (err) {
       if (epoch !== meshEpochRef.current) return;
       isGeneratingRef.current = false;
-      setState(prev => ({ ...prev, error: String(err), view: prev.isRegenerating ? 'viewport' : 'segment', isRegenerating: false }));
+      projectSessions.finish(session.id);
+      setState(prev => ({ ...prev, error: err instanceof QueuedGenerationCancelled ? undefined : String(err), view: prev.isRegenerating ? 'viewport' : 'segment', isRegenerating: false }));
     }
   }, []);
 
-  const handleGenerationComplete = useCallback(async (glbUrl: string, expectedJobId?: string) => {
+  const handleGenerationComplete = useCallback(async (glbUrl: string, expectedJobId?: string, materialReport?: Record<string, any>) => {
+    const origin = projectSessions.forJob(expectedJobId);
+    if (!origin || origin.runtime.completing) return;
+    const { session, project, setState, activeMeshJobRef, meshRequestRef, isGeneratingRef } = projectSessions.capture(origin.id);
     if (!expectedJobId || activeMeshJobRef.current !== expectedJobId) return;
+    session.runtime.completing = true;
     const provenance = meshRequestRef.current;
     const generation = provenance?.generation;
+    if (materialReport && generation) generation.material_report = materialReport;
+    const material = materialReport?.semantic_materials;
+    const surface = materialReport?.surface_finish;
+    if (surface?.accepted && generation) generation.surface_document = true;
+    if (surface?.requested && !surface.accepted) showToast({ type: 'error', title: 'Surface finish retained the original',
+      message: surface.reason || 'The reconstruction did not pass geometry checks.' }, 12000);
+    const materialFailure = materialReport?.texture_error ? `Geometry retained. Texture failed: ${materialReport.texture_error}` : material?.applied === false
+      ? `Materials are missing: ${material.error || 'Material reconstruction did not complete'}. Open Materials and rebuild to retry without generating geometry again.`
+      : undefined;
+    if (material && material.applied === false) {
+      showToast({ type: 'error', title: 'Materials could not be rebuilt',
+        message: material.error || 'The completed geometry was preserved. Open Materials to review or retry.' }, 12000);
+    } else if (material?.execution_mode === 'reference_reconstruction') {
+      showToast({ type: 'info', title: 'Material proposal ready',
+        message: 'Review the appearance and inferred surfaces in Materials.' }, 8000);
+    }
     if (generation?.reconstruction_id && (generation?.pipeline === 'fusion-evidence-v1' ||
       generation?.pipeline === 'fusion-2.5-surface-transfer-v1')) {
       let activate = false;
       let message = 'Assembly not applied. Result review is unavailable.';
       try {
-        const response = await fetch(`${API}/reconstruction/${encodeURIComponent(String(generation.reconstruction_id))}`);
+        const response = await fetch(`${API}/reconstruction/${encodeURIComponent(String(generation.reconstruction_id))}`, { signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw new Error('Reconstruction decision unavailable');
         const document = await response.json();
         const policy = fusionCompletionPolicy(document, generation.cached_fusion_only === true,
@@ -805,21 +1087,30 @@ export default function App() {
         isGeneratingRef.current = false;
         setState(prev => ({ ...prev, isRegenerating: false, jobId: undefined, error: message,
           fusionAttemptId: String(generation.reconstruction_id) }));
+        projectSessions.finish(session.id);
         return;
       }
     }
     let size = 14 * 1024 * 1024;
     try {
-      const head = await fetch(glbUrl, { method: 'HEAD' });
+      const head = await fetch(glbUrl, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
       const len = head.headers.get('content-length');
       if (len) size = parseInt(len, 10);
     } catch {}
 
     if (activeMeshJobRef.current !== expectedJobId) return;
+    if (surface?.accepted) {
+      const originalUrl = `${API}/surfaces/${encodeURIComponent(expectedJobId)}/original`;
+      project.getState().recordMeshVersion(originalUrl, undefined, undefined, undefined, undefined,
+        { ...provenance, generation: { ...generation, surface_finish: false, surface_document: false, label: 'Original before surface finish' } });
+      if (generation) generation.surface_original_mesh_id = project.getState().activeMeshId;
+    }
+    project.getState().recordMeshVersion(glbUrl, undefined, size, undefined, undefined, provenance || undefined);
     activeMeshJobRef.current = null;
-    useProjectStore.getState().recordMeshVersion(glbUrl, undefined, size, undefined, undefined, provenance || undefined);
     isGeneratingRef.current = false;
-    setState(prev => ({ ...prev, view: 'viewport', glbUrl, isRegenerating: false }));
+    setState(prev => ({ ...prev, view: 'viewport', glbUrl, isRegenerating: false, error: materialFailure }));
+    projectSessions.finish(session.id);
+    if (useProjectSessions.getState().activeId !== session.id) showToast({ type: 'success', title: 'Project ready', message: project.getState().projectName });
 
     // Immediately autodump RAM post generation
     setTimeout(() => {
@@ -846,6 +1137,9 @@ export default function App() {
   }, [handleSegmentConfirm]);
 
   const handleGenerationError = useCallback((msg: string, expectedJobId?: string) => {
+    const origin = projectSessions.forJob(expectedJobId);
+    if (!origin || origin.runtime.completing) return;
+    const { session, setState, activeMeshJobRef, isGeneratingRef, interruptedJobRef } = projectSessions.capture(origin.id);
     if (!expectedJobId || activeMeshJobRef.current !== expectedJobId) return;
     activeMeshJobRef.current = null;
     isGeneratingRef.current = false;
@@ -853,7 +1147,7 @@ export default function App() {
     const isConnLost = msg.toLowerCase().includes('connection') || msg.toLowerCase().includes('lost') || msg.toLowerCase().includes('terminated');
     if (isConnLost) {
       interruptedJobRef.current = {
-        jobId: state.jobId,
+        jobId: expectedJobId,
         timestamp: Date.now(),
       };
     }
@@ -866,13 +1160,26 @@ export default function App() {
     }, 8000);
     setState(prev => ({ ...prev, error: msg, isRegenerating: false, isSubmittingMulti: false,
       view: prev.isRegenerating ? 'viewport' : prev.multiFiles ? 'multi' : prev.imageFile ? 'segment' : 'drop' }));
+    projectSessions.finish(session.id);
     fetch('http://127.0.0.1:8765/memory/clean', { method: 'POST' }).catch(() => {});
-  }, [showToast, state.jobId]);
+  }, [showToast]);
 
   const resetWorkspace = useCallback(() => {
+    if (projectSessions.active()?.status !== 'idle') return;
+    setPhotogrammetrySelected(false);
+    clearActiveBatchGroup();
+    setBatchReviewOpen(false);
+    setBatchSelected(false);
+    setCookieCutterOpen(false);
+    setCookieCutterSession(null);
+    setCookieCutterSelected(false);
+    setCookieCutterStagedFiles([]);
+    setCookieCutterInput(undefined);
+    companionWorkspace.clearSubmissionGuard();
     conceptEpochRef.current++;
     meshEpochRef.current++;
     const ownedJob = activeMeshJobRef.current;
+    generationQueue.cancel(useProjectSessions.getState().activeId);
     activeMeshJobRef.current = null;
     if (ownedJob) fetch(`${API}/jobs/${ownedJob}/cancel`, { method: 'POST' }).catch(() => {});
     isGeneratingRef.current = false;
@@ -888,63 +1195,68 @@ export default function App() {
     setGenerationProgress(0);
   }, []);
 
-  const handleStartNew = useCallback(() => {
+  const prepareProjectSwitch = useCallback(async (options?: { keepBatchGroup?: boolean }) => {
     const project = useProjectStore.getState();
-    if (project.isSaving) {
+    if (project.isSaving || project.isExporting || project.isCloseGuardOpen || isOpeningProject) return false;
+    const origin = projectSessions.active();
+    // Generation belongs to the session and can continue without its editor.
+    if (origin?.status === 'idle' && !await runProjectNavigation(() => {})) {
+      showToast({ type: 'info', title: 'Project kept open', message: useProjectExplorer.getState().error || 'Finish the current edit before switching projects.' });
+      return false;
+    }
+    if (projectSessions.active()?.id !== origin?.id) return false;
+    if (!options?.keepBatchGroup) {
+      clearActiveBatchGroup();
+      setBatchSelected(false);
+    }
+    setBatchReviewOpen(false); setCookieCutterOpen(false);
+    setCookieCutterSelected(false); setPhotogrammetrySelected(false);
+    setCookieCutterStagedFiles([]); setCookieCutterInput(undefined); setCutterNavigation(null);
+    companionWorkspace.clearSubmissionGuard();
+    return true;
+  }, [clearActiveBatchGroup, isOpeningProject, showToast]);
+  const createNewProject = useCallback(async () => {
+    if (!await prepareProjectSwitch()) return;
+    projectSessions.create({ view: 'drop', selectedModelId: localStorage.getItem('genie3d:selected_model') || 'flux2-klein-4b' });
+    setNewProjectChoiceOpen(false);
+  }, [prepareProjectSwitch]);
+  const handleStartNew = useCallback(() => {
+    if (useProjectStore.getState().isSaving) {
       setState(previous => ({ ...previous, error: 'Wait for the project to finish saving.' }));
       return;
     }
-    if (project.isDirty) project.openCloseGuard('Save changes before starting a new project?', resetWorkspace);
-    else resetWorkspace();
+    if (useProjectSessions.getState().sessions.some(session => session.status !== 'idle')) setNewProjectChoiceOpen(true);
+    else void createNewProject();
+  }, [createNewProject]);
+  const switchProjectSession = useCallback(async (id: string, options?: { keepBatchGroup?: boolean }) => {
+    if (id === useProjectSessions.getState().activeId || !await prepareProjectSwitch(options)) return;
+    projectSessions.activate(id);
+  }, [prepareProjectSwitch]);
+  React.useEffect(() => {
+    const select = (event: Event) => { void switchProjectSession((event as CustomEvent<string>).detail); };
+    window.addEventListener('genie:open-project-session', select);
+    return () => window.removeEventListener('genie:open-project-session', select);
+  }, [switchProjectSession]);
+
+  const openCookieCutter = useCallback((input?: CutterInput) => {
+    const project = useProjectStore.getState();
+    if (!input && project.cutterProject) { setCookieCutterSession(project.documentSessionId); setCookieCutterOpen(true); return; }
+    void project.requestAction('Save changes before starting a cookie cutter project?', () => {
+      resetWorkspace();
+      setCookieCutterSession(useProjectStore.getState().documentSessionId);
+      setCookieCutterInput(input);
+      setCookieCutterOpen(true);
+    });
   }, [resetWorkspace]);
 
-  const handleBack = useCallback(() => {
-    conceptEpochRef.current++;
-    fetch(`${API}/pipeline/unload`, { method: 'POST' }).catch(() => {});
-    setState(prev => ({
-      ...prev,
-      view: 'drop',
-      selectedModelId: prev.selectedModelId || (typeof localStorage !== 'undefined' ? localStorage.getItem('genie3d:selected_model') : null) || 'flux2-klein-4b',
-      isGeneratingConcept: false,
-    }));
-  }, []);
-
-  const handleViewportBack = useCallback(() => {
-    fetch(`${API}/pipeline/unload`, { method: 'POST' }).catch(() => {});
-    const project = useProjectStore.getState();
-    const isMultiProject = Boolean(
-      (state.multiFiles && state.multiFiles.length > 0) ||
-      (project.multiFiles && project.multiFiles.length > 0) ||
-      (project.conceptIterations.length === 0 && project.meshVersions.some(m => (Number(m.generation?.input_count) || 0) > 1 || m.generation?.reconstruction_id))
-    );
-
-    if (isMultiProject) {
-      const files = state.multiFiles || project.multiFiles || undefined;
-      setState(prev => ({
-        ...prev,
-        view: 'drop',
-        multiFiles: files,
-        imageFile: undefined,
-        imageUrl: undefined,
-      }));
-      return;
-    }
-
-    setState(prev => ({
-      ...prev,
-      view: (project.conceptIterations.length > 0 || (prev.imageFile && prev.imageUrl)) ? 'segment' : 'drop',
-    }));
-  }, [state.multiFiles]);
-
   const requestOpenProject = useCallback(() => {
-    if (isGeneratingRef.current || isOpeningProject) {
+    if (projectSessions.active()?.status !== 'idle' || isGeneratingRef.current || isOpeningProject) {
       setState(previous => ({ ...previous, error: 'Finish or cancel the current operation before opening a project.' }));
       return;
     }
     const open = () => projectInputRef.current?.click();
     const project = useProjectStore.getState();
-    if (project.isDirty) project.openCloseGuard('Open another project?', open);
-    else open();
+    void project.requestAction('Open another project?', open);
   }, [isOpeningProject]);
 
   const resolveProjectMultiFiles = async (
@@ -1011,18 +1323,41 @@ export default function App() {
     return [];
   };
 
-  const openProjectFile = async (file: File, savedPath?: string) => {
-    if (isOpeningProject || isGeneratingRef.current) return;
+  const openProjectFile = async (file: File, savedPath?: string, options?: { keepBatchGroup?: boolean }) => {
+    if (isOpeningProject || projectSessions.active()?.status !== 'idle' || isGeneratingRef.current) return;
     setIsOpeningProject(true);
     try {
       await useProjectStore.getState().importProject(file);
       if (savedPath) {
-        useProjectStore.setState({ projectFilePath: savedPath, projectName: file.name.replace(/\.genie3d$/i, ''), projectPath: savedPath.replace(/[\\/][^\\/]+$/, ''), isCustomName: true });
-        useProjectLibraryStore.getState().remember(savedPath);
+        const importedName = useProjectStore.getState().projectName.trim();
+        const fallbackName = file.name.replace(/\.genie3d$/i, '');
+        const resolvedName = importedName && !/^untitled(\s+project)?$/i.test(importedName)
+          ? importedName
+          : fallbackName;
+        const isGroupChild = /[\\/]Groups[\\/]/i.test(savedPath);
+        useProjectStore.setState({
+          projectFilePath: savedPath,
+          projectName: resolvedName,
+          projectPath: savedPath.replace(/[\\/][^\\/]+$/, ''),
+          isCustomName: true,
+        });
+        if (!isGroupChild) {
+          useProjectLibraryStore.getState().remember(savedPath);
+        }
       }
       meshEpochRef.current++;
       activeMeshJobRef.current = null;
       const project = useProjectStore.getState();
+      setCookieCutterInput(undefined);
+      setBatchReviewOpen(false);
+      if (!options?.keepBatchGroup) {
+        clearActiveBatchGroup();
+        setBatchSelected(false);
+      }
+      setPhotogrammetrySelected(!project.cutterProject && (project.multiFiles?.length ?? 0) > 1);
+      setCookieCutterSession(project.cutterProject ? project.documentSessionId : null);
+      setCookieCutterOpen(!!project.cutterProject);
+      if (project.cutterProject) { setState({ view: 'drop' }); return; }
       const concept = project.conceptIterations.find(item => item.id === project.activeConceptId);
       const mesh = project.meshVersions.find(item => item.id === project.activeMeshId);
       const isMulti = Boolean(
@@ -1036,7 +1371,7 @@ export default function App() {
         const resolved = await resolveProjectMultiFiles(project, mesh);
         project.setMultiFiles(resolved, { restored: true });
         setState({
-          view: mesh ? 'viewport' : 'drop',
+          view: mesh ? 'viewport' : 'multi',
           glbUrl: mesh?.glbUrl,
           generateTexture: Boolean(mesh?.generation?.generateTexture),
           multiFiles: resolved,
@@ -1062,23 +1397,67 @@ export default function App() {
     } finally { setIsOpeningProject(false); }
   };
 
+  const openSavedProject = async (path: string, options?: { keepBatchGroup?: boolean; skipDirtyPrompt?: boolean }) => {
+    const existing = useProjectSessions.getState().sessions.find(session => session.project.getState().projectFilePath.toLowerCase() === path.toLowerCase());
+    if (existing) {
+      if (existing.id !== useProjectSessions.getState().activeId) {
+        await switchProjectSession(existing.id, options);
+        if (useProjectSessions.getState().activeId !== existing.id) throw new Error('The current editor could not be preserved.');
+      } else {
+        const project = existing.project.getState();
+        const mesh = project.meshVersions.find(item => item.id === project.activeMeshId);
+        if (mesh) {
+          setState(previous => ({
+            ...previous,
+            view: 'viewport',
+            glbUrl: mesh.editedUrl || mesh.glbUrl,
+            generateTexture: Boolean(mesh.generation?.generate_texture ?? mesh.generation?.generateTexture),
+            error: undefined,
+          }));
+        }
+      }
+      return;
+    }
+    if (isOpeningProject || projectSessions.active()?.status !== 'idle' || isGeneratingRef.current || state.isGeneratingConcept || useProjectStore.getState().isSaving) throw new Error('Finish the current operation before opening another project.');
+    let opened = false;
+    const load = async () => {
+      const response = await fetch(`${API}/project/library/file?path=${encodeURIComponent(path)}`);
+      if (!response.ok) throw new Error('Saved project is missing or cannot be read.');
+      await openProjectFile(new File([await response.blob()], path.split(/[\\/]/).pop()!), path, options);
+      opened = useProjectStore.getState().projectFilePath === path;
+    };
+    const accepted = options?.skipDirtyPrompt
+      ? (await load(), true)
+      : await useProjectStore.getState().requestAction('Save changes before opening another project?', load);
+    if (!accepted || !opened) throw new Error('Desktop did not open the project. Resolve any save prompt on the desktop.');
+  };
+  React.useEffect(() => {
+    if (batchReviewOpen || state.view !== 'viewport' || !activeBatchGroup) return;
+    const item = selectActiveBatchJob(activeBatchGroup.items || [], activeBatchItemId);
+    if (!item || item.status !== 'SUCCEEDED' || !item.result?.project) return;
+    const key = `${activeBatchGroup.id}:${item.id}:${item.attempt}:${item.result.project}`;
+    if (loadedBatchItemKeyRef.current === key || loadingBatchItemKeyRef.current === key) return;
+    const path = childProjectPath(activeBatchGroup, item);
+    if (!path) return;
+    loadingBatchItemKeyRef.current = key;
+    const skipDirtyPrompt = !state.glbUrl;
+    void openSavedProject(path, { keepBatchGroup: true, skipDirtyPrompt })
+      .then(() => {
+        loadedBatchItemKeyRef.current = key;
+      })
+      .catch(error => {
+        setState(previous => ({ ...previous, error: error instanceof Error ? error.message : String(error) }));
+      })
+      .finally(() => {
+        if (loadingBatchItemKeyRef.current === key) loadingBatchItemKeyRef.current = '';
+      });
+  }, [activeBatchGroup, activeBatchItemId, batchReviewOpen, state.view, state.glbUrl]);
+  React.useEffect(() => companionWorkspace.setProjectOpen(openSavedProject));
+  React.useEffect(() => registerDocumentProjectOpener(openSavedProject));
   React.useEffect(() => {
     const openSaved = (event: Event) => {
       const path = (event as CustomEvent<string>).detail;
-      if (isOpeningProject || isGeneratingRef.current || state.isGeneratingConcept || useProjectStore.getState().isSaving) {
-        setState(previous => ({ ...previous, error: 'Finish the current operation before opening another project.' }));
-        return;
-      }
-      const open = async () => {
-        try {
-          const response = await fetch(`${API}/project/library/file?path=${encodeURIComponent(path)}`);
-          if (!response.ok) throw new Error('Saved project is missing or cannot be read.');
-          await openProjectFile(new File([await response.blob()], path.split(/[\\/]/).pop()!), path);
-        } catch (error) { setState(previous => ({ ...previous, error: String(error) })); }
-      };
-      const project = useProjectStore.getState();
-      if (project.isDirty) project.openCloseGuard('Save changes before opening another project?', () => { void open(); });
-      else void open();
+      void openSavedProject(path).catch(error => setState(previous => ({ ...previous, error: String(error) })));
     };
     const reset = () => resetWorkspace();
     window.addEventListener('genie:open-saved-project', openSaved);
@@ -1106,7 +1485,7 @@ export default function App() {
   React.useEffect(() => {
     if (!isTauri()) {
       const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-        if (useProjectStore.getState().isDirty) {
+        if (projectSessions.hasProtectedWork()) {
           e.preventDefault();
           e.returnValue = '';
         }
@@ -1116,16 +1495,16 @@ export default function App() {
     }
 
     // Keep Rust informed of project dirty state for instant taskbar close handling
-    const unsubDirty = useProjectStore.subscribe((state, prev) => {
-      if (state && prev && state.isDirty !== prev.isDirty) {
-        void invoke('set_project_dirty', { dirty: state.isDirty }).catch(() => {});
-      }
-    });
-    void invoke('set_project_dirty', { dirty: useProjectStore.getState().isDirty }).catch(() => {});
+    let lastProtected: boolean | undefined;
+    const updateProtected = () => {
+      const dirty = projectSessions.hasProtectedWork();
+      if (dirty !== lastProtected) { lastProtected = dirty; void invoke('set_project_dirty', { dirty }).catch(() => {}); }
+    };
+    const unsubDirty = useProjectSessions.subscribe(updateProtected);
+    updateProtected();
 
     let unlisten: (() => void) | undefined;
     void listen('window-close-requested', async () => {
-      const project = useProjectStore.getState();
       const doExit = async () => {
         beginShutdown();
         try {
@@ -1135,12 +1514,9 @@ export default function App() {
         }
       };
 
-      if (project.isDirty) {
-        await invoke('restore_and_focus_window').catch(() => {});
-        project.openCloseGuard(undefined, doExit);
-      } else {
-        await doExit();
-      }
+      await invoke('restore_and_focus_window').catch(() => {});
+      if (useProjectStore.getState().isCloseGuardOpen || useProjectStore.getState().isSaving) return;
+      if (await reviewProjectSessionsBeforeClose()) await doExit();
     }).then(fn => {
       unlisten = fn;
     });
@@ -1151,9 +1527,179 @@ export default function App() {
     };
   }, []);
 
+  const explorerBlockedReason = state.view === 'generating' || state.view === 'reference' || state.isGeneratingConcept || state.isRegenerating || state.isSubmittingMulti
+    ? 'Finish the current operation before navigating. You can still browse the project.' : '';
+  const navigateExplorer = async (target: ExplorerTarget) => {
+    if (explorerBlockedReason || isGeneratingRef.current || isOpeningProject || useProjectStore.getState().isSaving) return false;
+    return runProjectNavigation(() => {
+      const project = useProjectStore.getState();
+      if (target.kind === 'cutter-view') {
+        if (!project.cutterProject || !cutterNavigation) throw new Error('This cutter editor is not available.');
+        if (target.mode === 'preview' && !cutterNavigation.canPreview) throw new Error('A valid cutter preview is not available yet.');
+        cutterNavigation.show(target.mode);
+        setCookieCutterOpen(true); setCookieCutterSession(project.documentSessionId);
+        setState(prev => ({ ...prev, view: 'drop', error: undefined }));
+      } else if (target.kind === 'mesh') {
+        const mesh = project.meshVersions.find(item => item.id === target.id);
+        if (!mesh) throw new Error('This model version is unavailable.');
+        project.setActiveMeshId(mesh.id);
+        setState(prev => ({ ...prev, view: 'viewport', glbUrl: mesh.glbUrl,
+          generateTexture: Boolean(mesh.generation?.generate_texture ?? mesh.generation?.generateTexture), error: undefined }));
+      } else if (target.kind === 'concept' || target.kind === 'mask') {
+        if (!project.conceptIterations.some(item => item.id === target.id)) throw new Error('This image version is unavailable.');
+        project.setActiveConceptId(target.id);
+        setState(prev => ({ ...prev, view: 'segment', explorerTarget: target, error: undefined }));
+      } else if (target.kind === 'export') project.openHub('save_project');
+      else {
+        if (target.kind === 'source' && !projectSources(project)[target.index]) throw new Error('This source image is unavailable.');
+        if (target.kind === 'cutter-source' && !project.cutterProject?.images[target.role]) throw new Error('This cutter source is unavailable.');
+        setCookieCutterOpen(false);
+        setState(prev => ({ ...prev, view: 'project-asset', explorerTarget: target, error: undefined }));
+      }
+    });
+  };
+  const explorerCurrent: ExplorerTarget | null = cookieCutterOpen && state.view !== 'project-asset' ? { kind: 'cutter-view', mode: cutterNavigation?.preview ? 'preview' : cutterNavigation?.details ? 'details' : 'outline' }
+    : state.view === 'viewport' && explorerMesh ? { kind: 'mesh', id: explorerMesh }
+    : state.view === 'segment' && explorerProject ? { kind: state.explorerTarget?.kind === 'mask' ? 'mask' : 'concept', id: explorerProject }
+      : state.view === 'project-asset' ? state.explorerTarget || null : null;
+  const navigationProject = useProjectStore(s => s.projectFilePath);
+  const navigationSession = useProjectStore(s => s.documentSessionId);
+  React.useEffect(() => {
+    if (!navigationProject) return;
+    const upgrade = (document: import('./features/documents/core').DocumentRef) => document.source.provider === 'project' && document.source.session === navigationSession && !document.source.project
+      ? { ...document, source: { ...document.source, project: navigationProject } } : document;
+    useDocumentDock.setState(current => ({ tabs: current.tabs.map(upgrade), closed: current.closed.map(upgrade) }));
+  }, [navigationProject, navigationSession]);
+  const stageProject = useProjectStore();
+  const isMultiStage = Boolean(stageProject.multiFiles?.length || state.multiFiles?.length
+    || stageProject.meshVersions.some(mesh => (Number(mesh.generation?.input_count) || 0) > 1 || mesh.generation?.reconstruction_id));
+  const cutterActive = Boolean((cookieCutterOpen && cookieCutterSession === navigationSession) || (cutterProject && isHubOpen));
+  const currentStage: ProjectStage = batchReviewOpen ? 'batch-review'
+    : cutterActive ? cutterNavigation?.preview ? 'cutter-preview' : 'cutter'
+      : state.view === 'viewport' ? 'model' : state.view === 'multi' ? 'photos' : state.view === 'segment' ? 'image' : 'composer';
+  const sideView = isHubOpen || state.view === 'project-asset';
+  React.useLayoutEffect(() => { if (!sideView) setStageOwner(currentStage); }, [sideView, currentStage]);
+  const stageContext: StageContext = {
+    kind: batchReviewOpen || batchSelected ? 'batch' : cutterProject || cookieCutterOpen ? 'cutter' : isMultiStage || photogrammetrySelected ? 'multi' : 'single',
+    current: currentStage, sideView, owner: stageOwner,
+    preparation: cutterProject ? Boolean(cutterNavigation) : isMultiStage ? Boolean(stageProject.multiFiles?.length || state.multiFiles?.length)
+      : Boolean(stageProject.activeConceptId || (state.imageFile && state.imageUrl)),
+    result: cutterProject ? Boolean(cutterNavigation?.canPreview) : Boolean(stageProject.activeMeshId),
+    review: Boolean(batchReviewDraft), queue: Boolean(batchGroupId || batchReviewDraft?.groupId),
+    blocked: explorerBlockedReason || editorBlocked || (cutterActive ? cutterNavigation?.blocked : '')
+      || (isOpeningProject || stageProject.isSaving || stageProject.isExporting || stageProject.isCloseGuardOpen || stageProject.actionPending || editorNavigating ? 'Finish the current operation before navigating.' : ''),
+  };
+  const navigateStage = async (target: ProjectStage) => {
+    const project = useProjectStore.getState();
+    if (stageContext.blocked || isGeneratingRef.current) throw new Error(stageContext.blocked || 'Finish the current operation before navigating.');
+    const concept = project.conceptIterations.find(item => item.id === project.activeConceptId);
+    let mesh = project.meshVersions.find(item => item.id === project.activeMeshId);
+    const photos = project.multiFiles?.length ? project.multiFiles : state.multiFiles;
+    const queue = batchGroupId || batchDraftRef.current?.groupId;
+    // Check before preservation/closing overlays. Failed destinations never
+    // discard the current view or start work to manufacture a missing stage.
+    if (target === 'image' && !concept && !(state.imageFile && state.imageUrl)) throw new Error('This image is unavailable.');
+    if (target === 'photos' && !photos?.length) throw new Error('These source photos are unavailable.');
+    if (target === 'model' && !mesh) throw new Error('This model is unavailable.');
+    if ((target === 'cutter' || target === 'cutter-preview') && (!project.cutterProject || !cutterNavigation)) throw new Error('This cutter editor is unavailable.');
+    if (target === 'cutter-preview' && !cutterNavigation?.canPreview) throw new Error('A valid cutter preview is not available yet.');
+    if (target === 'batch-review' && !batchDraftRef.current) throw new Error('This batch review is unavailable.');
+    if (target === 'batch-queue' && !queue) throw new Error('This batch queue is unavailable.');
+    if (!await runProjectNavigation(() => {
+      const preserved = useProjectStore.getState();
+      if (preserved.documentSessionId !== project.documentSessionId) throw new Error('The active project changed before navigation completed.');
+      if (target === 'model') {
+        mesh = preserved.meshVersions.find(item => item.id === project.activeMeshId);
+        if (!mesh) throw new Error('This model is unavailable.');
+      }
+      project.closeHub();
+      if (batchReviewOpen && target !== 'batch-review') closeBatchReview();
+      setCookieCutterOpen(target === 'cutter' || target === 'cutter-preview');
+      if (target === 'cutter' || target === 'cutter-preview') {
+        setCookieCutterSession(project.documentSessionId);
+        setCookieCutterSelected(true); cutterNavigation!.show(target === 'cutter-preview' ? 'preview' : 'editor');
+      }
+      if (target === 'batch-review') { setBatchSelected(true); setBatchReviewOpen(true); }
+      if (target === 'batch-queue') { setBatchSelected(true); }
+      if (target === 'model') setState(previous => ({ ...previous, view: 'viewport', glbUrl: mesh!.editedUrl || mesh!.glbUrl,
+        generateTexture: Boolean(mesh!.generation?.generate_texture ?? mesh!.generation?.generateTexture), error: undefined }));
+      else if (target === 'batch-queue') setState(previous => ({ ...previous, view: 'viewport', error: undefined }));
+      else if (target === 'image') setState(previous => ({ ...previous, view: 'segment', explorerTarget: concept ? { kind: 'concept', id: concept.id } : undefined,
+        imageUrl: concept?.url || previous.imageUrl, imageFile: concept?.blob ? new File([concept.blob], 'concept.png', { type: concept.blob.type }) : previous.imageFile,
+        prompt: concept?.prompt || previous.prompt, error: undefined }));
+      else if (target === 'photos') setState(previous => ({ ...previous, view: 'multi', multiFiles: photos, error: undefined }));
+      else setState(previous => ({ ...previous, view: 'drop', multiFiles: photos, error: undefined }));
+    })) throw new Error(useProjectExplorer.getState().error || 'Could not preserve editor changes.');
+    if (!sideView && (currentStage === 'image' || currentStage === 'model') && target !== 'model') {
+      conceptEpochRef.current++;
+      void fetch(`${API}/pipeline/unload`, { method: 'POST' }).catch(() => {});
+    }
+  };
+  useProjectStages(stageContext, navigateStage);
+  const fallbackExplorerToolbar = state.view === 'reference' || state.view === 'generating';
+  const showExplorer = state.view !== 'drop' || hasExplorerProject;
+
+  const [remoteExport, setRemoteExport] = useState<{ meshId: string; revision: number; path: string } | null>(null);
+  const remoteProject = useProjectStore();
+  const remoteJob = useWorkspaceJob(state.jobId);
+  React.useLayoutEffect(() => companionWorkspace.setContext({ view: batchReviewOpen ? 'batch' : state.view, job: state.view === 'generating' || state.view === 'viewport' ? remoteJob : undefined, notice: remoteJob?.state === 'Unknown' ? 'Desktop job status is unavailable; work may still be running. Reconnecting to the backend.' : state.error }));
+  React.useEffect(() => { if (state.view === 'viewport') void useProjectStore.getState().refreshSlicers(); }, [state.view]);
+  const remoteResult = remoteProject.meshVersions.find(mesh => mesh.id === remoteProject.activeMeshId);
+  useCompanionWorkspace(['drop', 'segment', 'multi'].includes(state.view) ? null : {
+    authority: remoteProject.meshVersions,
+    view: { project: remoteProject.projectName, mode: state.multiFiles?.length ? 'Multi-view reconstruction' : state.prompt ? 'Text to 3D' : 'Image to 3D',
+      stage: state.view === 'viewport' ? 'Result' : state.view === 'generating' ? 'Generation' : state.view === 'multi' ? 'Multi-view review' : 'Desktop review',
+      prompt: state.prompt || '',
+      inputs: workspaceHistory(remoteProject.meshVersions, remoteProject.activeMeshId).map((mesh, order) => ({ id: mesh.id, name: mesh.label, selected: mesh.id === remoteProject.activeMeshId, order, role: 'result' as const,
+        ...(mesh.previewUrl ? { preview: companionWorkspace.preview(`${mesh.id}:preview:${mesh.previewUrl}`, mesh.previewUrl) } : {}) })),
+      fields: remoteResult ? [{ id: 'units', label: 'Export units', value: remoteProject.exportUnits, options: ['mm', 'cm', 'm', 'in'].map(id => ({ id, label: id })) },
+        { id: 'repair', label: 'Repair mesh on export', value: remoteProject.repairMesh },
+        { id: 'auto_level', label: 'Auto-level mesh', value: remoteProject.autoLevelMesh },
+        { id: 'apply_transforms', label: 'Apply transforms', value: remoteProject.applyTransforms }] : [],
+      actions: state.view === 'viewport' && remoteResult && !state.isRegenerating ? [
+        { id: 'prepare_download', label: 'Prepare current GLB for phone download', enabled: !remoteProject.isExporting },
+        ...['glb', 'stl', 'obj', '3mf', 'fbx', 'ply'].map(format => ({ id: `export:${format}`, label: `Save ${format.toUpperCase()} on desktop`, enabled: !remoteProject.isExporting })),
+        ...remoteProject.meshVersions.filter(mesh => mesh.id !== remoteProject.activeMeshId).slice(-40).map(mesh => ({ id: `version:${mesh.id}`, label: `Select ${mesh.label}`, enabled: !remoteProject.isExporting })),
+        ...remoteProject.slicers.filter(slicer => slicer.installed && slicer.path).map(slicer => ({ id: `slicer:${slicer.id}`, label: `Open in ${slicer.name} on desktop`, enabled: Boolean(remoteProject.exportResult && remoteExport?.meshId === remoteProject.activeMeshId && remoteExport?.revision === remoteProject.currentRevision && remoteExport?.path === remoteProject.exportResult.path && remoteProject.exportResult.format.toLowerCase() === slicer.preferred_format) && !remoteProject.isExporting, reason: 'Save an export on desktop first.' })),
+        { id: 'review_mask', label: 'Review image and mask', enabled: Boolean(remoteProject.activeConceptId) },
+      ] : (state.view === 'generating' || state.isRegenerating) && state.jobId ? [{ id: 'cancel_job', label: 'Request cancellation', enabled: Boolean(remoteJob && !['Completed', 'Failed', 'Cancelled', 'Cancelling'].includes(remoteJob.state)) }] : [],
+      notice: remoteProject.exportError || (remoteProject.isExporting ? remoteProject.exportStatusLabel : remoteProject.exportResult ? `Saved on desktop: ${remoteProject.exportResult.filename}` : state.view === 'multi' ? 'Review individual views and subject selection on desktop.' : '') },
+    edit: (field, value) => {
+      const store = useProjectStore.getState();
+      if (store.isExporting) throw new Error('Wait for the current export.');
+      if (field === 'units') store.setExportOption('exportUnits', value as 'mm' | 'cm' | 'm' | 'in');
+      else if (field === 'repair') store.setExportOption('repairMesh', Boolean(value));
+      else if (field === 'auto_level') store.setExportOption('autoLevelMesh', Boolean(value));
+      else if (field === 'apply_transforms') store.setExportOption('applyTransforms', Boolean(value));
+      else throw new Error('This setting is unavailable.');
+    },
+    act: async action => {
+      const store = useProjectStore.getState();
+      if (action === 'prepare_download') {
+        const meshId = store.activeMeshId, revision = store.currentRevision;
+        const selected = store.meshVersions.find(mesh => mesh.id === meshId);
+        if (!selected) throw new Error('Select a desktop result first.');
+        const blob = store.activeMeshBlobSupplier ? await store.activeMeshBlobSupplier() : selected.editedBlob || selected.blob || await fetch(selected.editedUrl || selected.glbUrl).then(response => { if (!response.ok) throw new Error('Result unavailable.'); return response.blob(); });
+        if (!blob?.size) throw new Error('The current mesh is not ready for download.');
+        await companionWorkspace.prepareDownload(blob, `${store.projectName}.glb`, () => useProjectStore.getState().activeMeshId === meshId && useProjectStore.getState().currentRevision === revision);
+      }
+      else if (action.startsWith('export:')) { const meshId = store.activeMeshId, revision = store.currentRevision; await store.runExport(action.slice(7)); const completed = useProjectStore.getState(); if (completed.exportError) throw new Error(completed.exportError); if (meshId && completed.exportResult && completed.activeMeshId === meshId && completed.currentRevision === revision) setRemoteExport({ meshId, revision, path: completed.exportResult.path }); }
+      else if (action.startsWith('version:')) await companionWorkspace.navigateResult(action.slice(8));
+      else if (action.startsWith('slicer:')) { store.setSelectedSlicer(action.slice(7)); await store.launchSlicerWithExport(); if (useProjectStore.getState().exportError) throw new Error(useProjectStore.getState().exportError!); }
+      else if (action === 'review_mask') await companionWorkspace.navigateResult();
+      else if (action === 'cancel_job' && state.jobId) {
+        const response = await fetch(`${API}/jobs/${encodeURIComponent(state.jobId)}/cancel`, { method: 'POST' });
+        if (!response.ok) throw new Error('Desktop could not accept cancellation. Refresh job status.');
+        // The existing job stream owns its terminal state; cancellation acknowledgement is not completion.
+      }
+    },
+  });
+
   // ── Render ────────────────────────────────────────────────────
   return (
     <RemotePairingProvider>
+    <ProjectJobObservers onComplete={handleGenerationComplete} onError={handleGenerationError} />
+    <ProjectGenerationControls open={newProjectChoiceOpen} onClose={() => setNewProjectChoiceOpen(false)} onCreate={() => { void createNewProject(); }} />
     <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'transparent' }}>
       <TitleBar
         onStartNew={handleStartNew}
@@ -1166,20 +1712,40 @@ export default function App() {
       />
       <input ref={projectInputRef} type="file" accept=".genie3d" style={{ display: 'none' }}
         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void openProjectFile(file); }} />
-      {isOpeningProject && <div role="status" style={{ position: 'fixed', inset: 0, zIndex: 9000,
+      {isOpeningProject && !(state.view === 'viewport' && activeBatchGroup) && <div role="status" style={{ position: 'fixed', inset: 0, zIndex: 9000,
         background: '#080b12dd', display: 'grid', placeItems: 'center', color: 'white' }}>Opening project…</div>}
       <DevToolsModal />
       <SetupWizard />
-      <SaveExportHub />
+      {!cutterProject && <SaveExportHub />}
       <CloseGuardModal />
-      {batchOpen && <BatchWorkspace initialGroupId={batchGroupId} onClose={closeBatch} onGroupChange={setBatchGroupId} onNotify={notifyBatch} />}
 
       {/* Workspace Region: Clipping boundary between static TitleBar and static StatusBar */}
       <WorkspaceRevealShell open={isNavigationOpen} onOpenChange={setNavigationOpen}>
         <NavigationUnderlay onStartNew={handleStartNew} />
 
-        <WorkspaceSurface>
+        <WorkspaceSurface className={documentLayout.className} style={documentLayout.style}>
+          <DocumentDock />
+          <DocumentNavigationControls />
+          {batchReviewDraft && <BatchReviewWorkspace draft={batchReviewDraft} open={batchReviewOpen} onClose={closeBatchReview} onChange={changeBatchReview} onNotify={notifyBatch}
+            initialGroup={activeBatchGroup} initialFocusItemId={batchFocusItemId} onStart3D={handleBatchStart3D} />}
+          <div className={`project-explorer-layout${explorerOpen && showExplorer ? ' is-open' : ''}`} style={{ visibility: batchReviewOpen ? 'hidden' : undefined }} inert={batchReviewOpen} aria-hidden={batchReviewOpen || undefined}>
+          {fallbackExplorerToolbar && <header className="project-fallback-toolbar"><ProjectExplorerToggle /></header>}
+          {state.view === 'drop' && hasExplorerProject && !cutterActive && <div className="project-home-toggle"><ProjectExplorerToggle /></div>}
+          {showExplorer && <ProjectExplorer current={explorerCurrent} blockedReason={explorerBlockedReason} onNavigate={navigateExplorer} />}
+          <div key={activeSession.id} className="project-workflow-content" inert={activeSession.status === 'queued'}
+            style={{ top: fallbackExplorerToolbar ? 49 : 0, visibility: activeSession.status === 'queued' ? 'hidden' : undefined }}>
+          {(cutterProject || (cookieCutterOpen && cookieCutterSession === navigationSession)) && <div style={{ display: cutterActive && !batchReviewOpen ? undefined : 'none' }}>
+            <React.Suspense fallback={<div role="status">Opening cookie cutter…</div>}>
+              <CookieCutterWorkspace key={navigationSession} projectManaged initialInput={cookieCutterInput}
+                active={cutterActive && !batchReviewOpen} onNavigationChange={setCutterNavigation}
+                onClose={() => void useStageNavigation.getState().go(-1)} />
+            </React.Suspense>
+          </div>}
+          {!cutterActive && !batchReviewOpen && <>
           <AnimatePresence mode="wait">
+          {state.view === 'project-asset' && state.explorerTarget && <motion.div key="project-asset" style={{ position: 'absolute', inset: 0 }} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            <ProjectAssetView target={state.explorerTarget} />
+          </motion.div>}
           {state.view === 'drop' && (
             <motion.div
               key="drop"
@@ -1188,6 +1754,8 @@ export default function App() {
               transition={{ duration: 0.3 }}
             >
               <DropZone
+                initialPrompt={state.composerPrompt}
+                onPromptDraftChange={retainComposerPrompt}
                 onImageDropped={handleImageDropped}
                 onMultipleImages={handleMultipleImages}
                 onPromptSubmit={handlePromptSubmit}
@@ -1195,9 +1763,22 @@ export default function App() {
                 isIntro={isIntro}
                 selectedModelId={state.selectedModelId}
                 initialStagedFiles={state.multiFiles}
+                initialBatchFiles={batchStagedFiles}
+                onBatchFilesChange={setBatchStagedFiles}
                 batchSelected={batchSelected}
-                onOpenBatch={openBatch}
+                onOpenBatch={openBatchReviewFiles}
+                onCustomBatchPromptsSubmit={openCustomBatchPrompts}
+                onSelectBatch={selectBatch}
                 onClearBatch={clearBatchSelection}
+                photogrammetrySelected={photogrammetrySelected}
+                onSelectPhotogrammetry={selectPhotogrammetry}
+                onClearPhotogrammetry={clearPhotogrammetry}
+                cookieCutterSelected={cookieCutterSelected}
+                initialCookieCutterFiles={cookieCutterStagedFiles}
+                onCookieCutterFilesChange={setCookieCutterStagedFiles}
+                onSelectCookieCutter={selectCookieCutter}
+                onClearCookieCutter={clearCookieCutter}
+                onOpenCookieCutter={openCookieCutter}
                 onStagedFilesChange={files => setState(prev => {
                   if (prev.view !== 'drop') return prev;
                   if (prev.multiFiles === files) return prev;
@@ -1212,7 +1793,6 @@ export default function App() {
               <MultiImageInput
                 initialFiles={(state.multiFiles && state.multiFiles.length > 0 ? state.multiFiles : useProjectStore.getState().multiFiles) || []}
                 preparedSelection={state.reconstructionSelection}
-                onBack={handleBack}
                 onGenerate={handleReconstruct}
                 busy={Boolean(state.isSubmittingMulti)}
                 error={state.error}
@@ -1237,11 +1817,10 @@ export default function App() {
             >
               <SegmentView
                 prompt={state.prompt}
+                referenceProgressId={state.referenceProgressId}
                 modelId={state.selectedModelId}
                 isGeneratingConcept={state.isGeneratingConcept}
                 onConfirm={handleSegmentConfirm}
-                onBack={handleBack}
-                onForward={() => setState(prev => ({ ...prev, view: 'viewport' }))}
               />
             </motion.div>
           )}
@@ -1309,8 +1888,8 @@ export default function App() {
                 {state.jobId && (
                   <ProgressOverlay
                     jobId={state.jobId}
-                    onComplete={url => handleGenerationComplete(url, state.jobId)}
-                    onError={message => handleGenerationError(message, state.jobId)}
+                    onComplete={() => { /* Session observer owns terminal handoff. */ }}
+                    onError={() => { /* Reconnection must not release the execution lease. */ }}
                     onProgressChange={setGenerationProgress}
                   />
                 )}
@@ -1318,7 +1897,7 @@ export default function App() {
             </motion.div>
           )}
 
-          {state.view === 'viewport' && state.glbUrl && (
+          {state.view === 'viewport' && (state.glbUrl || activeBatchGroup) && (
             <motion.div
               key="viewport"
               style={{ position: 'absolute', inset: 0 }}
@@ -1333,19 +1912,24 @@ export default function App() {
                 hasTexture={state.generateTexture ?? false}
                 originalFileName={state.imageFile?.name || (state.prompt ? 'prompt_generation' : undefined)}
                 onStartNew={handleStartNew}
-                onBack={handleViewportBack}
+                batchGroup={activeBatchGroup}
+                batchActiveItemId={activeBatchItemId}
+                onSelectBatchItem={handleSelectBatchItem}
+                onOpenBatchReferences={activeBatchGroup ? handleOpenBatchReferences : undefined}
               />
               {legacyGeneration && <FusionInspector disabled={state.isRegenerating} attemptIdentity={state.fusionAttemptId}
                 onFuse={async (identity, sourceId, texture, action = 'assemble') => {
+                const { session, setState, setGenerationProgress, isGeneratingRef, meshEpochRef, meshRequestRef, activeMeshJobRef } = projectSessions.capture();
                 if (isGeneratingRef.current) throw new Error('Another generation is running.');
                 isGeneratingRef.current = true;
                 const epoch = ++meshEpochRef.current;
                 try {
+                  await projectSessions.acquire(session.id);
                   const form = new FormData();
                   form.append('preferred_source_id', sourceId);
                   form.append('generate_texture', String(texture));
                   form.append('action', action);
-                  const response = await fetch(`${API}/reconstruction/${encodeURIComponent(identity)}/fuse`, { method: 'POST', body: form });
+                  const response = await projectSessions.submit(session.id, `${API}/reconstruction/${encodeURIComponent(identity)}/fuse`, { method: 'POST', body: form });
                   const result = await response.json();
                   if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Fusion could not start.');
                   if (epoch !== meshEpochRef.current) {
@@ -1360,18 +1944,27 @@ export default function App() {
                   setGenerationProgress(0);
                   setState(previous => ({ ...previous, jobId: result.job_id, isRegenerating: true,
                     generateTexture: result.generate_texture, error: undefined }));
-                } catch (cause) { if (epoch === meshEpochRef.current) isGeneratingRef.current = false; throw cause; }
+                } catch (cause) { if (epoch === meshEpochRef.current) isGeneratingRef.current = false; projectSessions.finish(session.id); throw cause; }
               }} onRefine={(selection, photos) => setState(previous => ({ ...previous,
                 view: 'multi', selectedModelId: 'da3-base', multiFiles: photos, reconstructionSelection: selection,
                 error: undefined }))} />}
               {state.isRegenerating && state.jobId && <ProgressOverlay jobId={state.jobId}
-                onComplete={url => handleGenerationComplete(url, state.jobId)} onError={message => handleGenerationError(message, state.jobId)}
+                onComplete={() => {}} onError={() => {}}
                 onProgressChange={setGenerationProgress} />}
             </motion.div>
           )}
         </AnimatePresence>
+          </>}
 
-        {state.view === 'drop' && <button type="button" className="batch-entry-button" onClick={openBatch}>Batch processing</button>}
+          </div>
+          </div>
+
+        {activeSession.status === 'queued' && <div className="project-generation-hold popup-glass-surface" role="status">
+          <strong>On hold</strong><span>{activeSession.reason}</span>
+          <button type="button" onClick={() => generationQueue.cancel(activeSession.id)}>Cancel queued generation</button>
+        </div>}
+
+        {state.view === 'drop' && batchSelected && batchReviewDraft && !batchReviewOpen && !cutterActive && <button type="button" className="batch-entry-button" onClick={() => setBatchReviewOpen(true)}>Return to batch review · {batchReviewCount(batchReviewDraft)} models</button>}
         {/* Error toast */}
         <AnimatePresence>
           {state.error && (
@@ -1485,7 +2078,7 @@ export default function App() {
         isIntro={isIntro}
         onStatusChange={handleApiStatusChange}
         contextStatus={
-          state.isGeneratingConcept
+          activeSession.status === 'queued' ? 'Generation on hold' : state.isGeneratingConcept
             ? 'Generating reference'
             : state.isRegenerating
             ? 'Regenerating draft'

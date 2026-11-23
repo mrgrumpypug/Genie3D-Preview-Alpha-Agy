@@ -1,0 +1,374 @@
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { DEFAULT_SETTINGS, DEFAULT_DETAILS, DRAFT_KEY, SETTING_LIMITS, bounds, outlineSvg, parseDesign, sampleOutline, validateOutline, validateSettings, validateDetails } from './model';
+import type { CutterDesign, CutterSettings, CutterDetails, DetailPath, Point } from './model';
+import { traceMask, prepareOutline } from './trace';
+import type { TraceMode } from './trace';
+import { decodeCutterImage, extractCutterSubject, prepareCutterDrawing } from './image';
+import type { CutterImage } from './image';
+import { cutterStlBlob, exportCutter3mf, saveCutterBlob, sendCutterToSlicer } from './export';
+import type { CutterSlicer } from './export';
+import type { CutterMesh } from './geometry';
+import { CutterPreview } from './CutterPreview';
+import { OutlineEditor } from './OutlineEditor';
+import { DetailEditor } from './DetailEditor';
+import { generateCutterImage } from './intake';
+import type { CutterInput } from './intake';
+import { generationLayout } from '../../components/generationLayout';
+import { CutterSaveExport } from './CutterSaveExport';
+import type { CutterExportKind } from './CutterSaveExport';
+import { createCutterHistory, cutterHistoryReducer } from './history';
+import { DEFAULT_CURVATURE, validateCurvature } from './curves';
+import { useProjectStore } from '../../store/useProjectStore';
+import { useProjectExplorer, useProjectNavigationGuard } from '../../store/useProjectExplorer';
+import { ProjectExplorerToggle } from '../../components/ProjectExplorer';
+import type { CutterProject } from './project';
+import { adjustmentSummary } from './printFit';
+import './cookieCutter.css';
+
+function initialDraft(): { design: CutterDesign; warning: string } {
+  try { const saved = localStorage.getItem(DRAFT_KEY); if (saved) return { design: parseDesign(saved), warning: '' }; }
+  catch { return { design: { version: 1, name: 'Cookie cutter', points: [], settings: { ...DEFAULT_SETTINGS } }, warning: 'The saved draft could not be read. Open an exported design to recover it.' }; }
+  return { design: { version: 1, name: 'Cookie cutter', points: [], settings: { ...DEFAULT_SETTINGS }, curvature: DEFAULT_CURVATURE }, warning: '' };
+}
+const LABELS: Record<keyof CutterSettings, string> = { size: 'Cookie size', height: 'Cutter height', wall: 'Wall thickness', edge: 'Cutting edge', rim: 'Grip width' };
+const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+export interface CutterWorkspaceNavigation {
+  preview: boolean;
+  details: boolean;
+  canPreview: boolean;
+  blocked: string;
+  show: (view: 'editor' | 'preview' | 'outline' | 'details') => void;
+}
+export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = false, active = true, onNavigationChange }: {
+  onClose: () => void; initialInput?: CutterInput; projectManaged?: boolean; active?: boolean;
+  onNavigationChange?: (navigation: CutterWorkspaceNavigation | null) => void;
+}) {
+  const [projectInitial] = useState(() => projectManaged ? useProjectStore.getState().cutterProject : null);
+  const [session] = useState(() => useProjectStore.getState().documentSessionId);
+  const hubOpen = useProjectStore(state => projectManaged && state.isHubOpen);
+  const projectSaving = useProjectStore(state => projectManaged && state.isSaving);
+  const projectSaveError = useProjectStore(state => projectManaged ? state.saveError : null);
+  const projectSaveSuccess = useProjectStore(state => projectManaged && state.saveSuccessFeedback);
+  const projectName = useProjectStore(state => state.projectName);
+  const hubNav = useProjectStore(state => state.hubNav);
+  const [initial] = useState(() => projectInitial ? { design: projectInitial.design, warning: '' } : initialInput ? { design: { version: 1 as const, name: 'Cookie cutter', points: [], settings: { ...DEFAULT_SETTINGS }, curvature: DEFAULT_CURVATURE }, warning: '' } : initialDraft());
+  const [designHistory, changeHistory] = useReducer(cutterHistoryReducer, initial.design, createCutterHistory);
+  const { present: design, past: history, future: redoHistory } = designHistory;
+  const setDesign = (update: CutterDesign | ((current: CutterDesign) => CutterDesign), record = true) => changeHistory({ type: 'edit', update, record });
+  const [error, setError] = useState(initial.warning), [notice, setNotice] = useState('');
+  const currentError = error || projectSaveError;
+  const [image, setImage] = useState<CutterImage | null>(projectInitial?.images.image || null), [original, setOriginal] = useState<CutterImage | null>(projectInitial?.images.original || null);
+  const [sourceName, setSourceName] = useState(projectInitial?.sourceName || '');
+  const [mode, setMode] = useState<TraceMode>(projectInitial?.editor.mode || 'auto'), [threshold, setThreshold] = useState(projectInitial?.editor.threshold ?? 128), [tolerance, setTolerance] = useState(projectInitial?.editor.tolerance ?? 3);
+  const [raw, setRaw] = useState<Point[] | null>(projectInitial?.editor.raw || null);
+  const [editDetails, setEditDetails] = useState(projectInitial?.editor.editDetails || false), [drawingImage, setDrawingImage] = useState<CutterImage | null>(projectInitial?.images.drawing || null);
+  const [detailThreshold, setDetailThreshold] = useState(projectInitial?.editor.detailThreshold ?? 160), [minimumLength, setMinimumLength] = useState(projectInitial?.editor.minimumLength ?? 8);
+  const [busy, setBusy] = useState(''), [saved, setSaved] = useState<{ key: string; message: string } | null>(null), [preview, setPreview] = useState(projectInitial?.editor.preview || false);
+  const [editingGesture, setEditingGesture] = useState(false);
+  const [result, setResult] = useState<{ key: string; mesh?: CutterMesh; error?: string } | null>(null);
+  const [localSaveMenuOpen, setSaveMenuOpen] = useState(false);
+  const saveMenuOpen = localSaveMenuOpen || hubOpen;
+  const closeSaveMenu = () => { setSaveMenuOpen(false); if (projectManaged) useProjectStore.getState().closeHub(); };
+  const [editorToolbar, setEditorToolbar] = useState<HTMLDivElement | null>(null);
+  const [slicers, setSlicers] = useState<CutterSlicer[]>([]), [selectedSlicer, setSelectedSlicer] = useState(''), [slicerError, setSlicerError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null), designInput = useRef<HTMLInputElement>(null), panel = useRef<HTMLDivElement>(null), sourcePreview = useRef<HTMLImageElement>(null);
+  const alive = useRef(true), request = useRef(0), controller = useRef<AbortController | null>(null);
+  const close = useEffectEvent(onClose), dispose = useEffectEvent(() => { alive.current = false; request.current++; controller.current?.abort(); });
+  const saveMenuIsOpen = useEffectEvent(() => saveMenuOpen);
+  const openSaveMenu = () => {
+    if (projectManaged) useProjectStore.getState().openHub('save_project');
+    else setSaveMenuOpen(true);
+    setError(''); setNotice('');
+  };
+  const shapeKey = JSON.stringify({ points: design.points, settings: design.settings, details: design.details, curvature: design.curvature, cornerPoints: design.cornerPoints });
+  const draftKey = JSON.stringify(design);
+  const validation = useMemo(() => { try { validateOutline(design.points); validateSettings(design.settings); validateDetails(design.details); validateCurvature(design.curvature, design.cornerPoints, design.points.length); return ''; } catch (e) { return message(e); } }, [shapeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mesh = !validation && result?.key === shapeKey ? result.mesh : undefined;
+  const canPreview = Boolean(mesh);
+  const navigationBlocked = busy || projectSaving ? 'Wait for the cookie cutter operation to finish.'
+    : editingGesture ? 'Finish the current cutter stroke before navigating.' : '';
+  const leaveFromKeyboard = useEffectEvent(() => { if (!navigationBlocked) close(); });
+  const show = useCallback((view: 'editor' | 'preview' | 'outline' | 'details') => {
+    setPreview(view === 'preview');
+    if (view === 'outline' || view === 'details') setEditDetails(view === 'details');
+  }, []);
+  useLayoutEffect(() => {
+    onNavigationChange?.({ preview, details: editDetails, canPreview, blocked: navigationBlocked, show });
+    return () => onNavigationChange?.(null);
+  }, [onNavigationChange, preview, editDetails, canPreview, navigationBlocked, show]);
+  useProjectNavigationGuard(async () => {
+    if (navigationBlocked) throw new Error(navigationBlocked);
+    // The layout effect below synchronizes the full editable project. Stage
+    // changes keep this component mounted so its local Undo/Redo stays local.
+  }, navigationBlocked, projectManaged && active);
+  const geometryError = result?.key === shapeKey ? result.error : '';
+  const fitted = adjustmentSummary(mesh?.adjustments);
+  const drawingBounds = bounds(design.points), drawingSpan = Math.max(drawingBounds.maxX - drawingBounds.minX, drawingBounds.maxY - drawingBounds.minY);
+  const detailPixelWidth = (design.details?.width || 0.8) * (Number.isFinite(drawingSpan) ? drawingSpan : 840) / (Number.isFinite(design.settings.size) && design.settings.size > 0 ? design.settings.size : DEFAULT_SETTINGS.size);
+  const checkpoint = () => changeHistory({ type: 'checkpoint' });
+  const replacePoints = (points: Point[], corners?: number[]) => setDesign(current => ({ ...current, points, ...(corners ? { cornerPoints: corners } : {}) }), false);
+  const applyPoints = (points: Point[]) => { checkpoint(); replacePoints(points, []); setError(''); };
+  const updateDetails = (patch: Partial<CutterDetails>, record = true) => setDesign(current => ({ ...current, details: { ...DEFAULT_DETAILS, ...current.details, ...patch } }), record);
+  const replaceDetails = (paths: DetailPath[]) => updateDetails({ paths }, false);
+  const prompt = projectInitial?.prompt || (initialInput?.kind === 'prompt' ? initialInput.prompt : '');
+  const preparedInput = !!initialInput || !!projectInitial?.images.original;
+  useLayoutEffect(() => {
+    if (!projectManaged || useProjectStore.getState().documentSessionId !== session) return;
+    const project: CutterProject = { schema_version: 1, design, sourceName, prompt,
+      editor: { mode, threshold, tolerance, detailThreshold, minimumLength, editDetails, preview, raw },
+      images: { ...(original ? { original } : {}), ...(image ? { image } : {}), ...(drawingImage ? { drawing: drawingImage } : {}) } };
+    useProjectStore.getState().updateCutterProject(project);
+  }, [projectManaged, session, design, sourceName, prompt, mode, threshold, tolerance, detailThreshold, minimumLength, editDetails, preview, raw, original, image, drawingImage]);
+  const saveProject = async (saveAs = false) => {
+    if (busy || projectSaving) return;
+    setError(''); setNotice('');
+    if (await useProjectStore.getState().saveProject(saveAs)) setNotice('Project saved.');
+    else setError(useProjectStore.getState().saveError || 'Project save cancelled.');
+  };
+  const saveFromKeyboard = useEffectEvent((saveAs: boolean) => { if (projectManaged) void saveProject(saveAs); else setSaveMenuOpen(true); });
+
+  useEffect(() => {
+    if (!active) return;
+    alive.current = true;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panel.current?.focus();
+    const keys = (event: KeyboardEvent) => {
+      if (projectManaged && useProjectStore.getState().isCloseGuardOpen) return;
+      if (projectManaged && useProjectExplorer.getState().open) return;
+      if (saveMenuIsOpen()) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); event.stopPropagation(); saveFromKeyboard(event.shiftKey); return; }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); leaveFromKeyboard(); return; }
+      if (event.key !== 'Tab' || projectManaged) return;
+      const nodes = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]') || []).filter(node => node.getClientRects().length);
+      const first = nodes[0], last = nodes[nodes.length - 1]; if (!first) return;
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current)) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', keys, true);
+    return () => { dispose(); document.removeEventListener('keydown', keys, true); previous?.focus(); };
+  }, [projectManaged, active]);
+  useEffect(() => {
+    if (!image || preparedInput) return;
+    const url = URL.createObjectURL(image.blob); if (sourcePreview.current) sourcePreview.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [image, preparedInput]);
+  useEffect(() => {
+    if (validation) return;
+    const timer = setTimeout(() => {
+      try { localStorage.setItem(DRAFT_KEY, draftKey); setSaved({ key: draftKey, message: 'Draft saved on this device' }); }
+      catch { setSaved({ key: draftKey, message: 'Draft could not be saved. Export the design to keep it.' }); }
+    }, 350); return () => clearTimeout(timer);
+  }, [draftKey, validation]);
+  useEffect(() => {
+    if (validation) return;
+    let worker: Worker | undefined, deadline: ReturnType<typeof setTimeout> | undefined, disposed = false;
+    const timer = setTimeout(() => {
+      try {
+        worker = new Worker(new URL('./cutter.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = (event: MessageEvent<{ mesh?: CutterMesh; error?: string }>) => {
+          if (disposed) return;
+          clearTimeout(deadline); worker?.terminate(); setResult({ key: shapeKey, ...event.data });
+        };
+        worker.onerror = () => { if (disposed) return; clearTimeout(deadline); worker?.terminate(); setResult({ key: shapeKey, error: 'The geometry worker could not start. Reopen this tool to retry.' }); };
+        worker.postMessage({ points: design.points, settings: design.settings, details: design.details, curvature: design.curvature, cornerPoints: design.cornerPoints });
+        deadline = setTimeout(() => { worker?.terminate(); setResult({ key: shapeKey, error: 'This outline took too long. Simplify it and try again.' }); }, 30_000);
+      } catch (e) { worker?.terminate(); setResult({ key: shapeKey, error: message(e) }); }
+    }, 300);
+    return () => { disposed = true; clearTimeout(timer); clearTimeout(deadline); worker?.terminate(); };
+  }, [shapeKey, validation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const scanSlicers = async () => {
+    if (!isTauri()) return;
+    try {
+      const detected = await invoke<CutterSlicer[]>('detect_slicers', { customPaths: {} });
+      if (!alive.current) return;
+      setSlicerError('');
+      setSlicers(detected); setSelectedSlicer(current => detected.some(s => s.id === current && s.installed) ? current : detected.find(s => s.installed)?.id || '');
+    } catch (e) { if (alive.current) setSlicerError(message(e)); }
+  };
+  // Native discovery resolves asynchronously and synchronises an external system.
+  // eslint-disable-next-line react/set-state-in-effect
+  useEffect(() => { void scanSlicers(); }, []);
+
+  const traceImage = (input: CutterImage, selectedMode = mode) => {
+    const traced = traceMask(input.pixels.data, input.width, input.height, selectedMode, threshold);
+    const points = prepareOutline(traced.points, tolerance); setRaw(traced.points); checkpoint(); setDesign(current => ({ ...current, points, details: undefined, curvature: DEFAULT_CURVATURE, cornerPoints: [] })); setPreview(false); setEditDetails(false);
+    setNotice(traced.discarded ? `Kept the largest silhouette; ignored ${traced.discarded} separate shape${traced.discarded === 1 ? '' : 's'}. Interior holes are filled.` : 'Review the outline before exporting. Interior holes are filled.');
+  };
+  const acceptImage = (decoded: CutterImage, name: string) => {
+    setOriginal(decoded); setImage(decoded); setDrawingImage(null); setEditDetails(false); setRaw(null); setSourceName(name); setMode('auto');
+    setDesign(current => ({ ...current, name: name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Cookie cutter', points: [], details: undefined, curvature: DEFAULT_CURVATURE, cornerPoints: [] })); changeHistory({ type: 'clear' }); setNotice('Image loaded. Prepare a detailed drawing with AI or trace the silhouette.');
+    try {
+      const traced = traceMask(decoded.pixels.data, decoded.width, decoded.height, 'auto', threshold);
+      const points = prepareOutline(traced.points, tolerance); setRaw(traced.points); replacePoints(points);
+      setNotice(traced.discarded ? `Kept the largest silhouette; ignored ${traced.discarded} separate shapes.` : 'Review the traced outline, or use AI for a photograph.');
+    } catch { /* Photographs often need subject extraction before tracing. */ }
+    setPreview(false);
+  };
+  const loadImage = async (file: File) => {
+    if (busy) return;
+    const id = ++request.current; setBusy('Reading image'); setError('');
+    try {
+      const decoded = await decodeCutterImage(file); if (!alive.current || request.current !== id) return;
+      // Loading a replacement never leaves an old, unrelated cutter export enabled.
+      acceptImage(decoded, file.name);
+    } catch (e) { if (alive.current && request.current === id) setError(message(e)); }
+    finally { if (alive.current && request.current === id) setBusy(''); }
+  };
+  const generatePrompt = async (input: Extract<CutterInput, { kind: 'prompt' }>) => {
+    if (busy) return;
+    const id = ++request.current, active = new AbortController(); controller.current?.abort(); controller.current = active;
+    setBusy('Generating cutter image'); setError(''); setNotice('');
+    try {
+      const file = await generateCutterImage(input, active.signal), decoded = await decodeCutterImage(file);
+      if (!alive.current || request.current !== id || active.signal.aborted) return;
+      acceptImage(decoded, file.name); setDesign(current => ({ ...current, name: input.prompt.trim().slice(0, 80) }), false);
+      setNotice('Image generated. Review the outline before exporting.');
+    } catch (e) { if (alive.current && request.current === id && !active.signal.aborted) setError(message(e)); }
+    finally { if (alive.current && request.current === id) setBusy(''); }
+  };
+  const beginInput = useEffectEvent((input: CutterInput) => { if (input.kind === 'image') void loadImage(input.file); else void generatePrompt(input); });
+  useEffect(() => {
+    if (!initialInput || projectInitial) return;
+    let disposed = false;
+    // Strict Mode replays effect setup/cleanup. Delay admission so its discarded setup never submits a model job.
+    queueMicrotask(() => { if (!disposed) beginInput(initialInput); });
+    return () => { disposed = true; };
+  }, [initialInput, projectInitial]);
+  const extract = async () => {
+    if (!original || busy) return; const id = ++request.current;
+    controller.current?.abort(); const active = new AbortController(); controller.current = active; setBusy('Extracting subject with AI'); setError(''); setNotice('');
+    try {
+      const decoded = await extractCutterSubject(original.blob, active.signal); if (!alive.current || request.current !== id) return;
+      traceImage(decoded, 'alpha'); setImage(decoded); setDrawingImage(null); setMode('alpha'); setNotice('AI subject extracted. Review and simplify the outline before export.');
+    } catch (e) { if (alive.current && !active.signal.aborted) setError(message(e)); }
+    finally { if (alive.current && request.current === id) setBusy(''); }
+  };
+  const prepareDetails = async (ai: boolean) => {
+    const source = ai ? original : drawingImage || image;
+    if (!source || busy) return;
+    const id = ++request.current, active = new AbortController(); controller.current?.abort(); controller.current = active;
+    setBusy(ai ? 'Preparing cookie details' : 'Tracing impression lines'); setError(''); setNotice('');
+    try {
+      const prepared = await prepareCutterDrawing(source.blob, ai, active.signal, detailThreshold, minimumLength, prompt);
+      if (!alive.current || request.current !== id || active.signal.aborted) return;
+      checkpoint(); setDesign(current => ({ ...current, points: prepared.points, curvature: DEFAULT_CURVATURE, cornerPoints: prepared.corners, details: { ...DEFAULT_DETAILS, ...current.details, mode: 'combined', paths: prepared.paths } }));
+      setImage(prepared.image); setDrawingImage(prepared.image); setRaw(null); setEditDetails(true); setPreview(false);
+      setNotice(`${prepared.paths.length} clean impression strokes${prepared.direct ? ' traced directly from your image' : ''}. Check the 3D preview.${prepared.discarded ? ` Omitted ${prepared.discarded} excess strokes.` : ''}`);
+    } catch (e) { if (alive.current && request.current === id && !active.signal.aborted) setError(message(e)); }
+    finally { if (alive.current && request.current === id) setBusy(''); }
+  };
+  const loadDesign = async (file: File) => {
+    if (busy) return; const id = ++request.current; setBusy('Opening design'); setError('');
+    try {
+      if (file.size > 100_000) throw new Error('This cutter design is too large.');
+      const next = parseDesign(await file.text()); if (!alive.current || request.current !== id) return;
+      setDesign(next); changeHistory({ type: 'clear' }); setRaw(null); setImage(null); setOriginal(null); setDrawingImage(null); setSourceName(''); setNotice('Cutter design opened.'); setEditDetails(!!next.details?.paths.length); setPreview(false);
+    } catch (e) { if (alive.current && request.current === id) setError(message(e)); }
+    finally { if (alive.current && request.current === id) setBusy(''); }
+  };
+  const exportFile = async (kind: CutterExportKind) => {
+    if (busy || validation || (!mesh && kind !== 'json' && kind !== 'svg')) return;
+    setBusy(kind === 'slicer' ? 'Sending to slicer' : 'Saving cutter'); setError(''); setNotice('');
+    controller.current?.abort(); const active = new AbortController(); controller.current = active;
+    const snapshot = projectManaged ? { ...design, name: projectName } : design;
+    try {
+      let path: string | null;
+      const exportName = snapshot.details?.mode === 'stamp' ? `${snapshot.name}-stamp` : snapshot.name;
+      if (kind === 'stl') path = await saveCutterBlob(cutterStlBlob(mesh!), exportName, 'stl');
+      else if (kind === 'svg') path = await saveCutterBlob(new Blob([outlineSvg(snapshot)], { type: 'image/svg+xml' }), snapshot.name, 'svg');
+      else if (kind === 'json') path = await saveCutterBlob(new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' }), snapshot.name, 'json');
+      else if (kind === '3mf') path = await exportCutter3mf(mesh!, exportName, active.signal);
+      else { const slicer = slicers.find(s => s.id === selectedSlicer); if (!slicer) throw new Error('Choose an installed slicer.'); path = await sendCutterToSlicer(mesh!, exportName, slicer, active.signal); }
+      if (alive.current && path) setNotice(kind === 'slicer' ? `Opened cutter in ${slicers.find(s => s.id === selectedSlicer)?.name}.` : `Saved ${path}`);
+    } catch (e) { if (alive.current && !active.signal.aborted) setError(message(e)); }
+    finally { if (alive.current) setBusy(''); }
+  };
+  const reset = (kind: 'heart' | 'star' | 'circle') => { if (busy) return; checkpoint(); setDesign(current => ({ ...current, points: sampleOutline(kind), details: undefined, curvature: kind === 'star' ? 0 : DEFAULT_CURVATURE, cornerPoints: [] })); setRaw(null); setImage(null); setOriginal(null); setDrawingImage(null); setEditDetails(false); setSourceName(''); setNotice(''); setPreview(false); };
+  const draftStatus = validation ? 'A valid outline and dimensions are needed to save a draft. The last saved design is retained.' : saved?.key === draftKey ? saved.message : 'Saving draft…';
+  return <><div className={`cookie-cutter-workspace${projectManaged ? ' is-project-managed' : ''}`} ref={panel} role={projectManaged ? 'region' : 'dialog'} aria-modal={!projectManaged && !saveMenuOpen ? true : undefined} aria-hidden={saveMenuOpen || !active || undefined} inert={saveMenuOpen || !active} aria-label="Cookie cutter" tabIndex={-1}
+    onPointerDownCapture={event => { if ((event.target as Element).closest('.cutter-outline svg')) setEditingGesture(true); }}
+    onPointerUpCapture={() => setEditingGesture(false)} onPointerCancel={() => setEditingGesture(false)} onLostPointerCapture={() => setEditingGesture(false)}
+    onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
+    onDrop={event => { event.preventDefault(); event.stopPropagation(); if (busy) return; const files = Array.from(event.dataTransfer.files); if (files.length !== 1) { setError('Drop one image or cutter design at a time.'); return; } if (files[0].name.toLowerCase().endsWith('.json')) void loadDesign(files[0]); else void loadImage(files[0]); }}
+    onPaste={event => { const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/')); if (files.length) { event.preventDefault(); if (files.length === 1) void loadImage(files[0]); else setError('Paste one image at a time.'); } }}>
+    <nav className={`cutter-navbar${projectManaged ? ' project-workflow-toolbar' : ''}`} aria-label="Cookie cutter navigation" style={generationLayout.toolbar}>
+      {projectManaged && <ProjectExplorerToggle />}
+      <div className="cutter-tabs" role="group" aria-label="Cutter view"><button className={`btn btn-ghost${!preview ? ' is-active' : ''}`} type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Outline</button><button className={`btn btn-ghost${preview ? ' is-active' : ''}`} type="button" aria-pressed={preview} disabled={!mesh} onClick={() => setPreview(true)}>3D preview</button></div>
+
+      {projectManaged && <span className="cutter-project-title" title={projectName}>{projectName}</span>}
+      <div className="cutter-save-button"><button type="button" disabled={!!busy || !!projectSaving} onClick={projectManaged ? () => void saveProject() : openSaveMenu} aria-label={projectManaged ? 'Save project' : 'Save cutter design'} title="Save (Ctrl+S)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>{projectManaged ? 'Save project' : 'Save design'}</span></button><button type="button" onClick={openSaveMenu} aria-label="Save & Export" aria-haspopup="dialog" aria-expanded={saveMenuOpen} title="Save & Export"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg></button></div>
+    </nav>
+    <input type="file" accept="image/png,image/jpeg,image/webp,image/bmp" ref={fileInput} hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void loadImage(file); }} />
+    <input type="file" accept=".json,application/json" ref={designInput} hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void loadDesign(file); }} />
+    <div className="cutter-body">
+      <main className="cutter-main">
+        <div className="cutter-toolbar" role="toolbar" aria-label="Cookie cutter editing tools">
+      <div className="cutter-history-controls">
+        <button type="button" className="btn-icon cutter-history-button" aria-label="Undo outline" data-tooltip="Undo" disabled={!history.length || !!busy} onClick={() => changeHistory({ type: 'undo' })}><span aria-hidden="true">←</span></button>
+        <button type="button" className="btn-icon cutter-history-button" aria-label="Redo outline" data-tooltip="Redo" disabled={!redoHistory.length || !!busy} onClick={() => changeHistory({ type: 'redo' })}><span aria-hidden="true">→</span></button>
+        <span className="cutter-history-divider" aria-hidden="true" />
+      </div>
+          <div className="cutter-editor-tools" ref={setEditorToolbar} />
+        </div>
+        <div className="cutter-viewport-stage">
+        <div className="cutter-message cutter-status" aria-live="polite">
+          <span className="cutter-message-label">Status</span>
+          {busy || projectSaving ? <span>{busy || 'Saving project'}…</span> : currentError ? <span role="alert">{currentError}</span> : projectSaveSuccess ? <span>Project saved.</span> : validation && design.points.length ? <span role="alert">{validation}</span> : geometryError ? <span role="alert">{geometryError}</span> : !validation && !mesh ? <span>Building cutter…</span> : fitted ? <span>Ready to export: {fitted}. Amber shows fitted features; your drawing is retained.</span> : notice ? <span>{notice}</span> : mesh ? <span>Closed solid · {mesh.dimensions.map(v => v.toFixed(1)).join(' × ')} mm overall · {mesh.triangles.toLocaleString()} triangles</span> : <span>Drop or paste an image, or try a shape below.</span>}
+        </div>
+        {preview && mesh ? <>{active && <CutterPreview mesh={mesh} />}<div className="cutter-message cutter-tutorial" role="note"><span className="cutter-message-label">Tip</span><span>Drag to rotate · Scroll to zoom · Grip rim sits on the print bed</span></div></>
+          : editDetails ? <DetailEditor adjustments={mesh?.adjustments} toolbarTarget={editorToolbar} outline={design.points} paths={design.details?.paths || []} width={detailPixelWidth} curvature={design.curvature} cornerPoints={design.cornerPoints} onChange={replaceDetails} onCheckpoint={checkpoint} disabled={!!busy} />
+          : <OutlineEditor adjustments={mesh?.adjustments} toolbarTarget={editorToolbar} points={design.points} curvature={design.curvature} cornerPoints={design.cornerPoints} onChange={replacePoints} onCheckpoint={checkpoint} disabled={!!busy} />}
+        </div>
+      </main>
+      <aside className="cutter-settings" aria-label="Cookie cutter settings">
+        <section><h3>{preparedInput ? 'Image preparation' : 'Start with an image'}</h3>{!preparedInput && <div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => fileInput.current?.click()}>Choose image</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => designInput.current?.click()}>Open design</button></div>}
+          {initialInput?.kind === 'prompt' && <><p className="cutter-help">From prompt: {initialInput.prompt}</p><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => void generatePrompt(initialInput)}>Generate again</button></>}
+          {!preparedInput && image && <div className="cutter-source"><img ref={sourcePreview} alt="Current tracing reference" /><span>{sourceName}</span></div>}
+          <button type="button" className="btn btn-ghost cutter-ai" disabled={!original || !!busy} onClick={() => void extract()}>Extract subject with AI</button>
+          <p className="cutter-help">For photographs, AI finds the subject. Clean drawings and transparent images can be traced directly.</p>
+          <div className="cutter-samples"><span>Try a shape</span>{(['heart', 'star', 'circle'] as const).map(kind => <button key={kind} type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => reset(kind)}>{kind[0].toUpperCase() + kind.slice(1)}</button>)}</div>
+        </section>
+        <section><h3>Impression details</h3>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost cutter-ai" disabled={!original || !!busy} onClick={() => void prepareDetails(true)}>Prepare details</button>
+            <button type="button" className="btn btn-ghost" disabled={!image || !!busy} onClick={() => void prepareDetails(false)}>Trace drawing &amp; details</button></div>
+          <p className="cutter-help">Cartoons and clean drawings are traced directly. Photos use AI to prepare a line drawing. Small print collisions are fitted automatically; amber marks the changed areas.</p>
+          <label className="cutter-field">Drawing threshold<input type="number" aria-label="Drawing threshold" min="40" max="220" value={detailThreshold} disabled={!!busy} onChange={event => setDetailThreshold(Number(event.target.value))} /></label>
+          <label className="cutter-field">Minimum detail length (pixels)<input type="number" aria-label="Minimum detail length" min="3" max="40" value={minimumLength} disabled={!!busy} onChange={event => setMinimumLength(Number(event.target.value))} /></label>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost" aria-pressed={!editDetails} disabled={!!busy} onClick={() => { setEditDetails(false); setPreview(false); }}>Edit outline</button>
+            <button type="button" className="btn btn-ghost" aria-pressed={editDetails} disabled={!!busy || !!validation} onClick={() => { setEditDetails(true); setPreview(false); }}>Edit detail strokes</button></div>
+          <p className="cutter-help">{design.details?.paths.length || 0} detail strokes · Blue lines make impressions; gold is the cutting boundary.</p>
+          <label className="cutter-field cutter-name">Print part<select style={{ width: '100%' }} aria-label="Print part" value={design.details?.mode || 'outline'} disabled={!!busy} onChange={event => { checkpoint(); updateDetails({ mode: event.target.value as CutterDetails['mode'] }); }}>
+            <option value="outline">Outer cutter only</option><option value="combined" disabled={!design.details?.paths.length}>Cutter + impression lines</option><option value="stamp" disabled={!design.details?.paths.length}>Separate impression stamp</option></select></label>
+          {!!design.details?.paths.length && <>
+            <label className="cutter-field">Detail width (mm)<input type="number" aria-label="Detail width" min="0.6" max="2" step="0.1" value={design.details.width} disabled={!!busy} onChange={event => updateDetails({ width: Number(event.target.value) })} /></label>
+            {design.details.mode === 'combined' && <label className="cutter-field">Impression setback (mm)<input type="number" aria-label="Impression setback" min="0.5" max="4" step="0.1" value={design.details.setback} disabled={!!busy} onChange={event => updateDetails({ setback: Number(event.target.value) })} /></label>}
+            {design.details.mode === 'stamp' && <label className="cutter-field">Stamp relief (mm)<input type="number" aria-label="Stamp relief" min="1" max="6" step="0.1" value={design.details.relief} disabled={!!busy} onChange={event => updateDetails({ relief: Number(event.target.value) })} /></label>}
+            <p className="cutter-help">A 2 mm backing connects every detail. {design.details.mode === 'stamp' ? 'The stamp fits 0.6 mm inside the cutter. Export the outer cutter and stamp separately; place the cutting face against the dough.' : 'Inner lines stop below the cutting edge, so they imprint without cutting through. Use dough thicker than the setback and thinner than the cutter’s height minus 2 mm.'} Features too close to the boundary are trimmed for clearance.</p>
+          </>}
+        </section>
+        <section><h3>Curves</h3>
+          <label className="cutter-range">Curve smoothing <output>{Math.round((design.curvature || 0) * 100)}%</output><input aria-label="Curve smoothing" type="range" min="0" max="1" step="0.05" value={design.curvature || 0} disabled={!!busy} onPointerDown={checkpoint} onChange={event => setDesign(current => ({ ...current, curvature: Number(event.target.value) }), false)} onKeyDown={checkpoint} /></label>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => setDesign(current => ({ ...current, curvature: DEFAULT_CURVATURE }))}>Smooth curves</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => setDesign(current => ({ ...current, curvature: 0 }))}>Straight lines</button></div>
+          <p className="cutter-help">Smoothing applies to the outline and impression strokes, including print exports. Select a point and choose Sharp corner to keep a deliberate angle. Older saved designs start with straight lines; Smooth curves upgrades them.</p>
+        </section>
+        <section><h3>Outline</h3><label className="cutter-field">Trace mode<select aria-label="Trace mode" value={mode} disabled={!image || !!busy} onChange={event => setMode(event.target.value as TraceMode)}><option value="auto">Automatic</option><option value="alpha">Transparency</option><option value="dark">Dark on light</option><option value="light">Light on dark</option></select></label>
+          <label className="cutter-range">Threshold <output>{threshold}</output><input aria-label="Threshold" type="range" min="1" max="254" value={threshold} disabled={!image || !!busy} onChange={event => setThreshold(Number(event.target.value))} /></label>
+          <label className="cutter-range">Simplification <output>{tolerance.toFixed(1)}</output><input aria-label="Simplification" type="range" min="0.5" max="20" step="0.5" value={tolerance} disabled={(!image && !raw) || !!busy} onChange={event => setTolerance(Number(event.target.value))} /></label>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!image || !!busy} onClick={() => { try { if (image) traceImage(image); } catch (e) { setError(message(e)); } }}>Trace outline</button>
+            <button type="button" className="btn btn-ghost" disabled={!raw || !!busy} onClick={() => { try { if (raw) applyPoints(prepareOutline(raw, tolerance)); } catch (e) { setError(message(e)); } }}>Apply simplification</button></div>
+          {original && image !== original && <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => { setImage(original); setDrawingImage(null); setMode('auto'); setNotice('Original image selected. Trace it to replace the outline.'); }}>Use original image</button>}
+          <p className="cutter-help">Trace outline keeps one outer silhouette and clears detail strokes. Use Trace drawing &amp; details to keep interior features. {design.points.length > 0 && `${design.points.length} editable outline points.`}</p>
+        </section>
+        <section><h3>Dimensions <span>mm</span></h3>
+          {(Object.keys(LABELS) as (keyof CutterSettings)[]).map(key => <label className="cutter-field" key={key}>{LABELS[key]}<input aria-label={LABELS[key]} type="number" min={SETTING_LIMITS[key][0]} max={SETTING_LIMITS[key][1]} step={key === 'size' || key === 'height' ? 1 : 0.1} value={Number.isFinite(design.settings[key]) ? design.settings[key] : ''} disabled={!!busy}
+            onChange={event => { const value = event.target.value === '' ? NaN : Number(event.target.value); setDesign(current => ({ ...current, settings: { ...current.settings, [key]: value } })); }} /></label>)}
+          <p className="cutter-help">Cookie size is the longest side of the cutting cavity. The grip adds width outside it.</p>
+        </section>
+      </aside>
+    </div>
+  </div>{saveMenuOpen && <CutterSaveExport projectManaged={projectManaged} initialSaveAs={hubOpen && hubNav === 'save_project_as'} initialExport={hubOpen ? hubNav === 'send_to_slicer' ? 'slicer' : hubNav === 'stl' || hubNav === '3mf' ? hubNav : undefined : undefined} onSaveProject={saveAs => void saveProject(saveAs)} name={projectManaged ? projectName : design.name} onNameChange={name => setDesign(current => ({ ...current, name }))} mesh={mesh} validDesign={!validation}
+    designIssue={validation || geometryError || ''} busy={busy || (projectSaving ? 'Saving project' : '')} error={currentError || ''} notice={notice} draftStatus={draftStatus} slicers={slicers} selectedSlicer={selectedSlicer} slicerError={slicerError}
+    onSelectSlicer={setSelectedSlicer} onScanSlicers={() => void scanSlicers()} onExport={kind => void exportFile(kind)} onClose={closeSaveMenu} />}</>;
+}

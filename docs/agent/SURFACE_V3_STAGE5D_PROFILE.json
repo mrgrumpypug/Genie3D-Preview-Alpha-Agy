@@ -1,0 +1,21 @@
+{
+  "schema": "genie.real-chart-experiment",
+  "version": 1,
+  "id": "stage5d-original-panda-car-v1",
+  "engine_profile": "docs/agent/SURFACE_V3_STAGE4B_PROFILE.json",
+  "representation_profile": "docs/agent/SURFACE_V3_STAGE5_PROFILE.json",
+  "projection_profile": "docs/agent/SURFACE_V3_STAGE5B_PROFILE.json",
+  "panda_protection_fixture": "output/verification/surface-v3-stage4b-fixture-20261112-a",
+  "source_root": "output/verification/surface-image-benchmark-20261107-a",
+  "graph_root": "output/verification/surface-v3-stage2-20261111-b",
+  "cases": [
+    {"name": "panda-body", "object": "panda", "minimum": [0.28, 0.22, 0.55], "maximum": [0.72, 0.52, 1.0], "frame": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]},
+    {"name": "panda-central-belly", "object": "panda", "minimum": [0.38, 0.29, 0.80], "maximum": [0.62, 0.43, 1.0], "frame": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]},
+    {"name": "car-hood", "object": "car", "minimum": [0.25, 0.56, 0.75], "maximum": [0.75, 0.70, 0.94], "frame": [[1,0,0,0],[0,0,-1,0],[0,1,0,0],[0,0,0,1]]},
+    {"name": "car-central-hood", "object": "car", "minimum": [0.40, 0.60, 0.80], "maximum": [0.60, 0.70, 0.88], "frame": [[1,0,0,0],[0,0,-1,0],[0,1,0,0],[0,0,0,1]]}
+  ],
+  "annotation": "Manual normalized source boxes; panda allowed IDs intersect the existing annotated body permissions. All other vertices and every GIG hard/reject constraint remain protected. Car boxes deliberately avoid wheels/windows/edges; labels are manual, not recognition.",
+  "selection_provenance": "Original reference renders, complete component inventory and source-only central car y/z quantiles inspected before these boxes were declared. No chart/fit/candidate measurements used to select boxes. Broad and smaller boxes are separate preregistered cases; all outcomes retained.",
+  "acceptance": "Unchanged Stage4b/5/5b kernels/settings; source chart injectivity; canonical/Float32 whole-mesh native, topology, motion orientation/clearance; exact protection/indices and export, native persistence replay; saved reference silhouette non-regression; panda frozen protected depth rays exact. Independent real-shape improvement absent: quality/product approval always false.",
+  "scope": "Offline bounded local source-relative representation feasibility on original generated models; not ground-truth denoising, a whole-object rebuild, connected chart joins or browser/product integration. Reserve zero; no host-RAM admission. No post-freeze chart/quality tuning."
+}

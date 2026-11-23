@@ -45,6 +45,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/package.json`
 - `genie3d-app/src/App.tsx`
 - `genie3d-app/src/appLifecycle.ts`
+- `genie3d-app/src/components/CloseGuard/CloseGuard.css`
 - `genie3d-app/src/components/CloseGuard/CloseGuardModal.tsx`
 - `genie3d-app/src/components/ConnectionIcon.tsx`
 - `genie3d-app/src/components/desktopEditMenu.ts`
@@ -58,7 +59,9 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/components/FusionInspector.tsx`
 - `genie3d-app/src/components/FusionSettingsControls.tsx`
 - `genie3d-app/src/components/GenerationHistoryRail.tsx`
+- `genie3d-app/src/components/generationLayout.ts`
 - `genie3d-app/src/components/GenerationSettingsControls.tsx`
+- `genie3d-app/src/components/GenerationSettingsLayout.tsx`
 - `genie3d-app/src/components/GenieLinkPanel.tsx`
 - `genie3d-app/src/components/GeometrySettingsControls.tsx`
 - `genie3d-app/src/components/GlobalTooltips.tsx`
@@ -77,6 +80,9 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/components/multiViewExtraction.ts`
 - `genie3d-app/src/components/PrintBuildPreview.tsx`
 - `genie3d-app/src/components/ProgressOverlay.tsx`
+- `genie3d-app/src/components/ProjectExplorer.css`
+- `genie3d-app/src/components/ProjectExplorer.tsx`
+- `genie3d-app/src/components/projectExplorerTree.ts`
 - `genie3d-app/src/components/referenceGenerationRequest.ts`
 - `genie3d-app/src/components/ReferenceGenerationVisualizer.tsx`
 - `genie3d-app/src/components/SegmentView.tsx`
@@ -93,6 +99,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/components/Shell/WorkspaceShell.css`
 - `genie3d-app/src/components/Shell/WorkspaceSurface.tsx`
 - `genie3d-app/src/components/StudioLighting.tsx`
+- `genie3d-app/src/components/SubjectReviewChrome.tsx`
 - `genie3d-app/src/components/TitleBar/TitleBar.tsx`
 - `genie3d-app/src/components/TitleBar/TitleBarMenu.tsx`
 - `genie3d-app/src/components/TitleBar.tsx`
@@ -101,8 +108,14 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/components/useDesktopTooltip.ts`
 - `genie3d-app/src/components/useGenerationSettings.ts`
 - `genie3d-app/src/components/Viewport3D.tsx`
+- `genie3d-app/src/components/ViewportZoomControl.tsx`
 - `genie3d-app/src/features/batch/batch.css`
 - `genie3d-app/src/features/batch/batchApi.ts`
+- `genie3d-app/src/features/batch/batchReview.css`
+- `genie3d-app/src/features/batch/batchReviewModel.ts`
+- `genie3d-app/src/features/batch/BatchReviewPreview.tsx`
+- `genie3d-app/src/features/batch/BatchReviewWorkspace.tsx`
+- `genie3d-app/src/features/batch/batchSubjectPreparation.ts`
 - `genie3d-app/src/features/batch/BatchWorkspace.tsx`
 - `genie3d-app/src/features/save-export/nativeFbx.ts`
 - `genie3d-app/src/features/save-export/panes/ExportConfigPane.tsx`
@@ -142,6 +155,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/src/store/useDevStore.ts`
 - `genie3d-app/src/store/useExpandedView.ts`
 - `genie3d-app/src/store/useMediaLibraryStore.ts`
+- `genie3d-app/src/store/useProjectExplorer.ts`
 - `genie3d-app/src/store/useProjectLibraryStore.ts`
 - `genie3d-app/src/store/useProjectStore.ts`
 - `genie3d-app/src/store/useToolStore.ts`
@@ -173,6 +187,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `genie3d-app/tsconfig.node.json`
 - `genie3d-app/vite.config.ts`
 - `genie3d_api/__init__.py`
+- `genie3d_api/batch_prepared.py`
 - `genie3d_api/batch_routes.py`
 - `genie3d_api/batch_scheduler.py`
 - `genie3d_api/batch_store.py`
@@ -271,6 +286,7 @@ This bounded inventory excludes vendor trees, models, secrets, and runtime data.
 - `tests/test_agent_context.py`
 - `tests/test_api_endpoints.py`
 - `tests/test_api_reconstruction_view.py`
+- `tests/test_batch_prepared.py`
 - `tests/test_batch_processing.py`
 - `tests/test_cadfit_finish.py`
 - `tests/test_cadfit_resume.py`

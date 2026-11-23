@@ -12,11 +12,15 @@ def paint_fallback_isolated(mesh_path, image_path, output_path, *, log=lambda m:
     from genie3d_api.gen_runner import load_texture_pipeline, validate_textured_glb
     from genie3d_api.fusion_capabilities import texture_model_root
     check_cancel()
-    mesh = trimesh.load(mesh_path, force="mesh")
+    from genie3d_api.surfaces.document import load_mesh,capture_controls,retain_controls
+    from pathlib import Path
+    mesh = load_mesh(Path(mesh_path).read_bytes())
+    surface_snapshot=capture_controls(mesh)
     with Image.open(image_path) as im:
         image = im.convert("RGBA")
     pipeline = load_texture_pipeline(log_fn=log, model_path=str(texture_model_root()))
     result = pipeline(mesh, image=image)
+    retain_controls(surface_snapshot,result)
     check_cancel()
     result.export(output_path)
     validate_textured_glb(output_path)
@@ -36,6 +40,7 @@ def bake_photos(mesh, evidence, source_paths, resolution=2048, check_cancel=lamb
 def _bake_photos(mesh, evidence, source_paths, resolution, check_cancel, cache):
     import xatlas
     from pathlib import Path
+    metadata=dict(mesh.metadata)
     fallback = None
     if getattr(mesh.visual, "uv", None) is not None:
         uv = np.asarray(mesh.visual.uv)
@@ -143,6 +148,7 @@ def _bake_photos(mesh, evidence, source_paths, resolution, check_cancel, cache):
         pad = (~occupied) & (distance <= 4)
         colors[pad] = colors[nearest[0][pad], nearest[1][pad]]
     mesh = trimesh.Trimesh(vertices, faces, process=False)
+    mesh.metadata.update(metadata)
     mesh.visual = trimesh.visual.texture.TextureVisuals(uv=uv,
         material=trimesh.visual.material.PBRMaterial(baseColorTexture=Image.fromarray(colors), metallicFactor=0, roughnessFactor=1))
     for error in errors:

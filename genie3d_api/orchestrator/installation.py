@@ -14,6 +14,11 @@ def inspect_installation(manifest: dict, weights_root: Path = ROOT) -> dict:
     if not requirements:
         return {'installed': False, 'state': 'NOT_INSTALLED', 'missing': ['Installation requirements are not defined']}
     missing = []
+    for shared in manifest.get('installation', {}).get('shared_components', []):
+        component = {'model': {'id': shared['model']},
+                     'installation': {'required_files': shared['required_files']}}
+        result = inspect_installation(component, weights_root)
+        missing.extend(shared['model'] + ': ' + name for name in result['missing'])
     for pattern in requirements:
         if Path(pattern).is_absolute() or '..' in Path(pattern).parts:
             raise ValueError('Installation paths must remain inside model storage')

@@ -1,3 +1,4 @@
+import { companionWorkspace } from '../src/features/phone/workspaceDesktop.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,12 @@ function callback(path, name, context) {
   const code = ts.transpileModule(`globalThis.handler = ${declaration.initializer.getText(ast)}`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  const sandbox = { useCallback: fn => fn, ...context };
+  const sandbox = { useCallback: fn => fn, companionWorkspace, cookieCutterSelected: false, photogrammetrySelected: false, needsToolChoice: false, MAX_IMAGES: 20, onOpenCookieCutter: undefined, ...context };
+  const session = { id: 'fixture', runtime: {}, status: 'idle' };
+  sandbox.projectSessions = { capture: () => ({ ...context, session, project: context.useProjectStore }),
+    acquire: async () => {}, finish() {}, submit: (_id, ...args) => context.fetch(...args) };
+  sandbox.structuredClone = structuredClone;
+  sandbox.QueuedGenerationCancelled = class extends Error {};
   vm.runInNewContext(code, sandbox);
   return sandbox.handler;
 }
@@ -33,14 +39,14 @@ test('restored binary JPEGs survive omnibox to photo review with their bytes int
   let state = { view: 'drop', multiFiles: photos };
   let stored;
   const handler = callback('../src/App.tsx', 'handleMultipleImages', {
-    useProjectStore: { getState: () => ({ clearProjectSession() {}, setProjectName() {}, setMultiFiles(files) { stored = files; } }) },
+    useProjectStore: { getState: () => ({ requestAction: async (_, action) => { await action(); return true; }, clearProjectSession() {}, setProjectName() {}, setMultiFiles(files) { stored = files; } }) },
     useMediaLibraryStore: { getState: () => ({ importFiles: async () => {} }) },
     setState: update => { state = update(state); },
   });
-  handler(photos, 'da3-base');
+  await handler(photos, 'da3-base');
   assert.equal(state.view, 'multi');
   assert.equal(stored, photos);
-  handler(photos, 'hunyuan3d-2.1');
+  await handler(photos, 'hunyuan3d-2.1');
   assert.equal(state.selectedModelId, 'genie-fusion', 'single-image model must not leak into photo intake');
   const [intake] = callback('../src/components/MultiImageInput.tsx', '[initialIntake]', {
     initialFiles: state.multiFiles, appendMultiImageFiles: exports.appendMultiImageFiles,
@@ -93,22 +99,22 @@ test('drop staging preserves whole pictures and repeated delivery adds no duplic
   assert.equal(libraryWrites, 0);
 });
 
-test('deliberate single and multi Continue callbacks retain the chosen images', () => {
+test('deliberate single and multi Continue callbacks retain the chosen images', async () => {
   const photo = new File(['photo'], 'photo.png', {type: 'image/png'});
   const writes = [];
   const context = {
-    useProjectStore: {getState: () => ({clearProjectSession() {}, setProjectName() {}, setSourceAsset() {}, recordConceptIteration() {}, setMultiFiles() {}})},
+    useProjectStore: {getState: () => ({requestAction: async (_, action) => { await action(); return true; }, clearProjectSession() {}, setProjectName() {}, setSourceAsset() {}, recordConceptIteration() {}, setMultiFiles() {}})},
     useMediaLibraryStore: {getState: () => ({importFiles: async files => { writes.push(files); }})},
     setState() {},
   };
-  callback('../src/App.tsx', 'handleImageDropped', context)(photo, 'blob:test');
+  await callback('../src/App.tsx', 'handleImageDropped', context)(photo, 'blob:test');
   assert.deepEqual([...writes[0]], [photo]);
   const multiple = [photo, new File(['other'], 'other.png', {type: 'image/png'})];
-  callback('../src/App.tsx', 'handleMultipleImages', context)(multiple);
+  await callback('../src/App.tsx', 'handleMultipleImages', context)(multiple);
   assert.equal(writes[1], multiple);
 });
 
-function reconstruction(modelId = 'hunyuan3d-2.1', legacyGeneration = false, fusion25 = true) {
+function reconstruction(modelId = 'hunyuan3d-2.1', legacyGeneration = false, fusion25 = true, materialSettings = {}) {
   let resolve;
   const pending = new Promise(done => { resolve = done; });
   const original = [new File(['original'], 'angle-a.png'), new File(['original2'], 'angle-b.png')];
@@ -127,13 +133,28 @@ function reconstruction(modelId = 'hunyuan3d-2.1', legacyGeneration = false, fus
   };
   const submit = callback('../src/App.tsx', 'handleReconstruct', context);
   const selection = { sources: original, files: original.map(file => new File(['cutout'], `${file.name}-subject.png`)), kind: 'photos', views: [], settings: { model_id: modelId, steps: 35, guidance: 6.5, octree_res: 320, generate_texture: false, cadfit: true, fusion25, mesh_upscale: true, mesh_upscale_level: 2, image_settings: [{ steps: 25, guidance: 5 }, { steps: 60, guidance: 7 }] } };
+  Object.assign(selection.settings, materialSettings);
   return { submit: () => submit(selection), resolve, context, requests, original, state: () => state, progress: () => progress };
 }
+
+test('Fusion semantic materials reach multipart/provenance and enable texture display with photo textures off', async () => {
+  const run = reconstruction('genie-fusion', false, true, { semantic_materials: true, advanced_pbr: false });
+  const pending = run.submit();
+  await new Promise(setImmediate);
+  assert.equal(run.requests[0].options.body.get('semantic_materials'), 'true');
+  assert.equal(run.requests[0].options.body.get('generate_texture'), 'false');
+  assert.equal(run.context.meshRequestRef.current.generation.semantic_materials, true);
+  assert.equal(run.state().generateTexture, true);
+  run.resolve({ ok: true, json: async () => ({ job_id: 'materials-job' }) });
+  await pending;
+  assert.equal(run.state().generateTexture, true);
+});
 
 test('normal photo requests force Fusion2.5 for reopened legacy settings; developer opt-out remains explicit', async () => {
   for (const legacy of [false, true]) {
     const run = reconstruction('da3-base', legacy, false);
     const pending = run.submit();
+    await new Promise(setImmediate);
     assert.equal(run.requests[0].options.body.get('fusion25'), String(!legacy));
     assert.equal(run.requests[0].options.body.getAll('fusion25').length, 1);
     assert.equal(run.context.meshRequestRef.current.generation.fusion25, !legacy);
@@ -341,38 +362,33 @@ test('omnibox context menu copy and cut recognize staged pictures', async () => 
 
 
 
-test('handleViewportBack returns to drop omnibox with original files for multi-image project', () => {
+test('stage Back opens photo preparation retaining the original files', async () => {
   let state = { view: 'viewport', multiFiles: [new File(['a'], 'a.png'), new File(['b'], 'b.png')] };
-  const projectStore = {
-    getState: () => ({
-      conceptIterations: [],
-      meshVersions: [{ generation: { input_count: 2 } }],
-      multiFiles: state.multiFiles,
-    }),
-  };
-  const back = callback('../src/App.tsx', 'handleViewportBack', {
-    fetch: () => Promise.resolve(),
-    API: 'http://test',
-    state,
-    setState: update => { state = update(state); },
-    useProjectStore: projectStore,
+  const files = state.multiFiles;
+  const navigate = callback('../src/App.tsx', 'navigateStage', {
+    stageContext: { blocked: '' }, isGeneratingRef: { current: false },
+    useProjectStore: { getState: () => ({ conceptIterations: [], meshVersions: [], multiFiles: files, closeHub() {} }) },
+    state, setState: update => { state = update(state); }, runProjectNavigation: async action => { await action(); return true; },
+    batchGroupId: null, batchDraftRef: { current: null }, batchReviewOpen: false, batchOpen: false,
+    setCookieCutterOpen() {}, sideView: false, currentStage: 'model', conceptEpochRef: { current: 0 },
+    fetch: async () => ({}), API: 'http://fixture',
   });
-
-  back();
-  assert.equal(state.view, 'drop');
-  assert.equal(state.multiFiles.length, 2);
+  await navigate('photos');
+  assert.equal(state.view, 'multi');
+  assert.equal(state.multiFiles, files);
   assert.equal(state.imageFile, undefined);
-  assert.equal(state.imageUrl, undefined);
 });
 
-test('handleContinueImages preserves staged files for multiview intake and calls onMultipleImages', () => {
+test('explicit photogrammetry Continue preserves staged files and calls onMultipleImages', async () => {
   const staged = [new File(['a'], 'a.png', { type: 'image/png' }), new File(['b'], 'b.png', { type: 'image/png' })];
   let passedFiles = [];
   let passedModel = '';
   const continueImages = callback('../src/components/DropZone.tsx', 'handleContinueImages', {
+    photogrammetrySelected: true,
     batchSelected: false, onOpenBatch: undefined,
     setStagedFiles: undefined,
     pendingIntake: 0,
+    continuePendingRef: { current: false }, setPendingIntake() {}, setIntakeError: message => assert.fail(message),
     imageIntakeRoute: count => count >= 2 ? 'multiview' : 'single',
     stagedFiles: staged,
     handleProcessFile: () => {},
@@ -383,9 +399,40 @@ test('handleContinueImages preserves staged files for multiview intake and calls
     multiViewModelId: 'da3-base',
   });
 
-  continueImages();
+  await continueImages();
   assert.equal(passedFiles.length, 2);
   assert.equal(passedFiles[0].name, 'a.png');
   assert.equal(passedFiles[1].name, 'b.png');
   assert.equal(passedModel, 'da3-base');
+});
+
+test('unassigned images open the tool chooser without retaining or submitting anything', async () => {
+  const stagedFiles = [new File(['a'], 'a.png'), new File(['b'], 'b.png')];
+  let menu, focused = false;
+  const handler = callback('../src/components/DropZone.tsx', 'handleContinueImages', {
+    needsToolChoice: true, pendingIntake: 0, stagedFiles,
+    continuePendingRef: { current: false }, multiViewModelId: 'da3-base', batchSelected: false,
+    onOpenBatch: undefined, setStagedFiles() { assert.fail('must retain unassigned files'); },
+    setPendingIntake() { assert.fail('must not start submission'); },
+    handleProcessFile() { assert.fail('must not choose single route'); },
+    onMultipleImages() { assert.fail('must not choose photo route'); },
+    setActiveActionMenu: value => { menu = value; }, requestAnimationFrame: run => run(),
+    addMenuRef: { current: { querySelector: () => ({ focus() { focused = true; } }) } },
+  });
+  await handler();
+  assert.equal(menu, 'plug'); assert.equal(focused, true); assert.equal(stagedFiles.length, 2);
+});
+
+for (const count of [1, 21]) test(`selected photogrammetry refuses ${count} photos before fallback or submission`, async () => {
+  let error;
+  const handler = callback('../src/components/DropZone.tsx', 'handleContinueImages', {
+    photogrammetrySelected: true, pendingIntake: 0, stagedFiles: Array.from({ length: count }, (_, i) => new File(['photo'], `photo-${i}.png`)),
+    continuePendingRef: { current: false }, multiViewModelId: 'da3-base', batchSelected: false,
+    onOpenBatch: undefined, setStagedFiles() {},
+    handleProcessFile() { assert.fail('must not use single-image generation'); },
+    onMultipleImages() { assert.fail('must not submit invalid photo set'); },
+    setPendingIntake() { assert.fail('must not begin submission'); },
+    setIntakeError: value => { error = value; },
+  });
+  await handler(); assert.match(error, /2–20 photos/);
 });

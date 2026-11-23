@@ -1,5 +1,9 @@
 # Decisions
 
+## Model cascade frame escape — 20 November 2026
+
+User approved production integration after reviewing the clipped native material prototype. Only Model, Instructions and View may cross the Windows owner frame; containment remains the default for all other surfaces. One owner renderer holds business state and callbacks. Native popup documents share presentation only, authenticate session/source, reject duplicate actions and delayed presentation requests, wait for renderer paint, and use owned taskbar-free frameless windows without always-on-top. Native descendants preserve stacking; monitor work area and target DPI govern placement. Composition and HWND clips share the16px CSS radius. Keep the contained fallback and tooltip path. The100 native lifecycle run passes open/dispose observation, but handle growth and remaining physical/native regression checks are qualification limitations, not leak-free or cross-platform claims. [Task/evidence](tasks/2026-11-20-native-menu-integration.md).
+
 ## D001 — Plain files and selective retrieval (2026-09-12, accepted)
 
 Keep maintained context in repository-local Markdown with a standard-library Python helper. Reason: readable from any editor/model workflow, usable offline, reviewable, and independent of chat history. Tradeoff: host tools may need explicit attachment and agents must save checkpoints. No vector database is introduced.
@@ -37,3 +41,9 @@ LLaDA Image Turbo was previously integrated and evaluated for local reference-im
 Measured local footprint:67,622,751,919 bytes (67.62GB /62.98GiB), including49.28GB original weights,18.25GB GGUF weights and0.09GB dedicated runtime. Both FLUX weight directories together measured28.29GB. Output quality and runtime efficiency are the user's evaluation, not a controlled comparative benchmark; the storage totals are measured. Disk deletion was blocked by automatic approval review, so this decision does not imply those bytes were reclaimed. See [retirement record](tasks/2026-10-18-remove-llada.md).
 
 D008 completion: user subsequently executed manual deletion. All four dedicated LLaDA directories verified absent on2026-10-18; both FLUX directories preserved. The67.62GB local installation has now been removed.
+
+## D009 — No arbitrary host-RAM guards (2026-11-11, accepted)
+
+Explicit standing user requirement across this and future applications: no guessed free-physical-RAM, commit-headroom or utilization threshold may block, delay, abort, disable features or lower requested quality. Let OS virtual memory/paging and actual allocations govern execution. Reserve RAM only for a specific known workload, with documented owner, justified amount, reason, lifetime and release point. Generic OS headroom or inherited 2 GiB/768 MiB constants do not qualify.
+
+Keep passive telemetry, actual allocation-error handling, correct tensor/array ownership, unloading, streaming, cancellation and data integrity. GPU VRAM and independent API/index/geometry correctness constraints remain separate. This supersedes older guard-preservation instructions; current runtime violations are documented, not silently declared removed. See RAM_POLICY.md and RAM_GUARD_AUDIT_2026-11-11.md. Global Codex instructions and a reusable user skill carry the same requirement into new projects.

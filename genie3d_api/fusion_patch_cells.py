@@ -72,13 +72,11 @@ def cut_cells(spec_path,*,log=lambda m:None,progress=lambda v:None,check_cancel=
     # Incremental assembly: union each trimmed piece immediately to bound
     # memory. The running accumulator still grows with the assembled solid,
     # and native Boolean temporaries are owned by the kernel, so the `del`
-    # calls below only drop our Python references; keep checking the RAM
-    # reserve on every iteration, not just before the loop.
+    # calls below only drop our Python references. Actual allocation failures
+    # propagate; host-memory snapshots never stop the Boolean work.
     result_solid = None
     for i,item in enumerate(candidates):
         check_cancel()
-        if psutil.virtual_memory().available<768*1024**2:
-            raise ReconstructionResourceError('Region cuts stopped at the RAM reserve; sources retained.')
         if Path(item['path']).name!=item['path']: raise ValueError('Invalid source asset')
         mesh=trimesh.load(folder/item['path'],force='mesh',process=False)
         if not mesh.is_watertight:

@@ -488,7 +488,7 @@ class GenerationJob:
     done: set when finished (success or error)
     """
 
-    def __init__(self, job_id: str, input_path: Optional[str] = None, generate_texture: bool = False, steps: int = 30, guidance: float = 7.5, octree_res: int = 256, bas_relief: bool = False, bas_relief_scale: float = 0.05, enhancement_mode: str = "depth_bas_relief", integration_method: str = "wei_klette", wk_lambda: float = 0.5, wk_mu: float = 0.5, mesh_upscale: bool = True, mesh_upscale_level: int = 1, auto_displacement: bool = True, prompt: Optional[str] = None, model_version: str = "2.1", photo_paths: Optional[list[str]] = None, mask_paths: Optional[list[str]] = None, seed: int = 0, previous_reconstruction_state: Optional[str] = None, preferred_source_id: Optional[str] = None, cached_fusion_only: bool = False, cadfit: bool = False):
+    def __init__(self, job_id: str, input_path: Optional[str] = None, generate_texture: bool = False, steps: int = 30, guidance: float = 7.5, octree_res: int = 256, bas_relief: bool = False, bas_relief_scale: float = 0.05, enhancement_mode: str = "depth_bas_relief", integration_method: str = "wei_klette", wk_lambda: float = 0.5, wk_mu: float = 0.5, mesh_upscale: bool = True, mesh_upscale_level: int = 1, auto_displacement: bool = True, prompt: Optional[str] = None, model_version: str = "2.1", photo_paths: Optional[list[str]] = None, mask_paths: Optional[list[str]] = None, seed: int = 0, previous_reconstruction_state: Optional[str] = None, preferred_source_id: Optional[str] = None, cached_fusion_only: bool = False, cadfit: bool = False, advanced_pbr: bool = False, semantic_materials: bool = False):
         self.job_id          = job_id
         self.input_path      = input_path
         self.prompt          = prompt
@@ -505,6 +505,12 @@ class GenerationJob:
         self.reconstruction = None
         self.generate_texture = generate_texture
         self.cadfit = cadfit
+        self.surface_finish = False
+        self.surface_finish_options = {}
+        self.surface_report = None
+        self.advanced_pbr = advanced_pbr
+        self.semantic_materials = semantic_materials
+        self.material_report: Optional[dict] = None
         self.steps           = steps
         self.guidance        = guidance
         self.octree_res      = octree_res
@@ -622,15 +628,18 @@ class GenerationJob:
                     ("genie3d_api.fusion_cached:refuse_saved" if self.cached_fusion_only else
                      "genie3d_api.fusion_25:run_engine" if self.fusion25 else "genie3d_api.fusion_pipeline:run_hybrid_reconstruction"),
                     args=([self.previous_reconstruction_state, out_path, self.preferred_source_id] if self.cached_fusion_only else [self.photo_paths, out_path]),
-                    kwargs={"generate_texture": self.generate_texture, "action": self.cached_fusion_action} if self.cached_fusion_only else {
+                    kwargs={"generate_texture": self.generate_texture and not self.semantic_materials, "action": self.cached_fusion_action,
+                            "surface_finish": self.surface_finish, "surface_finish_options": self.surface_finish_options} if self.cached_fusion_only else {
                         "mask_paths": self.mask_paths,
                         "image_settings": self.image_settings,
                         "octree_res": self.octree_res,
                         "steps": self.steps,
                         "guidance": self.guidance,
                         "seed": self.seed,
-                        "generate_texture": self.generate_texture,
+                        "generate_texture": self.generate_texture and not self.semantic_materials,
                         "cadfit": self.cadfit,
+                        "surface_finish": self.surface_finish,
+                        "surface_finish_options": self.surface_finish_options,
                         "previous_state": self.previous_reconstruction_state,
                         "preferred_source_id": self.preferred_source_id,
                     },
@@ -639,6 +648,53 @@ class GenerationJob:
                     check_cancel=self._check_cancel,
                 )
                 self.reconstruction = diagnostics
+                self.surface_report = diagnostics.get('surface_finish')
+                if (self.advanced_pbr or self.semantic_materials) and os.path.isfile(out_path):
+                    try:
+                        # Shape workers have exited; release any remaining host
+                        # model owners before material admission, not only at job end.
+                        release_generation_models()
+                        gc.collect()
+                        import trimesh  # type: ignore
+                        from genie3d_api.materials import run_material_intelligence_pipeline
+                        ref_img = (self.photo_paths[0] if self.photo_paths else self.input_path) or ""
+                        calibrated_sources = None
+                        if self.semantic_materials:
+                            from pathlib import Path
+                            from genie3d_api.materials.fusion_observations import prepare_fusion_observations
+                            state_path = diagnostics.get('state_path') or str(Path(out_path).with_suffix('.reconstruction') / 'state.json')
+                            calibrated_sources = prepare_fusion_observations(state_path,
+                                Path(OUTPUT_DIR) / f'{self.job_id}-materials' / 'observations')
+                        from genie3d_api.surfaces.document import load_mesh,capture_controls,retain_controls
+                        loaded_obj = load_mesh(Path(out_path).read_bytes()) if (self.surface_report or {}).get('accepted') else trimesh.load(out_path)
+                        surface_snapshot=capture_controls(loaded_obj)
+                        processed_obj, self.material_report = run_material_intelligence_pipeline(
+                            loaded_obj,
+                            reference_image_path=ref_img,
+                            advanced_pbr=self.advanced_pbr,
+                            semantic_materials=self.semantic_materials,
+                            work_dir=os.path.join(OUTPUT_DIR, f"{self.job_id}-materials"),
+                            log=self._log,
+                            check_cancel=self._check_cancel,
+                            calibrated_sources=calibrated_sources,
+                            progress=lambda value: setattr(self, 'progress', .93+.06*value),
+                        )
+                        retain_controls(surface_snapshot,processed_obj)
+                        surface_snapshot=None
+                        processed_obj.export(out_path)
+                    except Exception as mat_err:
+                        self._check_cancel()
+                        # Camera/evidence preparation can fail before the shared
+                        # provider creates a report. Surface that failure through
+                        # the same completion contract as single-image materials.
+                        self.material_report = {
+                            'advanced_pbr_requested': self.advanced_pbr,
+                            'semantic_materials_requested': self.semantic_materials,
+                            **{key: {'applied': False, 'quality': 'failed', 'error': str(mat_err)}
+                               for key, requested in (('advanced_pbr', self.advanced_pbr),
+                                                      ('semantic_materials', self.semantic_materials)) if requested},
+                        }
+                        self._log(f"Warning: Material intelligence postprocess skipped ({mat_err}).")
                 self.output_path = out_path
                 self.progress = 1.0
                 for warning in diagnostics.get("warnings", []):
@@ -819,7 +875,21 @@ class GenerationJob:
                     log=self._log, check_cancel=self._check_cancel)
 
             # ── Stage 2 (optional): Texture generation ─────────────────────
-            if self.generate_texture:
+            if self.surface_finish:
+                from genie3d_api.surfaces.finish import finish_mesh
+                pipeline = None
+                release_mesh_model_owners()
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                    torch.cuda.ipc_collect()
+                mesh, self.surface_report = finish_mesh(mesh,
+                    os.path.join(OUTPUT_DIR, f"{self.job_id}-surface"), self.surface_finish_options,
+                    log=self._log, check_cancel=self._check_cancel)
+
+            from genie3d_api.surfaces.document import capture_controls, retain_controls
+            surface_snapshot=capture_controls(mesh)
+            if self.generate_texture and not self.semantic_materials:
                 # The shape cache and this local variable otherwise keep the
                 # full DiT/VAE/conditioner stack alive while paint loads.
                 # Releasing both owners is essential on laptop-class systems.
@@ -834,9 +904,13 @@ class GenerationJob:
                 self._log("Loading Hunyuan3D UV texture pipeline…")
                 tex_pipeline = load_texture_pipeline(log_fn=self._log)
                 self._log("Running UV texture painting…")
-                mesh = tex_pipeline(mesh, image=formatted_image)
+                from genie3d_api.surfaces.document import paint_preserving_controls
+                mesh,texture_error = paint_preserving_controls(mesh,tex_pipeline,image=formatted_image)
+                if texture_error:
+                    self.material_report={'texture_error':texture_error,'geometry_retained':True}
+                    self._log('Texture failed; editable surface retained: '+texture_error)
                 self.progress = 0.90
-                self._log("Texture generation complete.")
+                if not texture_error:self._log("Texture generation complete.")
                 tex_pipeline = None
                 gc.collect()
                 if torch.cuda.is_available():
@@ -845,12 +919,40 @@ class GenerationJob:
 
 
             self._check_cancel()
+            # ── Stage 3 (optional): Dual Material Intelligence ─────────────
+            if self.advanced_pbr or self.semantic_materials:
+                self._check_cancel()
+                # The geometry pipeline is no longer needed. Its local owner
+                # and cache must both go before a trained material child loads.
+                pipeline = None
+                release_mesh_model_owners()
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                    torch.cuda.ipc_collect()
+                self.progress = 0.93
+                from genie3d_api.materials import run_material_intelligence_pipeline
+                ref_img_path = self.input_path or os.path.join(OUTPUT_DIR, "_debug_hunyuan_in.png")
+                mesh, self.material_report = run_material_intelligence_pipeline(
+                    mesh,
+                    reference_image_path=ref_img_path,
+                    advanced_pbr=self.advanced_pbr,
+                    semantic_materials=self.semantic_materials,
+                    work_dir=os.path.join(OUTPUT_DIR, f"{self.job_id}-materials"),
+                    log=self._log,
+                    check_cancel=self._check_cancel,
+                    progress=lambda value: setattr(self, 'progress', .93+.06*value),
+                )
+
             # ── Export ─────────────────────────────────────────────────────
+            retain_controls(surface_snapshot,mesh)
+            surface_snapshot=None
             out_path = os.path.join(OUTPUT_DIR, f"{self.job_id}.glb")
             self._log(f"Exporting mesh -> {out_path}")
             mesh.export(out_path)
 
-            if self.generate_texture:
+            material_applied = bool((self.material_report or {}).get('semantic_materials', {}).get('applied'))
+            if ((self.generate_texture and not self.semantic_materials) or material_applied) and not (self.material_report or {}).get('texture_error'):
                 texture_summary = validate_textured_glb(out_path)
                 self._log(
                     "UV texture verified: "
@@ -1046,11 +1148,22 @@ def submit_job(
     cached_fusion_only: bool = False,
     cached_fusion_action: str = 'assemble',
     cadfit: bool = False,
+    surface_finish: bool = False,
+    surface_finish_options: Optional[dict] = None,
     fusion25: bool = False,
     image_settings: Optional[list[dict]] = None,
+    advanced_pbr: bool = False,
+    semantic_materials: bool = False,
 ) -> GenerationJob:
     """Create and immediately start a generation job in a daemon thread after acquiring hardware lock."""
     global _active_worker_thread
+
+    if advanced_pbr or semantic_materials:
+        from genie3d_api.materials import require_trained_backends
+        require_trained_backends(advanced_pbr=advanced_pbr, semantic_materials=semantic_materials)
+
+    from genie3d_api.surfaces.finish import validate_request
+    surface_options = validate_request(surface_finish, cadfit, surface_finish_options)
 
     # Auto-reap any stale lock state before attempting acquire
     if is_busy():
@@ -1070,6 +1183,10 @@ def submit_job(
         job.cached_fusion_action = cached_fusion_action
         job.fusion25 = fusion25
         job.image_settings = image_settings or []
+        job.advanced_pbr = advanced_pbr
+        job.semantic_materials = semantic_materials
+        job.surface_finish = surface_finish
+        job.surface_finish_options = surface_options
         with _jobs_lock:
             _jobs[job_id] = job
         t = threading.Thread(target=job.run, daemon=True, name=f"gen-{job_id}")

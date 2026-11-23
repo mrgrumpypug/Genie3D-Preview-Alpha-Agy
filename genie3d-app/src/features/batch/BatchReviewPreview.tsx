@@ -42,10 +42,11 @@ export function BatchReviewThumbnail({ file, label }: { file: File; label: strin
   return <span ref={ref} className="br-thumb-art">{url ? <img src={url} alt={label} /> : <span aria-label={failed ? 'Preview unavailable' : 'Preparing preview'}>{failed ? '◇' : '…'}</span>}</span>;
 }
 
-export function BatchReviewPreview({ file, url, label, waiting = false, reselecting = false, onReselect }: { file?: File; url?: string; label: string; waiting?: boolean; subject?: boolean; reselecting?: boolean; onReselect?: (polygon: Array<[number, number]>, box: [number, number, number, number]) => void }) {
+export function BatchReviewPreview({ file, url, label, waiting = false, reselecting = false, onReselect, viewContext, onViewContext, onImageDragStart, onImagePointerDown, onImagePointerMove, onImagePointerUp, onImagePointerCancel }: { onImageDragStart?: React.DragEventHandler<HTMLImageElement>; onImagePointerDown?: React.PointerEventHandler<HTMLImageElement>; onImagePointerMove?: React.PointerEventHandler<HTMLImageElement>; onImagePointerUp?: React.PointerEventHandler<HTMLImageElement>; onImagePointerCancel?: React.PointerEventHandler<HTMLImageElement>; viewContext?: Record<string, unknown>; onViewContext?: (view: Record<string, unknown>) => void; file?: File; url?: string; label: string; waiting?: boolean; subject?: boolean; reselecting?: boolean; onReselect?: (polygon: Array<[number, number]>, box: [number, number, number, number]) => void }) {
+  const initialView = useRef(viewContext);
   const [owned, setOwned] = useState('');
-  const [manualZoom, setManualZoom] = useState(1);
-  const [isAdaptiveFit, setIsAdaptiveFit] = useState(true);
+  const [manualZoom, setManualZoom] = useState(() => typeof viewContext?.zoom === 'number' ? viewContext.zoom : 1);
+  const [isAdaptiveFit, setIsAdaptiveFit] = useState(viewContext?.fit !== false);
   const [showZoomMenu, setShowZoomMenu] = useState(false);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [imageSize, setImageSize] = useState({ source: '', width: 0, height: 0 });
@@ -54,15 +55,21 @@ export function BatchReviewPreview({ file, url, label, waiting = false, reselect
   const points = useRef<Array<[number, number]>>([]);
   const [outline, setOutline] = useState('');
   const zoomControl = useRef<HTMLDivElement>(null);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [pan, setPan] = useState(() => ({ x: typeof viewContext?.x === 'number' ? viewContext.x : 0, y: typeof viewContext?.y === 'number' ? viewContext.y : 0 }));
   const [failed, setFailed] = useState(false);
   const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
   useEffect(() => {
-    setManualZoom(1); setIsAdaptiveFit(true); setShowZoomMenu(false); setPan({ x: 0, y: 0 }); setFailed(false);
+    const view = initialView.current;
+    setManualZoom(typeof view?.zoom === 'number' ? view.zoom : 1);
+    setIsAdaptiveFit(view?.fit !== false); setShowZoomMenu(false);
+    setPan({ x: typeof view?.x === 'number' ? view.x : 0, y: typeof view?.y === 'number' ? view.y : 0 }); setFailed(false);
     if (!file) { setOwned(''); return; }
     const value = URL.createObjectURL(file); setOwned(value);
     return () => URL.revokeObjectURL(value);
   }, [file, url]);
+  useEffect(() => {
+    onViewContext?.({ zoom: manualZoom, fit: isAdaptiveFit, x: pan.x, y: pan.y });
+  }, [manualZoom, isAdaptiveFit, pan.x, pan.y, onViewContext]);
   const source = file ? owned : url;
   useEffect(() => {
     const node = viewport.current;
@@ -129,7 +136,11 @@ export function BatchReviewPreview({ file, url, label, waiting = false, reselect
         if (polygon.length >= 3) { const xs = polygon.map(p => p[0]), ys = polygon.map(p => p[1]); onReselect?.(polygon, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]); }
       }
     }} onPointerCancel={() => { drag.current = null; points.current = []; setOutline(''); }} style={{ cursor: reselecting ? 'crosshair' : undefined }}>
-      {source && !failed ? <img ref={image} draggable={false} src={source} alt={label} onLoad={event => setImageSize({ source: source || '', width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} onError={() => setFailed(true)} style={{ width: size.width || undefined, height: size.height || undefined, maxWidth: 'none', maxHeight: 'none', background: '#85868a', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }} /> : <div className="br-preview-message">{failed && !waiting ? 'Preview unavailable. The item remains in your collection.' : 'Item previews appear here as processing runs.'}</div>}
+      {source && !failed ? <img ref={image} draggable={Boolean(onImageDragStart && !onImagePointerDown)} data-allow-drag={onImageDragStart ? 'true' : undefined} tabIndex={onImageDragStart ? 0 : undefined} onDragStart={onImageDragStart} onPointerMove={onImagePointerMove} onPointerUp={onImagePointerUp} onPointerCancel={onImagePointerCancel} onLostPointerCapture={onImagePointerCancel} onPointerDown={event => {
+        // Let the browser own native image dragging. Capturing/focusing the
+        // surrounding viewport here makes the same gesture become viewport pan.
+        if (onImageDragStart && event.pointerType === 'mouse' && event.button === 0) { event.stopPropagation(); onImagePointerDown?.(event); }
+      }} title={onImageDragStart ? 'Drag image to Omnibox · drag background to pan · right-click for image actions' : undefined} src={source} alt={label} onLoad={event => setImageSize({ source: source || '', width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} onError={() => setFailed(true)} style={{ pointerEvents: onImageDragStart ? 'auto' : undefined, cursor: onImageDragStart ? 'grab' : undefined, width: size.width || undefined, height: size.height || undefined, maxWidth: 'none', maxHeight: 'none', background: '#85868a', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }} /> : failed && !waiting ? <div className="br-preview-message">Preview unavailable.</div> : null}
       {reselecting && outline && <svg aria-hidden="true" viewBox={`0 0 ${size.width} ${size.height}`} style={{ position: 'absolute', width: size.width, height: size.height, flexShrink: 0, pointerEvents: 'none', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}><polyline points={outline} fill="none" stroke="#60A5FA" strokeWidth={Math.max(2, Math.min(size.width, size.height) / 180)} strokeLinecap="round" strokeLinejoin="round" /></svg>}
       {source && !failed && <div ref={zoomControl} className="br-zoom"><ViewportZoomControl zoom={zoom} isAdaptiveFit={isAdaptiveFit} showZoomMenu={showZoomMenu} setShowZoomMenu={setShowZoomMenu} onSelect={selectZoom} menuMaxHeight={Math.max(100, containerSize.height - 55)} /></div>}
     </div>

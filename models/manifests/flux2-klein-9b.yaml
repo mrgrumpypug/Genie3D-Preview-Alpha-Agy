@@ -34,6 +34,17 @@ installation:
   extras:
   - repository: OzzyGT/flux2_klein_9B_bnb_4bit_text_encoder
     subdirectory: text_encoder
+  shared_components:
+  - model: flux2-klein-4b
+    required_files:
+    - tokenizer/tokenizer.json
+    - scheduler/scheduler_config.json
+    - vae/config.json
+    - vae/*.safetensors
+    allow_patterns:
+    - tokenizer/*
+    - scheduler/*
+    - vae/*
 display:
   name: FLUX.2 klein 9B (Q4)
   tier: Experimental

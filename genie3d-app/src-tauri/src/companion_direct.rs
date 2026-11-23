@@ -5,6 +5,7 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::{body::Incoming, server::conn::http1, service::service_fn, Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{net::TcpListener, sync::{Mutex, Semaphore, oneshot}, task::JoinHandle};
 use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
@@ -15,9 +16,21 @@ struct ReplyGuard { id: String, replies: Replies }
 impl Drop for ReplyGuard {
     fn drop(&mut self) { self.replies.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id); }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectEndpoint {
+    pub address: String,
+    pub tls_pin: String,
+}
+
+type ActiveGatewayLease = (igd_next::aio::Gateway<igd_next::aio::tokio::Tokio>, crate::companion_network::Lease);
+
 #[derive(Default)]
 pub struct DirectState {
     running: Mutex<Option<JoinHandle<()>>>,
+    active_lease: Mutex<Option<ActiveGatewayLease>>,
+    endpoint: Mutex<Option<DirectEndpoint>>,
     replies: Replies,
 }
 #[derive(Deserialize)]
@@ -71,36 +84,78 @@ async fn dispatch(app: AppHandle, replies: Replies, body: serde_json::Value) -> 
 }
 
 #[tauri::command]
-pub async fn companion_direct_start(app: AppHandle, state: State<'_, DirectState>) -> Result<String, String> {
+pub async fn companion_direct_start(app: AppHandle, state: State<'_, DirectState>) -> Result<DirectEndpoint, String> {
     let mut running = state.running.lock().await;
-    if running.is_some() { return Err("Direct listener is already active.".into()); }
-    let path = app.path().app_config_dir().map_err(|_| "Could not find local settings.")?.join("companion-direct.json");
-    let bytes = std::fs::read(path).map_err(|_| "Direct connection needs this computer's reachable HTTPS address and TLS certificate in companion-direct.json. No relay will be used.")?;
-    if bytes.len() > 8192 { return Err("Direct settings are too large.".into()); }
-    let config: Config = serde_json::from_slice(&bytes).map_err(|_| "Invalid direct connection settings.")?;
-    let url = tauri::Url::parse(&config.address).map_err(|_| "Invalid computer HTTPS address.")?;
-    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || url.path() != "/" || config.bind.port() == 0 {
-        return Err("Direct address must be an HTTPS origin and bind port must be fixed.".into());
+    if running.is_some() {
+        if let Some(existing) = state.endpoint.lock().await.clone() {
+            return Ok(existing);
+        }
+        return Err("Direct listener is already active.".into());
     }
-    let cert_bytes = std::fs::read(&config.certificate_file).map_err(|_| "Could not read direct TLS certificate.")?;
-    let key_bytes = std::fs::read(&config.private_key_file).map_err(|_| "Could not read direct TLS key.")?;
-    if cert_bytes.len() > 262144 || key_bytes.len() > 65536 { return Err("TLS files are too large.".into()); }
-    let certs = rustls_pemfile::certs(&mut cert_bytes.as_slice()).collect::<Result<Vec<_>, _>>().map_err(|_| "Invalid TLS certificate.")?;
-    let key = rustls_pemfile::private_key(&mut key_bytes.as_slice()).map_err(|_| "Invalid TLS key.")?.ok_or("Missing TLS key.")?;
+    let config_dir = app.path().app_config_dir().map_err(|_| "Could not find local settings.")?;
+    let path = config_dir.join("companion-direct.json");
+    let (address, tls_pin, certs, key, listener, renewal_lease) = if path.exists() {
+        let bytes = std::fs::read(&path).map_err(|_| "Could not read direct connection settings.")?;
+        if bytes.len() > 8192 { return Err("Direct settings are too large.".into()); }
+        let config: Config = serde_json::from_slice(&bytes).map_err(|_| "Invalid direct connection settings.")?;
+        let url = tauri::Url::parse(&config.address).map_err(|_| "Invalid computer HTTPS address.")?;
+        if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || url.path() != "/" || config.bind.port() == 0 {
+            return Err("Direct address must be an HTTPS origin and bind port must be fixed.".into());
+        }
+        let cert_bytes = std::fs::read(&config.certificate_file).map_err(|_| "Could not read direct TLS certificate.")?;
+        let key_bytes = std::fs::read(&config.private_key_file).map_err(|_| "Could not read direct TLS key.")?;
+        if cert_bytes.len() > 262144 || key_bytes.len() > 65536 { return Err("TLS files are too large.".into()); }
+        let certs = rustls_pemfile::certs(&mut cert_bytes.as_slice()).collect::<Result<Vec<_>, _>>().map_err(|_| "Invalid TLS certificate.")?;
+        let first_cert = certs.first().ok_or("Missing TLS certificate.")?;
+        let tls_pin: String = Sha256::digest(first_cert.as_ref()).iter().map(|b| format!("{b:02x}")).collect();
+        let key = rustls_pemfile::private_key(&mut key_bytes.as_slice()).map_err(|_| "Invalid TLS key.")?.ok_or("Missing TLS key.")?;
+        let listener = TcpListener::bind(config.bind).await.map_err(|_| "Cannot open direct listener. Check bind address/port.")?;
+        (url.origin().ascii_serialization(), tls_pin, certs, key, listener, None)
+    } else {
+        let identity = crate::companion_identity::TlsIdentity::load_or_create(&config_dir)?;
+        let tls_pin = identity.pin()?;
+        let certs = rustls_pemfile::certs(&mut identity.certificate_pem.as_bytes()).collect::<Result<Vec<_>, _>>().map_err(|_| "Invalid TLS certificate.")?;
+        let key = rustls_pemfile::private_key(&mut identity.private_key_pem.as_bytes()).map_err(|_| "Invalid TLS key.")?.ok_or("Missing TLS key.")?;
+        let network = crate::companion_network::discover().await?;
+        let listener = match TcpListener::bind(SocketAddr::from((network.local_ip, 5393))).await {
+            Ok(bound) => bound,
+            Err(_) => TcpListener::bind(SocketAddr::from((network.local_ip, 0))).await.map_err(|_| "Cannot open direct listener.")?,
+        };
+        let local_addr = listener.local_addr().map_err(|_| "Cannot open direct listener.")?;
+        let lease = crate::companion_network::Lease {
+            protocol: igd_next::PortMappingProtocol::TCP,
+            external_port: local_addr.port(),
+            local: local_addr,
+            description: format!("Genie3D-Companion-{}", &tls_pin[..12]),
+        };
+        lease.acquire(&network.gateway).await?;
+        let address = format!("https://{}:{}", network.public_ip, local_addr.port());
+        (address, tls_pin, certs, key, listener, Some((network.gateway, lease)))
+    };
+
     let provider = tokio_rustls::rustls::crypto::ring::default_provider();
     let mut tls = ServerConfig::builder_with_provider(Arc::new(provider)).with_safe_default_protocol_versions().map_err(|_| "TLS unavailable.")?
         .with_no_client_auth().with_single_cert(certs, key).map_err(|_| "TLS certificate and key do not match.")?;
     tls.alpn_protocols = vec![b"http/1.1".to_vec()];
     let acceptor = TlsAcceptor::from(Arc::new(tls));
-    let listener = TcpListener::bind(config.bind).await.map_err(|_| "Cannot open direct listener. Check bind address/port.")?;
     let replies = state.replies.clone();
     let permits = Arc::new(Semaphore::new(16));
+    *state.active_lease.lock().await = renewal_lease.clone();
+    let endpoint = DirectEndpoint { address, tls_pin };
+    *state.endpoint.lock().await = Some(endpoint.clone());
     // Owned children are canceled with the listener; no port/connection survives stop.
     *running = Some(tokio::spawn(async move {
         let mut children = tokio::task::JoinSet::new();
         let mut rates = HashMap::new();
+        let mut renew = tokio::time::interval(Duration::from_secs((crate::companion_network::LEASE_SECONDS / 2) as u64));
+        renew.tick().await;
         loop {
             tokio::select! {
+                _ = renew.tick(), if renewal_lease.is_some() => {
+                    if let Some((ref gateway, ref lease)) = renewal_lease {
+                        if lease.acquire(gateway).await.is_err() { break; }
+                    }
+                }
                 Some(_) = children.join_next(), if !children.is_empty() => {},
                 result = listener.accept() => {
                     let Ok((stream, peer)) = result else { break };
@@ -122,12 +177,16 @@ pub async fn companion_direct_start(app: AppHandle, state: State<'_, DirectState
             }
         }
     }));
-    Ok(url.origin().ascii_serialization())
+    Ok(endpoint)
 }
 #[tauri::command]
 pub async fn companion_direct_stop(state: State<'_, DirectState>) -> Result<(), String> {
     if let Some(task) = state.running.lock().await.take() { task.abort(); let _ = task.await; }
+    *state.endpoint.lock().await = None;
     state.replies.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    if let Some((gateway, lease)) = state.active_lease.lock().await.take() {
+        let _ = lease.release(&gateway).await;
+    }
     Ok(())
 }
 #[tauri::command]

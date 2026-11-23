@@ -1,0 +1,10 @@
+{
+  "schema": "genie.local-projection-profile",
+  "version": 1,
+  "id": "stage5b-native-closest-projection-v1",
+  "iterations": 5,
+  "maximum_parameter_displacement_cells": 0.1,
+  "minimum_tangent_singular_ratio": 0.000001,
+  "maximum_stationarity_extent_fraction": 0.000001,
+  "scope": "Bounded closest-source projection onto fitted local surface; fixed source collar/locks, no product approval"
+}

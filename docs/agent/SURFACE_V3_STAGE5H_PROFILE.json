@@ -1,0 +1,18 @@
+{
+  "schema": "genie.source-detail-profile",
+  "version": 2,
+  "id": "stage5h-rest-fixed-source-detail-v2",
+  "panda_cells": 16,
+  "panda_ridge": 0.01,
+  "other_cells": 8,
+  "other_ridge": 0.001,
+  "transport": "rest-fixed-world-vector-source-anchor",
+  "detail_operator": "organic-v3-source-replay",
+  "frame_strategies": [
+    "original",
+    "quadratic-curvature"
+  ],
+  "selection": "first-valid-original-first",
+  "scope": "Offline retained-case representation experiment; no unrestricted editing, compression, fresh, real-quality or product approval; no host-RAM guard",
+  "zero_global_weight": "exact-source-zero-detail"
+}

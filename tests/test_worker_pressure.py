@@ -11,7 +11,7 @@ class PressureTests(unittest.TestCase):
             now[0] = t
             guard.check(10*1024**2, 4*1024**3, lambda _: None)
 
-    def test_brief_dip_recovers_and_persistent_exhaustion_aborts(self):
+    def test_persistent_low_reported_physical_and_commit_never_aborts(self):
         now = [0.]
         guard = MemoryPressure(clock=lambda: now[0])
         guard.check(100, 100, lambda _: None)
@@ -22,5 +22,6 @@ class PressureTests(unittest.TestCase):
         now[0] = 19
         guard.check(100, 100, lambda _: None)
         now[0] = 20
-        with self.assertRaises(ReconstructionResourceError):
-            guard.check(100, 100, lambda _: None)
+        for commit in (100, 0, None):
+            now[0] = 3600
+            guard.check(0, commit, lambda _: None)

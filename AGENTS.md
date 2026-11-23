@@ -1,5 +1,7 @@
 # Genie 3D agent entry point
 
+**RAM policy:** Follow [RAM_POLICY.md](docs/agent/RAM_POLICY.md); it supersedes old reserve-preservation notes.
+
 Read [MANDATORY.md](MANDATORY.md) before modifying anything in this repository.
 
 **Active cross-agent work:** read [AGENT_HANDOFF.md](AGENT_HANDOFF.md) and the latest [AGENT_UPDATES.md](AGENT_UPDATES.md) comments before changes. This is the shared plan for Codex, Vibe Code CLI and Gemini. After every coherent change, append a named change/test/next-action comment and update your owned task record so other agents can resume accurately.

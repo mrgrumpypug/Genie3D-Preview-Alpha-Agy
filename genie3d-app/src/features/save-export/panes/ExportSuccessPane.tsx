@@ -203,7 +203,7 @@ export const ExportSuccessPane: React.FC<ExportSuccessPaneProps> = ({ onDone }) 
       <div style={{ flex: 1 }} />
 
       {/* Bottom Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, paddingTop: 16, borderTop: '1px solid rgba(51, 65, 85, 0.4)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, paddingTop: 16 }}>
         <button
           type="button"
           onClick={openExportedFolder}

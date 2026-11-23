@@ -1,0 +1,59 @@
+# Surface v3 Stage5i â€” bounded cage edits and retained detail transport
+
+- Status: complete
+- Updated: 2026-11-13
+- Owner: Codex primary agent, one writer
+- Goal: follow latest user request through Stage5i implementation, frozen measurements, report, remaining stages, recommended next step and updated outline.
+- Baseline: Stage5h21f529acb75f993103fe685d7c95799db7fc6d69,221tests. Panda99.87/car100/A99.84/B99.47%structure pass; bothanalyticquality pass. Allsource kernels and rest-fixed5hformat retained.
+- Scope: isolated edited_detail_v3 module, diagnostics/tests/profile/report/task and relevant maintained navigation/architecture/changelog. No app/model/launcher restart, inference, project activation, frontend integration or RAM admission. Shared dirty main; private-index Guardian checkpoints only; starting HEAD/index in output/verification/surface-v3-stage5i-20261113-checkpoint/starting-state.json.
+
+## Declared architecture before implementation/measurement
+
+New typed bounded single-edit artifact around immutable Stage5h parent. Supported identity, world translation, axis rotation and one native control-handle displacement, fixed topology and explicit parent digest/revision0 -> proposalrevision1. Source/GIG/frame/units/profile/evaluator and cache tokens verified; stale parent/revision/source/graph/cage/transport evidence rejects. No arbitrary vertex-offset authority. Source-relative detail follows local native tangent frames: right-handed orthonormal frames use normalizeddu, cross(du,dv) normal and normal-cross-u; transport T=Eedited Erest^T. Unchanged charts bypass frame transport; exact identity returns the original parent candidate/hash. Changed charts must satisfy registered rest tangent area/sine, <=1%tangent strain, <=.01radframe rotation and bounded control movement. No silently dropped charts or damped edits.
+
+For local sourcepoint s/native rest n/detail correction d (derived from actual verified parent mesh and GLOBAL positive weights), edit displacement is nEdited-n+(T-I)(s-n+d). Global normalized physical weights blend edit displacements under existing global collar, anchored onto the exact Stage5h parent candidate. This preserves original correction at rest and all global zero-weight locks. The existing raw overlap/coverage/seam/movement gates remain, both precision limits are checked on the final anchored mesh, and any requested damping rejects. Cage controls remain editable only in this bounded declared domain, not unrestricted surface/whole-volume editing.
+
+Scoped Session cache deliberately owns one deep-copied immutable parent, verified source/GIG/binding digests, fresh parent native/source-kernel replay and readonly native basis/derivative data. Verify source/graph/binding/parent/evaluator/cache fingerprints at each operation; explicit expected parent/revision tokens. Reuse only exact dependency matches. No global cache or free-RAM eviction/admission. Close/context-manager releases owned references; actual OOM/cancel propagates without publishing candidate. Full source native audits run once per Session when structural qualification starts and are explicitly reused for its edit proposals; candidate canonical/F32 audits run per edit. Cache author/replay is an explicit architecture change, not a claim every edit recomputes the whole parent.
+
+## Frozen experiment / acceptance
+
+Same four source cases and original global permissions/cohorts/old failures; new edit variants do NOT mean fresh shape/noise heldouts. Per case identity exact-rest control plus: translation along normalized[1,-.5,.25] at.0001extent; rotation around normalized[1,2,-1] by.0001rad about source centroid; one handle in chart-1-1, interior control with maximum source-only observed influence (originalnative basis+source/local/globalweights, never target/truth), along sourcechart normal at.00005extent. Geometry/control/frame limits in profilev1 declared before measurement; freeze code/profile/source-only plans before edited candidates/truths. No postfreeze tuning/reseed/cohort exclusions.
+
+Full original cohorts are scored against explicitly deformed clean truth for analytic cases; identity uses original truth. Translation/rotation also have independent closed-form affine oracles. Handle transport/parent anchors are independently reconstructed from native positions/du/dv (no production transport helper), with actual F32 exports/source locks/full original cohorts. All original source parent/native topology/component signs/orientation/canonical contact/reference/detail gates remain; real quality/product approval false, real deliveries original bytes exact. New bounded-domain/native persistence/session invalidation/zero-global/cancel/OOM tests plus221baseline; native candidate audits eachvariant and scopedsource audit reuse clearly counted. Numerical native/Python/actualTypeScript cage checks on declaredrotation endpoints and changedhandle, not interactiveUI approval.
+
+## Checkpoints / next action
+
+Declaration recorded before substantial source edits. Next Guardian declaration checkpoint, implement/test source module/session/driver, source checkpoint and source-only fixture freeze; then measured12edits+4identitycontrols, negatives, independent reconstruction, reviewed figures, report/outline/remaining steps, context check and final exact-file checkpoint. No Stage5i worker yet. One writer.
+
+
+### Codex Stage5i implementation checkpoint — 2026-11-13
+Bounded native identity/translation/rotation/handle transport, immutable-parent scoped Session, exact dependency/cache tokens, explicit close and cached source audits implemented in edited_detail_v3.py; isolated frozen diagnostic/test files added.12new tests PASS44.983s after correcting two test/negative-control scalar/error expectations (no measured fixture yet). Full original topology/component-sign/canonical+F32 native/orientation/contact gates retained. Next source-only freeze then233regressions,12edits+4identity controls, persistence/negative/independent proof; no app/model/RAM admission. Task docs/agent/tasks/2026-11-13-surface-v3-stage5i.md active, one writer.
+
+
+### Frozen measurement in progress
+Source checkpoint02822bd4c124579e54b3c2b7a0ec98d9fc27a3e3; fixture-a50f10c08e2430d87bdefc2f0a753f16bfeef3b4e8aeb97474dd06c2b8040dda1. Independent sourceplan passes all4handles/operations/156retained casefiles exact. Source/profile/test/driver frozen, no target-based tuning. Full233tests worker31640, measured sequential4cases/12edits+4identitycontrols worker70640; these are exec-session identifiers, not OS PIDs. Sourceproof53942completed. Report draft explicitly marks outcomes pending. Next await workers, independent-final.py proof, review figures, docs/context/finalcheckpoint.
+
+
+### First frozen target result
+Panda identity exact-rest PASS. Translation serialized/native-replayed affine oracle max3.3422138886441676e-16, locks/export/protection/native64+F32audits/topology/orientation PASS; conservative whole-source-linear-path separation fails753inconclusive pairs (20041tested,1190axis-certified). This is insufficient certification, not a detected endpoint intersection. Original asset exact. No edit/profile/gate change. Rotation/handle/other cases and233regressions still running. Retain abstention and choose next-stage recommendation from final evidence.
+
+
+### Regression milestone
+Full233tests PASS744.014s, worker31640completedexit0, including12new and221baseline. Receipt output/verification/surface-v3-stage5i-20261113-checkpoint/tests.json. Panda identityexact; translation753/rotation99conservative swept-clearance inconclusive pairs reject while endpoint/protection/oracle/evaluator checks pass. Handle/restcase measurements worker70640still running. No frozen source/profile changes.
+
+
+### Codex Stage5i regression/first-case milestone — 2026-11-13
+233tests PASS744.014s; all11specific measured tamper/stale/domain negatives PASS with original delivery exact. Panda identity exact; handle full structural/protection/export/clearance PASS; translation753/rotation99conservative swept-clearance pairs inconclusive, endpoint audits/topology/orientation/protection/native+affine+TS numeric checks pass. Preserve all abstentions. Four-case worker70640(Python28960started01:24:46) active, now fresh-panda-session persistence; car/analytic cases not yet measured. No source/profile/gate edits sincefixture50f10c08e2430d87bdefc2f0a753f16bfeef3b4e8aeb97474dd06c2b8040dda1. Next finish measured worker, run prepared independent-final.py/review-results.py/check-delivery.py, inspect figures, finalize docs/context/exact-file checkpoint. One writer task docs/agent/tasks/2026-11-13-surface-v3-stage5i.md.
+
+
+### Codex Stage5i real-case checkpoint — 2026-11-13
+Panda: identityexact, handle full gates PASS; translation753/rotation99swept-clearance inconclusivepairs preserve original. Car: identityexact, rotation/handle full gates PASS; translation15inconclusivepairs preserves original. Both handle artifacts reopen exact in fresh Sessions; Sessions closed. Real quality/product false and all8real deliveries original bytes exact. Panda independent36native fields/8new native audits/6numeric cage comparisons/11negative checks PASS (independent-panda.json). Full233tests PASS744.014s. Worker70640active on analyticAtranslation, thenB; source/profile/code remainfrozen. Prepared verify-final.py/review-results.py/finalize-docs.py/check-delivery.py under output/verification/surface-v3-stage5i-20261113-checkpoint. Next finish fullrun, aggregate independentproof, inspect3figures, executefinalizer, context/link/exactfilecheckpoint. One writer task docs/agent/tasks/2026-11-13-surface-v3-stage5i.md.
+
+
+### Measured implementation complete; final delivery checks pending
+Bounded native cage/detail transport implemented and measured: 9/12 edited proposals pass complete structural/protection/export gates; 6/6 analytic edits qualify. Four identity controls are exact; all four persisted handles reopen in fresh Sessions. 233 tests, 32 new full-mesh native audits, 24 numeric evaluator comparisons and 11 specific measured negatives pass. Original real assets retained; real quality/unrestricted editing/editor/product approval remain false. Conservative swept-clearance abstentions are retained; next investigate/certify those paths without weakening gates, then fresh/real/editor qualification and Stage6. No app/model restart or arbitrary host-RAM admission.
+Full evidence: docs/agent/SURFACE_V3_STAGE5I.md. Workers finished, source/profile/code unchanged since freeze. Final context/link/blob checkpoint still pending; do not call those passing yet.
+
+
+### Codex Stage5i completion — 2026-11-13
+Implementation/frozen experiment complete.9/12edits full structural/protection/export qualified;6/6analytic quality pass;4identity exact and4fresh-session handles exact.3retained real path abstentions: panda translation753/rotation99, car translation15inconclusivepairs; all native endpoints/protection/orientation pass.233tests PASS744.014s; independent144nativefields/32newaudits/24native-Python-TypeScript coarse-cage comparisons/11specificnegatives pass. Sourceplan156casefiles exact. Run2606.228999s/RSS1324843008B/minavailable350527488B/reserve0/errors0. All8real deliveries and allrejections originalbytesexact.3figures inspected; original mislabeledlegend retained, correctedreview-b. Delivery3AST/3whitespace/388links/frozenbindings pass. Context exits1for262fingerprints(260inherited+2newsource/test) andstaleindex only, no othererrors or broadrefresh. No app/model/inference/projectactivation/host-RAMguard. NextStage5j synchronized-time clearance certification forretainedinconclusivepairs withoutweakeninggates, thenfresh/real/editor qualification andStage6. Report docs/agent/SURFACE_V3_STAGE5I.md; finalexact-file Guardian receipt output/verification/surface-v3-stage5i-20261113-checkpoint/final-checkpoint.json follows this entry. One writer; allworkers completed.

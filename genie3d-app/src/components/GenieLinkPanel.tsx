@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } 
 import { createPortal } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { RemotePairing } from '../features/phone/RemotePairing';
+import { RemotePairing, useRemotePairingStatus } from '../features/phone/RemotePairing';
 import { remotePairingConfigured } from '../features/phone/remoteConfig';
 
 interface GenieLinkPanelProps {
@@ -58,8 +58,24 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
   const [error, setError] = useState('');
   const [received, setReceived] = useState(0);
   const [copiedLink, setCopiedLink] = useState('');
+  const phoneButton = useRef<HTMLButtonElement>(null);
   const deliveryQueue = useRef(Promise.resolve());
   const lastHeartbeat = useRef(0);
+  const { state: remoteConnectionState, hasPairedDevices, hasPendingRequests } = useRemotePairingStatus();
+  const phoneOnline = phoneConnected || remoteConnectionState === 'connected';
+  const phoneButtonLabel = phoneOnline ? 'Phone online' : hasPairedDevices ? 'Phone paired' : 'Send from phone';
+  const phoneButtonHint = phoneOnline
+    ? 'Your phone is online and connected to this app. Open phone options.'
+    : hasPairedDevices
+      ? 'A phone is paired with this app. Pairing does not mean it is currently connected. Open phone options.'
+      : 'Pair a phone to send photos to this app.';
+
+  useEffect(() => {
+    if (hasPendingRequests && !disabled) {
+      setRemoteMode(true);
+      setOpen(true);
+    }
+  }, [hasPendingRequests, disabled]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -175,21 +191,23 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
   return (
     <>
       <button
+        ref={phoneButton}
         type="button"
         disabled={disabled}
         onClick={() => remoteMode || session ? setOpen(true) : void start()}
-        aria-label="Send photos from a phone with Genie3D Link"
+        aria-label={`${phoneButtonLabel}. ${phoneButtonHint}`}
+        title={phoneButtonHint}
         style={{
           marginTop: 18,
           minHeight: 42,
           padding: '0 16px',
-          border: phoneConnected ? '1px solid rgba(86, 219, 172, .32)' : '1px solid rgba(112, 170, 255, .22)',
+          border: phoneOnline ? '1px solid rgba(86, 219, 172, .32)' : '1px solid rgba(112, 170, 255, .22)',
           borderRadius: 14,
           display: 'flex',
           alignItems: 'center',
           gap: 9,
-          color: phoneConnected ? '#9de2c8' : 'var(--text-secondary)',
-          background: phoneConnected ? 'rgba(54, 180, 137, .08)' : 'rgba(13, 20, 34, .62)',
+          color: phoneOnline ? '#9de2c8' : 'var(--text-secondary)',
+          background: phoneOnline ? 'rgba(54, 180, 137, .08)' : 'rgba(13, 20, 34, .62)',
           boxShadow: '0 10px 28px rgba(0,0,0,.18)',
           cursor: disabled ? 'default' : 'pointer',
           opacity: disabled ? .5 : 1,
@@ -211,9 +229,9 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
           <path d="M14 14h3v3h4M14 17v4h3M21 14v.5M21 20v1h-1" />
         </svg>
         <span style={{ fontSize: 13, fontWeight: 650 }}>
-          {phoneConnected ? 'Phone connected' : 'Send from phone'}
+          {phoneButtonLabel}
         </span>
-        {phoneConnected && (
+        {phoneOnline && (
           <span
             aria-hidden="true"
             style={{
@@ -235,12 +253,14 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
           aria-labelledby="genie-link-title"
           onMouseDown={event => { if (event.target === event.currentTarget && !session) setOpen(false); }}
           style={{
-            position: 'fixed', inset: 0, zIndex: 20000, display: 'grid', placeItems: 'center', padding: 24,
+            // Anchor to the workflow, whose bounds already exclude the dock and explorer.
+            position: phoneButton.current?.closest('.project-workflow-content') ? 'absolute' : 'fixed',
+            inset: 0, zIndex: 20000, display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', placeItems: 'center', padding: 24,
             background: 'var(--popup-backdrop)',
           }}
         >
           <div style={{
-            position: 'relative', width: 'min(440px, 100%)', borderRadius: 26, padding: 24, maxHeight: 'calc(100dvh - 48px)', overflowY: 'auto',
+            position: 'relative', width: 'min(440px, 100%)', borderRadius: 26, padding: 24, maxHeight: '100%', overflowY: 'auto',
             border: '1px solid rgba(151, 187, 237, .24)',
             background: 'var(--popup-glass-background)',
             backdropFilter: 'var(--popup-glass-filter)',
@@ -265,8 +285,8 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 16 }}>
-              <button className="btn btn-ghost" type="button" aria-pressed={!remoteMode} style={!remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => { setRemoteMode(false); if (!session) void start(); }}>Local Wi-Fi</button>
-              <button className="btn btn-ghost" type="button" aria-pressed={remoteMode} style={remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => setRemoteMode(true)}>Companion 2.0</button>
+              <button className="btn btn-ghost" type="button" aria-pressed={remoteMode} style={remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => setRemoteMode(true)}>Anywhere (Remote & Wi-Fi)</button>
+              <button className="btn btn-ghost" type="button" aria-pressed={!remoteMode} style={!remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => { setRemoteMode(false); if (!session) void start(); }}>Same Wi-Fi Only</button>
             </div>
             <div ref={setRemoteTarget} />
             <div hidden={remoteMode}>
@@ -407,7 +427,7 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
             </div>
           </div>
         </div>,
-        document.body
+        phoneButton.current?.closest('.project-workflow-content') ?? document.body
       )}
     </>
   );

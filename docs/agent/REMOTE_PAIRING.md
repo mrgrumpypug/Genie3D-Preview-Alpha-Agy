@@ -1,5 +1,16 @@
 # Companion: direct-only requirement (current)
 
+The desktop pairing dialog centers inside the main workflow container, excluding
+the title bar, document dock and open project explorer. It follows container resizing
+and scrolls internally when the available height is short.
+
+Desktop phone entry button: a remembered device displays neutral **Phone paired**
+without an online light. Its tooltip clarifies that pairing does not imply a current
+connection. **Phone online** and the green light follow the existing Companion
+runtime connected state or local-link heartbeat; remembered trust alone never
+activates them. Companion peer presence expires after 20 seconds without an
+authenticated command, checked every 10 seconds.
+
 The latest user directive excludes discovery/signaling/traffic intermediaries.
 Default desktop startup now uses DirectDesktop and a dedicated native HTTPS
 listener, not PeerDesktop/Nostr, STUN/TURN or the old hosted mailbox. Phone/tablet

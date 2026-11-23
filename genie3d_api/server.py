@@ -76,6 +76,14 @@ async def application_lifespan(_app):
         await stop_batches()
 
 app = FastAPI(title="Genie 3D API", version="1.0.0", lifespan=application_lifespan)
+from genie3d_api.materials.routes import router as material_reconstruction_router
+app.include_router(material_reconstruction_router)
+from genie3d_api.surfaces.routes import router as surface_router
+app.include_router(surface_router)
+from genie3d_api.cookie_cutter_routes import router as cookie_cutter_router
+app.include_router(cookie_cutter_router)
+from genie3d_api.model_downloads import router as model_downloads_router
+app.include_router(model_downloads_router)
 if PACKAGED:
     from genie3d_api.installer_setup import router as installer_setup_router
     app.include_router(installer_setup_router)
@@ -112,9 +120,12 @@ def _background_preload():
     
     try:
         from genie3d_api.orchestrator.model_orchestrator import get_orchestrator
+        from genie3d_api.hardware_arbiter import arbiter
         try:
-            from genie3d_api.gen_runner import is_busy
-            while is_busy() or get_orchestrator().is_busy():
+            # Wait only for in-process interactive generation, never for an
+            # isolated batch worker subprocess (which runs in its own process
+            # and must not freeze API boot status at 0%).
+            while any(r.exclusive for r in arbiter.reservations()) or get_orchestrator().is_busy():
                 time.sleep(1.0)
         except Exception:
             pass
@@ -215,6 +226,13 @@ async def boot_status():
     if BOOT_ERROR:
         resp["error"] = BOOT_ERROR
     return resp
+
+
+@app.get('/generation/availability')
+def generation_availability():
+    from genie3d_api.generation_availability import generation_availability as inspect_availability
+    return inspect_availability(lifecycle_busy=gpu_lifecycle_lock.locked(),
+                                submission_busy=_generate_route_lock.locked())
 
 
 # ── Segment ───────────────────────────────────────────────────────────────────
@@ -648,6 +666,15 @@ def models_preflight(active_model: Optional[str] = "flux2-klein-4b"):
     return JSONResponse(get_all_preflight_statuses(active_model_id=active_model or "flux2-klein-4b"))
 
 
+@app.get("/text2image/progress/{request_id}")
+async def text2image_progress(request_id: str):
+    from genie3d_api.reference_progress import snapshot
+    progress = snapshot(request_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Reference progress unavailable")
+    return JSONResponse(progress, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/text2image")
 async def text2image(
     prompt: str = Form(...),
@@ -655,6 +682,7 @@ async def text2image(
     model_id: Optional[str] = Form(None),
     view_mode: Optional[str] = Form("auto"),
     enable_view_optimizer: Optional[bool] = Form(True),
+    progress_id: Optional[str] = Form(None, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$"),
 ):
     """
     Generate an isolated 2D concept from a text prompt with 3D reconstruction composition.
@@ -664,6 +692,7 @@ async def text2image(
     from genie3d_api.reconstruction_planner.data_model import ViewMode
     import base64
     import traceback
+    from genie3d_api.reference_progress import track, report
 
     try:
         view_mode = ViewMode((view_mode or "auto").strip().lower()).value
@@ -692,20 +721,24 @@ async def text2image(
             is_opt = True if enable_view_optimizer is None else enable_view_optimizer
             
             # Offload to thread to prevent Uvicorn event loop starvation
-            res = await asyncio.to_thread(
-                generate_2d_concept,
-                prompt,
-                seed=seed,
-                model_id=model_id,
-                view_mode=view_mode or "auto",
-                enable_view_optimizer=is_opt,
-            )
+            with track(progress_id):
+                res = await asyncio.to_thread(
+                    generate_2d_concept,
+                    prompt,
+                    seed=seed,
+                    model_id=model_id,
+                    view_mode=view_mode or "auto",
+                    enable_view_optimizer=is_opt,
+                )
+                report("transferring")
+                image_b64 = base64.b64encode(res[0]).decode("utf-8")
+                report("ready")
             
             png_bytes, used_seed = res[0], res[1]
             view_plan_dict = getattr(res, "view_plan", None)
             executed_model = getattr(res, "model_id", None) or (model_id or "flux2-klein-4b")
             return JSONResponse({
-                "image_b64": base64.b64encode(png_bytes).decode("utf-8"),
+                "image_b64": image_b64,
                 "seed": used_seed,
                 "prompt": prompt,
                 "model_id": executed_model,
@@ -751,12 +784,31 @@ async def get_hardware_info():
     return {"vram_gb": vram_gb, "tier": tier, "gpu_name": gpu_name}
 
 
+@app.get("/materials/capabilities")
+async def materials_capabilities():
+    """Returns availability and execution modes for Dual Material Intelligence providers."""
+    from genie3d_api.materials import get_material_capabilities
+    return get_material_capabilities()
+
+
+def require_material_backends(advanced_pbr: bool, semantic_materials: bool):
+    from genie3d_api.materials import require_trained_backends
+    try:
+        require_trained_backends(advanced_pbr=advanced_pbr, semantic_materials=semantic_materials)
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
+
+
 @app.post("/generate")
 async def generate(
     image: Optional[UploadFile] = File(None),
     prompt: Optional[str] = Form(None),
     generate_texture: bool = Form(False),
+    advanced_pbr: bool = Form(False),
+    semantic_materials: bool = Form(False),
     cadfit: bool = Form(False),
+    surface_finish: bool = Form(False),
+    surface_finish_options: str = Form('{}'),
     steps: int = Form(30),
     guidance: float = Form(7.5),
     octree_res: int = Form(256),
@@ -778,6 +830,14 @@ async def generate(
     req_id = str(uuid.uuid4())[:6]
     print(f"[API][Req-{req_id}] Incoming /generate request (model_version={model_version})", flush=True)
 
+    require_material_backends(advanced_pbr, semantic_materials)
+    try:
+        from genie3d_api.surfaces.finish import validate_request
+        surface_options = validate_request(surface_finish, cadfit, json.loads(surface_finish_options))
+    except (ValueError, TypeError) as error:
+        raise HTTPException(422, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
     from genie3d_api import gen_runner  # type: ignore
 
     async with _generate_route_lock:
@@ -812,6 +872,9 @@ async def generate(
                 job_id,
                 input_path=input_path,
                 generate_texture=generate_texture, cadfit=cadfit,
+                surface_finish=surface_finish, surface_finish_options=surface_options,
+                advanced_pbr=advanced_pbr,
+                semantic_materials=semantic_materials,
                 steps=steps,
                 guidance=guidance,
                 octree_res=octree_res,
@@ -849,8 +912,12 @@ async def reconstruct(
     guidance: float = Form(6.0, ge=1.0, le=10.0),
     octree_res: int = Form(256, ge=128, le=512),
     generate_texture: bool = Form(False),
+    advanced_pbr: bool = Form(False),
+    semantic_materials: bool = Form(False),
     cadfit: bool = Form(False),
     fusion25: bool = Form(False),
+    surface_finish: bool = Form(False),
+    surface_finish_options: str = Form('{}'),
     image_settings: str = Form("[]"),
     bas_relief: bool = Form(False),
     bas_relief_scale: float = Form(0.015, ge=0.002, le=0.05),
@@ -866,7 +933,15 @@ async def reconstruct(
     reconstruction_id: Optional[str] = Form(None),
     preferred_source_id: Optional[str] = Form(None, pattern=r'^[0-9a-f]{64}$'),
 ):
+    require_material_backends(advanced_pbr, semantic_materials)
     from genie3d_api.reconstruction_router import ReconstructionInput, resolve_reconstruction
+    try:
+        from genie3d_api.surfaces.finish import validate_request
+        surface_options = validate_request(surface_finish, cadfit, json.loads(surface_finish_options))
+    except (ValueError, TypeError) as error:
+        raise HTTPException(422, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(409, str(error)) from error
     from genie3d_api.orchestrator.manifest_registry import get_manifest
     from genie3d_api.orchestrator.installation import inspect_installation
     from genie3d_api.orchestrator.preflight import check_memory_availability
@@ -926,11 +1001,9 @@ async def reconstruct(
 
     memory = check_memory_availability(manifest)
     if memory["status"] == "Unsupported":
-        free_gib = memory.get("free_ram_mb", 0) / 1024
         raise HTTPException(
             409,
-            f"Not enough free memory for multi-photo reconstruction ({free_gib:.1f} GiB available). "
-            "Close memory-heavy apps and try again.",
+            memory.get("status_message", "Unsupported GPU or model configuration for multi-photo reconstruction."),
         )
 
     async with _generate_route_lock:
@@ -970,9 +1043,11 @@ async def reconstruct(
                 job_id, input_path=primary, model_version=target_model_id,
                 photo_paths=source_paths, mask_paths=mask_paths, octree_res=octree_res,
                 steps=steps, guidance=guidance, generate_texture=generate_texture, cadfit=cadfit,
+                surface_finish=surface_finish, surface_finish_options=surface_options,
                 mesh_upscale=mesh_upscale, mesh_upscale_level=mesh_upscale_level,
                 seed=seed, previous_reconstruction_state=previous_state, preferred_source_id=preferred_source_id,
                 fusion25=fusion25, image_settings=profiles,
+                advanced_pbr=advanced_pbr, semantic_materials=semantic_materials,
             )
             _active_jobs[job_id] = job
             return {"job_id": job_id, "model_id": target_model_id, "pipeline": "fusion-2.5-surface-transfer-v1" if fusion25 else "fusion-evidence-v1",
@@ -996,6 +1071,16 @@ def cancel_generation(job_id: str):
         raise HTTPException(404, "Generation job not found")
     job.request_cancel()
     return {"job_id": job_id, "status": job.status, "done": job.done.is_set()}
+
+
+@app.get('/jobs/{job_id}')
+def generation_job_identity(job_id: str):
+    """Reconnect probes never infer job termination from a broken SSE stream."""
+    from genie3d_api import gen_runner
+    job = gen_runner.get_job(job_id)
+    if job is None:
+        raise HTTPException(404, 'Generation job not found')
+    return {'job_id': job_id, 'status': job.status, 'done': job.done.is_set()}
 
 
 @app.post("/generate/reset")
@@ -1035,6 +1120,7 @@ async def status(job_id: str):
             for line in new_logs:
                 payload = json.dumps({
                     "log": line,
+                    "state": job.status,
                     "progress": job.progress,
                     "done": False,
                     "error": None,
@@ -1043,16 +1129,19 @@ async def status(job_id: str):
             sent_log_idx = len(current_logs)
 
             if not new_logs and not job.done.is_set():
-                yield ": keepalive\n\n"
+                yield "data: " + json.dumps({"log": "", "state": job.status, "progress": job.progress, "done": False, "error": None}) + "\n\n"
 
             if job.done.is_set():
                 final = json.dumps({
                     "log": "",
+                    "state": job.status,
                     "progress": job.progress,
                     "done": True,
                     "error": job.error,
                     "output_path": job.output_path,
                     "reconstruction": getattr(job, "reconstruction", None),
+                    "material_report": getattr(job, "material_report", None),
+                    "surface_report": getattr(job, "surface_report", None),
                 })
                 yield f"data: {final}\n\n"
                 break
@@ -1074,7 +1163,19 @@ async def download(job_id: str):
     from genie3d_api import gen_runner  # type: ignore
 
     job = gen_runner.get_job(job_id)
-    if job is None or not job.done.is_set():
+    if job is None:
+        # Material-only rebuilding must survive an idle backend refresh. Old
+        # in-memory job records are ephemeral; immutable saved assets are not.
+        import re
+        if re.fullmatch(r'[a-fA-F0-9-]{8,36}', job_id):
+            saved = Path(OUTPUT_DIR) / f'{job_id}.glb'
+            receipt = Path(OUTPUT_DIR) / f'{job_id}-materials' / 'job.json'
+            if saved.is_file():
+                if receipt.is_file() and json.loads(receipt.read_text(encoding='utf-8')).get('status') != 'COMPLETED':
+                    raise HTTPException(409, 'Material result did not complete')
+                return FileResponse(saved, media_type='model/gltf-binary', filename=f'genie3d_{job_id}.glb')
+        raise HTTPException(status_code=404, detail='Saved result not found.')
+    if not job.done.is_set():
         raise HTTPException(status_code=404, detail="Job not ready.")
     if job.error:
         raise HTTPException(status_code=500, detail=job.error)
@@ -1198,8 +1299,8 @@ async def check_project_collision_endpoint(
 
 @app.get("/project/format")
 async def project_format_endpoint():
-    from genie3d_api.project_service import CURRENT_FORMAT_VERSION
-    return {"format_version": CURRENT_FORMAT_VERSION}
+    from genie3d_api.project_service import CURRENT_FORMAT_VERSION, PROJECT_CAPABILITIES
+    return {"format_version": CURRENT_FORMAT_VERSION, "capabilities": PROJECT_CAPABILITIES}
 
 
 @app.post("/project/save")
@@ -1221,6 +1322,8 @@ async def save_project_endpoint(
     mesh_edit_files: Optional[List[UploadFile]] = File(None),
     mesh_preview_files: Optional[List[UploadFile]] = File(None),
     multi_files: Optional[List[UploadFile]] = File(None),
+    multi_selection_files: Optional[List[UploadFile]] = File(None),
+    cutter_files: Optional[List[UploadFile]] = File(None),
     project_state_json: Optional[str] = Form(None),
     sculpt_history_json: Optional[str] = Form(None),
 ):
@@ -1259,6 +1362,8 @@ async def save_project_endpoint(
     meshes = [await item.read() for item in mesh_files] if mesh_files else None
     mesh_edits = [await item.read() for item in mesh_edit_files] if mesh_edit_files else None
     mesh_previews = [await item.read() for item in mesh_preview_files] if mesh_preview_files else None
+    multi_selections = [await item.read() for item in multi_selection_files] if multi_selection_files else None
+    cutter_images = [await item.read() for item in cutter_files] if cutter_files else None
     try:
         state = json.loads(project_state_json) if project_state_json else {}
         if not isinstance(state, dict):
@@ -1312,6 +1417,8 @@ async def save_project_endpoint(
             include_meshes=include_meshes,
             multi_image_bytes_list=multi_bytes_list,
             multi_image_filenames=multi_filenames,
+            multi_selection_bytes_list=multi_selections,
+            cutter_image_bytes_list=cutter_images,
         )
         try:
             from genie3d_api.project_library import _sync_project_pictures_to_library

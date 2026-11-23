@@ -1,6 +1,10 @@
+import { companionWorkspace } from '../features/phone/workspaceDesktop';
+import { useCompanionWorkspace } from '../features/phone/useCompanionWorkspace';
 import { SubjectReviewTools, SubjectReviewStatus } from './SubjectReviewChrome';
+import { GenerationHistoryRail } from './GenerationHistoryRail';
 import { generationLayout } from './generationLayout';
 import { FusionSettingsControls } from './FusionSettingsControls';
+import { ProjectExplorerToggle } from './ProjectExplorer';
 import type { PhotoInferenceSettings } from './FusionSettingsControls';
 import { useGenerationSettings, generationParameters, PHOTO_SETTINGS } from './useGenerationSettings';
 import type { GenerationParameters } from './useGenerationSettings';
@@ -15,6 +19,9 @@ import {
 import type { ReviewPreview, SubjectReview } from './multiImageSubjectSelection';
 import { LassoIcon, SparklesIcon, XIcon } from './icons/ToolIcons';
 import { useDevStore } from '../store/useDevStore';
+import { useProjectStore } from '../store/useProjectStore';
+import { useMediaLibraryStore } from '../store/useMediaLibraryStore';
+import { useProjectNavigationGuard } from '../store/useProjectExplorer';
 
 export interface ReconstructionSelection { reconstructionId?: string; sources?: File[]; files: File[]; kind: 'photos'; views: string[]; settings: GenerationParameters & { seed?: number; fusion25?: boolean; image_settings?: PhotoInferenceSettings[] } }
 
@@ -22,11 +29,10 @@ function freshReview(source: File): SubjectReview {
   return { source, status: 'pending', reviewed: false };
 }
 
-export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGenerate, busy, error, modelId }: {
+export function MultiImageInput({ initialFiles, preparedSelection, onGenerate, busy, error, modelId }: {
   initialFiles: File[];
   preparedSelection?: ReconstructionSelection;
-  onBack: () => void;
-  onGenerate: (selection: ReconstructionSelection) => void;
+  onGenerate: (selection: ReconstructionSelection) => void | Promise<void>;
   busy: boolean;
   error?: string;
   modelId?: string;
@@ -47,12 +53,20 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
   const [originalPreviews, setOriginalPreviews] = useState<Array<ReviewPreview | undefined>>([]);
   const [reviews, setReviews] = useState<SubjectReview[]>(() => initialAcceptedFiles.map(source => {
     const index = preparedSelection?.sources?.findIndex(file => subjectReviewKey(file) === subjectReviewKey(source)) ?? -1;
-    const selectedFile = index >= 0 ? preparedSelection?.files[index] : undefined;
+    const selectedFile = useProjectStore.getState().photoReviews.find(item => item.source === source)?.selectedFile
+      || (index >= 0 ? preparedSelection?.files[index] : undefined);
     return selectedFile ? { source, selectedFile, status: 'pending', reviewed: true } : freshReview(source);
   }));
   const reviewsRef = useRef(reviews);
+  const manualSelectionPending = useRef(false);
+  const [manualSelecting, setManualSelecting] = useState(false);
+  useEffect(() => { useProjectStore.getState().setMultiFiles(files); }, [files]);
   const [inputError, setInputError] = useState(initialIntake.error);
   const [reselecting, setReselecting] = useState(false);
+  const navigationBlocked = busy || manualSelecting || reselecting ? 'Finish or cancel the subject selection before navigating.' : '';
+  useProjectNavigationGuard(async () => {
+    if (busy || manualSelectionPending.current || reselecting) throw new Error('Finish or cancel the subject selection before navigating.');
+  }, navigationBlocked);
   const lassoPointsRef = useRef<Array<[number, number]>>([]);
   const [lassoRevision, setLassoRevision] = useState(0);
   const selectionRunRef = useRef(0);
@@ -124,6 +138,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
             URL.revokeObjectURL(preview.url);
             return;
           }
+          await useProjectStore.getState().setPhotoSelection(source, selectedFile, false);
           updateReviews(current => current.map(review => {
             if (subjectReviewKey(review.source) !== subjectReviewKey(source)) return review;
             if (review.selectedPreviewUrl) URL.revokeObjectURL(review.selectedPreviewUrl);
@@ -198,13 +213,14 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
     return () => { image.onload = null; };
   }, [displayUrl, drawCanvas, lassoRevision]);
 
-  const add = useCallback((incoming: File[]) => {
-    setFiles(current => {
-      const result = appendMultiImageFiles(current, incoming, 20);
-      setInputError(result.error);
-      return result.files;
-    });
-  }, []);
+  const add = useCallback(async (incoming: File[]) => {
+    const result = appendMultiImageFiles(files, incoming, 20);
+    setInputError(result.error);
+    try {
+      await useMediaLibraryStore.getState().importFiles(result.files.filter(file => !files.includes(file)));
+      setFiles(current => appendMultiImageFiles(current, result.files, 20).files);
+    } catch (error) { setInputError(String(error)); }
+  }, [files]);
 
   useEffect(() => {
     const handleLoadMedia = (e: Event) => {
@@ -226,8 +242,10 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
   };
 
   const retrySelection = async () => {
+    if (manualSelectionPending.current) return;
     const source = files[activeIndex];
     if (!source) return;
+    manualSelectionPending.current = true; setManualSelecting(true);
     const sourceKey = subjectReviewKey(source);
     updateReviews(current => current.map(review => subjectReviewKey(review.source) === sourceKey
       ? { ...review, status: 'selecting', error: undefined, reviewed: false }
@@ -239,6 +257,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
         URL.revokeObjectURL(preview.url);
         return;
       }
+      await useProjectStore.getState().setPhotoSelection(source, selectedFile, true);
       updateReviews(current => current.map(review => {
         if (subjectReviewKey(review.source) !== sourceKey) return review;
         if (review.selectedPreviewUrl) URL.revokeObjectURL(review.selectedPreviewUrl);
@@ -248,7 +267,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
       updateReviews(current => current.map(review => subjectReviewKey(review.source) === sourceKey
         ? { ...review, status: 'error', error: selectionError instanceof Error ? selectionError.message : String(selectionError) }
         : review));
-    }
+    } finally { manualSelectionPending.current = false; setManualSelecting(false); }
   };
 
   const canvasPoint = (event: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
@@ -261,6 +280,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
   };
 
   const finishReselection = async (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (manualSelectionPending.current) return;
     if (!reselecting || !activeOriginal || !files[activeIndex]) return;
     event.currentTarget.releasePointerCapture(event.pointerId);
     const points = [...lassoPointsRef.current];
@@ -277,6 +297,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
     lassoPointsRef.current = [];
     setLassoRevision(revision => revision + 1);
     const previousReview = reviewsRef.current.find(review => subjectReviewKey(review.source) === sourceKey);
+    manualSelectionPending.current = true; setManualSelecting(true);
     updateReviews(current => current.map(review => subjectReviewKey(review.source) === sourceKey
       ? { ...review, status: 'selecting', error: undefined, reviewed: false }
       : review));
@@ -287,6 +308,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
         URL.revokeObjectURL(preview.url);
         return;
       }
+      await useProjectStore.getState().setPhotoSelection(source, selectedFile, true);
       updateReviews(current => current.map(review => {
         if (subjectReviewKey(review.source) !== sourceKey) return review;
         if (review.selectedPreviewUrl) URL.revokeObjectURL(review.selectedPreviewUrl);
@@ -296,12 +318,12 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
       updateReviews(current => current.map(review => subjectReviewKey(review.source) === sourceKey
         ? { ...review, status: previousReview?.selectedFile ? 'ready' : 'error', error: selectionError instanceof Error ? selectionError.message : String(selectionError), reviewed: false }
         : review));
-    }
+    } finally { manualSelectionPending.current = false; setManualSelecting(false); }
   };
 
-  const continueReview = () => {
+  const continueReview = async () => {
     if (!canGenerate) return;
-    onGenerate({
+    await onGenerate({
       reconstructionId: preparedSelection?.reconstructionId,
       sources: reviewsRef.current.map(review => review.source),
       files: reviewsRef.current.map(review => review.selectedFile as File),
@@ -328,14 +350,50 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
           ? 'No photos loaded. Add 2–20 photos to begin.'
           : 'Preparing subject selection…';
 
+  const workspaceProject = useProjectStore(store => store.projectName);
+  useCompanionWorkspace({
+    screen: 'multi', priority: 10,
+    authority: reviews,
+    view: { project: workspaceProject, mode: 'Multi-view reconstruction', stage: 'Multi-view review', prompt: '',
+      inputs: reviews.map((review, order) => ({ id: companionWorkspace.fileId(review.source), name: `${review.source.name} · ${review.status}`, order, selected: true, role: 'staged' as const,
+        preview: companionWorkspace.preview(`${companionWorkspace.fileId(review.source)}:${review.selectedFile ? companionWorkspace.fileId(review.selectedFile) : 'original'}`, review.selectedFile || review.source) })),
+      fields: [{ id: 'model', label: 'Model', value: 'Genie Fusion', readOnly: true },
+        { id: 'octree', label: 'Octree resolution', value: generationSettings.genSettings.octree, min: 128, max: 512, step: 64 },
+        { id: 'apply_all', label: 'Apply to all images', value: applyToAll },
+        ...(applyToAll ? [{ id: 'steps', label: 'Inference steps', value: generationSettings.genSettings.steps, min: 10, max: 75, step: 1 },
+          { id: 'guidance', label: 'Guidance scale', value: generationSettings.genSettings.guidance, min: 1, max: 10, step: 0.5 }]
+          : reviews.flatMap((review, index) => { const values = imageOverrides[subjectReviewKey(review.source)] || generationSettings.genSettings; return [
+            { id: `steps:${companionWorkspace.fileId(review.source)}`, label: `Image ${index + 1} inference steps`, value: values.steps, min: 10, max: 75, step: 1 },
+            { id: `guidance:${companionWorkspace.fileId(review.source)}`, label: `Image ${index + 1} guidance scale`, value: values.guidance, min: 1, max: 10, step: 0.5 }]; })),
+        { id: 'texture', label: 'Photo textures', value: generationSettings.generateTexture },
+        { id: 'cadfit', label: 'CADFit', value: generationSettings.cadfit }],
+      actions: [{ id: 'generate', label: 'Generate 3D', enabled: !busy && canGenerate && !manualSelectionPending.current, reason: 'Wait for all subject selections to be ready and review each image.' }],
+      notice: [inputError, error, statusMessage, 'These are views of one subject. Batch processing uses individual jobs. Refine individual subject selections on desktop.'].filter(Boolean).join(' ') },
+    edit: (field, value) => {
+      if (busy || manualSelectionPending.current) throw new Error('Wait for the current desktop operation.');
+      if (field === 'apply_all') setApplyToAll(Boolean(value));
+      else if (field === 'texture') generationSettings.setGenerateTex(Boolean(value));
+      else if (field === 'cadfit') generationSettings.setCadfit(Boolean(value));
+      else if (field === 'steps' || field === 'guidance' || field === 'octree') generationSettings.handleSliderChange(field, Number(value));
+      else {
+        const [setting, id] = field.split(':');
+        const review = reviews.find(review => companionWorkspace.fileId(review.source) === id);
+        if (!review || !['steps', 'guidance'].includes(setting)) throw new Error('This view setting is unavailable.');
+        const key = subjectReviewKey(review.source);
+        setImageOverrides(previous => ({ ...previous, [key]: { ...(previous[key] || generationSettings.genSettings), [setting]: Number(value) } }));
+      }
+    },
+    act: async () => { companionWorkspace.assertReviewed(); await continueReview(); },
+  });
+
   return (
     <section
-      style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#050508', overflow: 'hidden' }}
+      style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#050508', overflow: 'visible' }}
       onDragOver={event => event.preventDefault()}
       onDrop={event => { event.preventDefault(); if (!busy) add(Array.from(event.dataTransfer.files)); }}
     >
-      <header style={generationLayout.toolbar}>
-        <button type="button" className="btn btn-ghost" onClick={onBack} disabled={busy} style={{ height: 32, borderRadius: 6, padding: '0 12px', fontSize: 12 }}>← Back</button>
+      <header className="project-workflow-toolbar" style={generationLayout.toolbar}>
+        <ProjectExplorerToggle />
         <button type="button" className="btn btn-primary" disabled={busy || activeReview?.status === 'selecting'} onClick={() => void retrySelection()} style={{ height: 32, borderRadius: 6, padding: '0 14px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <SparklesIcon size={14} />
           <span>Auto Select</span>
@@ -410,45 +468,40 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
               {!displayUrl && <div role="status" style={{ color: 'var(--text-muted)', fontSize: 13 }}>{statusMessage}</div>}
             </div>
 
-            <div style={{
-              position: 'absolute', left: '50%', bottom: 12, transform: 'translateX(-50%)', zIndex: 4,
-              display: 'flex', justifyContent: 'center', gap: 8, maxWidth: 'calc(100% - 32px)', overflowX: 'auto', padding: '6px',
-            }}>
-              {files.map((file, index) => {
+            <GenerationHistoryRail
+              label="Multi-view photos"
+              selectedId={files[activeIndex] ? subjectReviewKey(files[activeIndex]) : null}
+              artifacts={files.map((file, index) => {
                 const review = reviews[index];
                 const thumbnail = review?.selectedPreviewUrl || originalPreviews[index]?.url;
-                return (
-                  <button
-                    key={subjectReviewKey(file)}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      lassoPointsRef.current = [];
-                      setLassoRevision(revision => revision + 1);
-                      setReselecting(false);
-                      setSelectedIndex(index);
-                    }}
-                    aria-label={`Review image ${index + 1}, ${file.name}, ${review?.reviewed ? 'reviewed' : 'not reviewed'}`}
-                    aria-pressed={activeIndex === index}
-                    style={{
-                      position: 'relative', width: 82, height: 78, padding: 5, flex: '0 0 auto', overflow: 'hidden', borderRadius: 10,
-                      border: activeIndex === index ? '2px solid #38BDF8' : review?.reviewed ? '1px solid rgba(96,165,250,.8)' : '1px solid var(--border)',
-                      background: 'rgba(16,18,26,.94)', cursor: busy ? 'default' : 'pointer',
-                      boxShadow: activeIndex === index ? '0 7px 18px rgba(0,0,0,.55), 0 0 14px rgba(56,189,248,.35)' : '0 5px 14px rgba(0,0,0,.45)',
-                    }}
-                  >
-                    {thumbnail
-                      ? <img src={thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 6, background: '#85868a' }} />
-                      : <span style={{ color: 'var(--text-dim)', fontSize: 10 }}>{review?.status === 'error' ? 'Error' : 'Selecting…'}</span>}
-                    <span style={{
-                      position: 'absolute', top: 3, left: 3, width: 22, height: 22, display: 'grid', placeItems: 'center',
-                      borderRadius: '50%', background: review?.reviewed ? '#2563EB' : 'rgba(5,5,10,.88)',
-                      border: '1px solid rgba(255,255,255,.42)', color: '#fff', fontSize: 11, fontWeight: 700,
-                    }}>{index + 1}</span>
-                  </button>
-                );
+                return {
+                  id: subjectReviewKey(file),
+                  previewUrl: thumbnail,
+                  label: `Review image ${index + 1}, ${file.name}, ${review?.reviewed ? 'reviewed' : 'not reviewed'}`,
+                  itemNumber: index + 1,
+                  isLoading: !thumbnail && review?.status === 'selecting',
+                  statusText: !thumbnail && review?.status !== 'selecting' ? (review?.status === 'error' ? 'Error' : 'Queued') : undefined,
+                  statusTone: review?.status === 'error' ? 'error' : 'queued',
+                  disabled: busy,
+                };
               })}
-            </div>
+              onSelect={id => {
+                const nextIndex = files.findIndex(file => subjectReviewKey(file) === id);
+                if (nextIndex < 0) return;
+                lassoPointsRef.current = [];
+                setLassoRevision(revision => revision + 1);
+                setReselecting(false);
+                setSelectedIndex(nextIndex);
+              }}
+              style={{
+                position: 'absolute',
+                left: '50%',
+                bottom: 12,
+                transform: 'translateX(-50%)',
+                zIndex: 50,
+                maxWidth: 'calc(100% - 32px)',
+              }}
+            />
           </div>
         </div>
 
@@ -480,7 +533,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onBack, onGen
                 lineHeight: 1.45,
               }}>
                 <div style={{ fontWeight: 650, marginBottom: 4 }}>VGGT-Omega (adapter pending)</div>
-                VGGT-Omega weights are downloaded, but the multi-view inference adapter is not implemented yet in the backend. Please click <strong>← Back</strong> and select <strong>Genie Fusion</strong> to generate 3D.
+                VGGT-Omega weights are downloaded, but the multi-view inference adapter is not implemented yet in the backend. Use the titlebar Back arrow to return to the composer and select <strong>Genie Fusion</strong> to generate 3D.
               </div>
             )}
             {(inputError || error || !routeValid) && (

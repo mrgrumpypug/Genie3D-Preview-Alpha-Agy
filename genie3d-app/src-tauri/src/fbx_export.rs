@@ -9,6 +9,8 @@ use std::time::Instant;
 #[derive(Deserialize)]
 pub struct FbxMesh {
     name: String,
+    #[serde(default, rename = "materialName")]
+    material_name: Option<String>,
     positions: Vec<f64>,
     normals: Vec<f64>,
     #[serde(default)]
@@ -18,6 +20,10 @@ pub struct FbxMesh {
     indices: Vec<i32>,
     color: [f64; 3],
     opacity: f64,
+    #[serde(default)]
+    roughness: Option<f64>,
+    #[serde(default)]
+    metalness: Option<f64>,
     #[serde(default)]
     texture: Option<String>,
     #[serde(default, rename = "wrapS")]
@@ -397,11 +403,20 @@ fn write_scene<W: Write + Seek>(
                 leaf("Culling", s("CullingOff")),
             ],
         ));
+        let mat_slot_name = mesh
+            .material_name
+            .as_deref()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or(&mesh.name);
+        let roughness = mesh.roughness.unwrap_or(0.55).clamp(0.0, 1.0);
+        let metalness = mesh.metalness.unwrap_or(0.05).clamp(0.0, 1.0);
+        let shininess = ((1.0 - roughness).powi(2) * 96.0 + 2.0).clamp(2.0, 100.0);
+        let specular_factor = ((1.0 - roughness * 0.7) * 0.6 + metalness * 0.4).clamp(0.05, 1.0);
         objects.push(n(
             "Material",
             vec![
                 Long(id + 2),
-                s(&format!("{}\0\x01Material", mesh.name)),
+                s(&format!("{mat_slot_name}\0\x01Material")),
                 s(""),
             ],
             vec![
@@ -418,6 +433,14 @@ fn write_scene<W: Write + Seek>(
                             mesh.color.into_iter().map(Double).collect(),
                         ),
                         property("DiffuseFactor", "Number", vec![Double(1.)]),
+                        property(
+                            "SpecularColor",
+                            "Color",
+                            vec![Double(0.85), Double(0.85), Double(0.85)],
+                        ),
+                        property("SpecularFactor", "Number", vec![Double(specular_factor)]),
+                        property("ShininessExponent", "Number", vec![Double(shininess)]),
+                        property("ReflectionFactor", "Number", vec![Double(metalness)]),
                         property(
                             "TransparencyFactor",
                             "Number",
@@ -577,6 +600,7 @@ mod tests {
     fn triangle() -> FbxMesh {
         FbxMesh {
             name: "Triangle".into(),
+            material_name: Some("Mat_Painted_Metal".into()),
             positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.],
             normals: vec![0., 0., 1., 0., 0., 1., 0., 0., 1.],
             uvs: vec![0., 0., 1., 0., 0., 1.],
@@ -584,6 +608,8 @@ mod tests {
             indices: vec![0, 1, 2],
             color: [0.2, 0.4, 0.6],
             opacity: 1.,
+            roughness: Some(0.2),
+            metalness: Some(0.8),
             texture: None,
             wrap_s: 0,
             wrap_t: 0,

@@ -50,11 +50,32 @@ function completion(context) {
   visit(ast);
   assert.ok(initializer);
   const sandbox = { useCallback: fn => fn, fusionCompletionPolicy: policy, API: 'http://fixture', ...context };
+  const session = { id: 'fixture', runtime: { completing: false } };
+  sandbox.projectSessions = { forJob: id => context.activeMeshJobRef.current === id ? session : undefined,
+    capture: () => ({ ...context, session, project: context.useProjectStore }), finish() { session.runtime.completing = false; } };
+  sandbox.useProjectSessions = { getState: () => ({ activeId: 'fixture' }) };
+  sandbox.AbortSignal = AbortSignal;
   vm.runInNewContext(ts.transpileModule(`globalThis.handler = ${initializer.getText(ast)}`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText, sandbox);
   return sandbox.handler;
 }
+
+test('material failure stays visible after geometry completes and is saved in version provenance', async () => {
+  let state = { view: 'generating' };
+  let provenance;
+  const handler = completion({
+    meshRequestRef: { current: { generation: { semantic_materials: true } } },
+    activeMeshJobRef: { current: 'job' }, isGeneratingRef: { current: true },
+    fetch: async () => ({ headers: { get: () => '123' } }),
+    showToast() {}, setState: update => { state = update(state); }, setTimeout() {},
+    useProjectStore: { getState: () => ({ recordMeshVersion(...args) { provenance = args[5]; } }) },
+  });
+  await handler('geometry.glb', 'job', { semantic_materials: { applied: false, error: 'Insufficient RAM' } });
+  assert.equal(state.view, 'viewport');
+  assert.match(state.error, /Materials are missing.*Insufficient RAM/);
+  assert.equal(provenance.generation.material_report.semantic_materials.applied, false);
+});
 
 test('actual completion callback keeps current GLB and history after rejected cached job', async () => {
   let state = { view: 'viewport', glbUrl: 'best.glb', isRegenerating: true };

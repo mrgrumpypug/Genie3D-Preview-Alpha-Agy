@@ -1,0 +1,84 @@
+// Audit current interactions in the actual hub + omnibox, without mutating user data.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
+import { resolve, join } from 'node:path';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { createServer } from '../../genie3d-app/node_modules/vite/dist/node/index.js';
+const { chromium } = createRequire('C:/Users/filip/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/package.json')('playwright');
+const output = resolve(process.argv[2] || 'output/verification/left-hub-audit-20261117');
+mkdirSync(output,{recursive:true});
+const root=resolve('genie3d-app'),id=join(root,'src','__left_hub_audit_fixture.tsx').replaceAll('\\','/');
+const fixture=`import React from'react';import{createRoot}from'react-dom/client';import{ProjectHubContent}from'./components/Shell/ProjectHubContent';import{DropZone}from'./components/DropZone';import{useMediaLibraryStore}from'./store/useMediaLibraryStore';import{useProjectLibraryStore}from'./store/useProjectLibraryStore';import'./styles/globals.css';import'./components/Shell/WorkspaceShell.css';
+const png=(i)=>{const canvas=document.createElement('canvas');canvas.width=160;canvas.height=100;const c=canvas.getContext('2d');c.fillStyle='hsl('+i*37+',55%,45%)';c.fillRect(0,0,160,100);c.fillStyle='white';c.font='28px system-ui';c.fillText('Photo '+(i+1),15,60);return canvas.toDataURL()};
+const items=Array.from({length:30},(_,i)=>({id:'m'+i,name:'photo-'+String(i+1).padStart(2,'0')+'.png',url:png(i),size:1024,modified:30-i}));
+useMediaLibraryStore.setState({items,selectedIds:[],refresh:async()=>{},filesForIds:async ids=>Promise.all(ids.map(async id=>{const item=items.find(i=>i.id===id);return new File([await(await fetch(item.url)).blob()],item.name,{type:'image/png'})}))});useProjectLibraryStore.setState({projects:[],trashItems:[],refresh:async()=>{}});
+window.audit={store:useMediaLibraryStore,events:[],staged:[],reset(){useMediaLibraryStore.getState().clearSelection();this.events=[];this.staged=[];}};
+for(const type of ['pointerdown','pointercancel','gotpointercapture','dragstart','dragenter','dragover','drop','dragend'])document.addEventListener(type,e=>{if(type==='dragover'&&window.audit.events.filter(x=>x.type==='dragover').length>5)return;window.audit.events.push({type,target:e.target?.closest?.('[data-media-id]')?.dataset.mediaId||e.target?.tagName,pointerType:e.pointerType,prevented:e.defaultPrevented,ids:e.dataTransfer?.getData('application/x-genie3d-media-library')})});
+window.addEventListener('dragstart',e=>{if(!e.target?.closest?.('[data-allow-drag="true"]'))e.preventDefault()});
+createRoot(document.getElementById('root')).render(<div style={{position:'fixed',inset:0,display:'flex',background:'#080a12'}}><aside style={{width:288,height:'100%'}}><ProjectHubContent/></aside><section style={{flex:1,minWidth:0}}><DropZone onImageDropped={()=>{}} onMultipleImages={()=>{}} onStagedFilesChange={files=>window.audit.staged=files.map(f=>f.name)}/></section></div>);`;
+const server=await createServer({configFile:false,root,logLevel:'error',server:{host:'127.0.0.1',port:0,watch:{ignored:['**/src-tauri/**']}},plugins:[{name:'hub-audit-fixture',resolveId(path){if(path==='/__left_hub_audit_fixture.tsx')return id;},load(path){if(path===id)return fixture;},configureServer(instance){instance.middlewares.use((req,res,next)=>{if(req.url!=='/')return next();res.setHeader('Content-Type','text/html');res.end('<body style="margin:0"><div id="root"></div><script type="module" src="/__left_hub_audit_fixture.tsx"></script></body>')})}}]});
+await server.listen();
+// Baseline audit: some assertions intentionally record the current conflicting rules.
+const sources=['genie3d-app/src/components/Shell/ProjectHubContent.tsx','genie3d-app/src/components/mediaSelectionGesture.ts','genie3d-app/src/components/mediaLibraryInteractions.ts','genie3d-app/src/components/Shell/WorkspaceShell.css','genie3d-app/src/components/DropZone.tsx','genie3d-app/src/main.tsx'];
+const report={checks:[],errors:[],sourceSha256:Object.fromEntries(sources.map(path=>[path,createHash('sha256').update(readFileSync(path)).digest('hex')]))};let browser;
+try{
+ browser=await chromium.launch({headless:true,channel:'msedge'});
+ report.browser=browser.version();report.touchInput='Chromium CDP touch events; no physical tablet';
+ const context=await browser.newContext({viewport:{width:1200,height:850},hasTouch:true});const page=await context.newPage();
+ page.on('pageerror',e=>report.errors.push(e.message));
+ await page.route('https://fonts.googleapis.com/**',route=>route.abort());
+ await page.route('http://127.0.0.1:8765/**',route=>route.fulfill({json:new URL(route.request().url()).pathname==='/models/preflight'?{models:[]}:{items:[],projects:[]}}));
+ await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`);
+ await page.getByRole('button',{name:/^Media Library/}).click();
+ const cards=()=>page.locator('[data-media-id]');
+ const selected=()=>page.evaluate(()=>window.audit.store.getState().selectedIds);
+ const trace=()=>page.evaluate(()=>({selected:window.audit.store.getState().selectedIds,staged:window.audit.staged,events:window.audit.events}));
+ const first=()=>cards().first();
+ const center=async loc=>{const r=await loc.boundingBox();assert.ok(r);return{x:r.x+r.width/2,y:r.y+r.height/2}};
+ const reset=async()=>{await page.mouse.up();await page.keyboard.press('Escape');await page.evaluate(()=>window.audit.reset());};
+ async function transfer(){const start=await center(first()),target=await page.locator('[data-genie-omnibox]').boundingBox();await page.mouse.move(start.x,start.y);await page.mouse.down();await page.mouse.move(start.x+15,start.y+5,{steps:4});await page.mouse.move(target.x+target.width*.6,target.y+target.height*.5,{steps:24});await page.mouse.up();}
+ await first().waitFor();
+ await first().click();assert.equal((await selected()).length,0);report.checks.push({name:'plain-click',...(await trace())});
+ for(const view of ['list','grid']){
+  if(view==='grid')await page.getByRole('group',{name:'Media Library controls',exact:true}).getByRole('button',{name:'Grid view',exact:true}).click();
+  await reset();await transfer();const unselected=await trace();assert.equal(unselected.staged.length,0);assert.equal(unselected.events.some(e=>e.type==='dragstart'),false);report.checks.push({name:view+'-unselected-drag',...unselected});
+  await reset();await page.evaluate(()=>window.audit.store.getState().setSelection(['m0','m1']));await transfer();
+  await page.waitForFunction(()=>window.audit.staged.length===2);
+  const selectedTransfer=await trace();assert.deepEqual(selectedTransfer.staged,['photo-01.png','photo-02.png']);assert.ok(selectedTransfer.events.some(e=>e.type==='dragstart'));report.checks.push({name:view+'-selected-drag',...selectedTransfer});
+ }
+ await reset();const before=await first().boundingBox();await page.mouse.move(before.x+before.width/2,before.y+before.height/2);await page.mouse.down();
+ await page.waitForFunction(()=>window.audit.store.getState().selectedIds.length>0);
+ const after=await first().boundingBox();report.checks.push({name:'hold-activation-layout',selected:await selected(),beforeY:before.y,afterY:after.y,shiftY:after.y-before.y});
+ const third=await center(cards().nth(2));await page.mouse.move(third.x,third.y,{steps:10});await page.mouse.up();report.checks.push({name:'hold-sweep',...(await trace())});
+ await page.screenshot({path:join(output,'held-selection.png')});
+ await page.getByRole('button',{name:'Clear',exact:true}).click();assert.equal((await selected()).length,0);
+ const checkStyle=await first().locator('.media-check').evaluate(node=>({opacity:getComputedStyle(node).opacity,pointerEvents:getComputedStyle(node).pointerEvents,width:node.getBoundingClientRect().width}));report.checks.push({name:'empty-selection-check-discovery',...checkStyle});
+ const scroller=page.locator('.media-selection-surface');const css=await scroller.evaluate(node=>({touchAction:getComputedStyle(node).touchAction,clientHeight:node.clientHeight,scrollHeight:node.scrollHeight,scrollTop:node.scrollTop}));
+ const s=await scroller.boundingBox(),cdp=await context.newCDPSession(page);await page.evaluate(()=>window.audit.events=[]);
+ const x=s.x+s.width*.75,y=s.y+Math.min(s.height-30,180);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+ for(let i=1;i<=12;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-i*8,id:0}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ const touch=await trace();report.checks.push({name:'touch-scroll-attempt',before:css,afterScrollTop:await scroller.evaluate(node=>node.scrollTop),...touch});
+ await reset();await page.evaluate(()=>window.audit.store.getState().setSelection(['m0','m1']));
+ const fromTouch=await center(first()),toTouch=await page.locator('[data-genie-omnibox]').boundingBox();
+ await page.evaluate(()=>window.audit.events=[]);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...fromTouch,id:0}]});
+ for(let i=1;i<=20;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:fromTouch.x+(toTouch.x+100-fromTouch.x)*i/20,y:fromTouch.y+(toTouch.y+100-fromTouch.y)*i/20,id:0}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ report.checks.push({name:'selected-touch-transfer-attempt',...(await trace())});
+ await reset();await page.getByRole('button',{name:'Expand media library',exact:true}).click();
+ await page.getByRole('dialog',{name:'Media Library',exact:true}).waitFor();
+ await page.evaluate(()=>window.audit.store.getState().setSelection(['m0','m1']));
+ const expandedStyle=await page.getByRole('dialog',{name:'Media Library',exact:true}).evaluate(node=>getComputedStyle(node).touchAction);
+ report.checks.push({name:'expanded-grid-configuration',touchAction:expandedStyle,selected:await selected(),draggable:await first().getAttribute('draggable')});
+ await page.evaluate(()=>window.audit.events=[]);await transfer();
+ report.checks.push({name:'expanded-selected-mouse-transfer',...(await trace())});
+ await page.getByRole('button',{name:'Stage in Omnibox',exact:true}).click();
+ await page.getByRole('dialog',{name:'Media Library',exact:true}).waitFor({state:'hidden'});
+ await page.waitForFunction(()=>window.audit.staged.length===2);
+ report.checks.push({name:'expanded-explicit-stage-action',...(await trace())});
+ assert.deepEqual(report.errors,[]);report.status='passed';
+}finally{writeFileSync(join(output,'report.json'),JSON.stringify(report,null,2));await browser?.close();await server.close();}
+console.log(JSON.stringify({status:report.status,checks:report.checks.map(({name,staged,shiftY,afterScrollTop})=>({name,staged,shiftY,afterScrollTop})),errors:report.errors}));

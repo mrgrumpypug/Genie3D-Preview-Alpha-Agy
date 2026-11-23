@@ -230,7 +230,7 @@ export const ExportProgressPane: React.FC<ExportProgressPaneProps> = ({ format, 
       <div style={{ flex: 1 }} />
 
       {/* Bottom Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingTop: 16, borderTop: '1px solid rgba(51, 65, 85, 0.4)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', paddingTop: 16 }}>
         <button
           type="button"
           onClick={onCancel}

@@ -1,4 +1,4 @@
-"""Distinguish transient physical pressure from exhausted Windows commitment."""
+"""Passive host-memory telemetry; only actual allocation failures stop work."""
 import os
 import time
 import ctypes
@@ -25,26 +25,7 @@ class MemoryPressure:
         self.grace_seconds = grace_seconds
 
     def check(self, available, commit, log):
-        from genie3d_api.error_formatter import ReconstructionResourceError
-        reserve = 768*1024**2
-        if available >= reserve:
-            self.since = None
-            self.warned = False
-            return
         if not self.warned:
-            log('Physical RAM is under pressure; monitoring committed-memory headroom. '
-                'A brief physical RAM dip does not cancel reconstruction.')
+            log(f'Host memory telemetry: available={available} bytes, commit={commit}; '
+                'no predictive RAM cutoff, OS paging manages allocations.')
             self.warned = True
-        # Paging/working-set reclamation may keep a busy job healthy. Do not
-        # terminate solely for low available physical RAM when commit is ample.
-        if commit is not None and commit >= reserve:
-            self.since = None
-            return
-        now = self.clock()
-        if self.since is None:
-            self.since = now
-        if now-self.since >= self.grace_seconds:
-            reason = 'physical and committed memory' if commit is not None else 'physical memory (commit measurement unavailable)'
-            raise ReconstructionResourceError(
-                f'Reconstruction stopped after sustained low {reason} for {self.grace_seconds:g} seconds. '
-                'Completed stages are preserved; geometry resolution is unchanged.')

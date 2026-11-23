@@ -1,33 +1,48 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExpandedLibraryDialog } from '../../components/Shell/LibraryBrowserControls';
 import { GeometrySettingsControls } from '../../components/GeometrySettingsControls';
+import { ReferenceGenerationVisualizer } from '../../components/ReferenceGenerationVisualizer';
+import { ThumbnailProgressPill } from '../../components/ThumbnailProgressPill';
 import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { BATCH_API, batchRequest, childProjectPath, parseBatchPrompts, uploadBatchImages } from './batchApi';
 import type { BatchCapacity, BatchGroup, BatchItem, BatchSettings } from './batchApi';
+import { batchItemHasPreview, batchItemStatusLabel } from './batchReviewModel';
 import './batch.css';
+import { SurfaceFinishToggle } from '../surfaces/SurfaceFinishToggle';
+import { DEFAULT_SURFACE_OPTIONS } from '../surfaces/types';
+import { useProjectNavigationGuard } from '../../store/useProjectExplorer';
 
 const PAGE_SIZE = 48;
 const INITIAL_SETTINGS: BatchSettings = { steps: 40, guidance: 6, octree_res: 256, cadfit: false, generate_texture: false, concept_model: 'flux2-klein-4b' };
 const activeStatus = (status?: string) => ['RUNNING', 'WAITING', 'CANCELLING'].includes(status || '');
 
-function ItemCard({ group, item, onOpen }: { group: BatchGroup; item: BatchItem; onOpen: (path: string) => void }) {
+function ItemCard({ group, item, itemNumber, onOpen }: { group: BatchGroup; item: BatchItem; itemNumber: number; onOpen: (path: string) => void }) {
   const [previewFailed, setPreviewFailed] = useState(false);
-  const preview = `${BATCH_API}/${group.id}/items/${item.id}/preview?attempt=${item.attempt}&status=${item.status}`;
+  const running = item.status === 'RUNNING';
+  const hasPreview = batchItemHasPreview(item);
+  const statusText = running || item.status === 'SUCCEEDED' ? undefined : batchItemStatusLabel(item.status);
+  const preview = `${BATCH_API}/${group.id}/items/${item.id}/preview?attempt=${item.attempt}&status=${item.status}&stage=${encodeURIComponent(item.stage || '')}`;
   useEffect(() => setPreviewFailed(false), [preview]);
   return <article className="batch-card">
-    <div className="batch-preview" title="Source subject preview">{previewFailed ? <span aria-hidden="true">◇</span> : <img src={preview} alt={`Source subject for ${item.name}`} loading="lazy" decoding="async" onError={() => setPreviewFailed(true)} />}</div>
+    <span className={`artifact-index${item.status === 'FAILED' ? ' is-error' : ''}`} aria-hidden="true">{itemNumber}</span>
+    <div className="batch-preview" title={item.name}>
+      {running && (!hasPreview || previewFailed) && <ReferenceGenerationVisualizer compact />}
+      {hasPreview && !previewFailed && <img src={preview} alt={item.name} loading="lazy" decoding="async" onError={() => setPreviewFailed(true)} />}
+      {running && <ThumbnailProgressPill progress={item.progress * 100} label={`${item.name} progress`} />}
+      {statusText && <span className={`artifact-status-center${hasPreview && !previewFailed ? ' has-backdrop' : ''}${item.status === 'FAILED' ? ' is-error' : ''}`}>{statusText}</span>}
+      {!running && !statusText && (!hasPreview || previewFailed) && <span aria-hidden="true">◇</span>}
+    </div>
     <strong title={item.name}>{item.name}</strong>
-    <span className={`batch-status batch-status-${item.status.toLowerCase()}`}>{item.status.toLowerCase().replaceAll('_', ' ')}</span>
-    {item.status === 'RUNNING' && <><progress max={1} value={item.progress} aria-label={`${item.name} progress`} /><small title={item.stage}>{item.stage || 'Preparing…'}</small></>}
     {item.error && <p className="batch-item-error">{item.error}</p>}
-    {item.status === 'SUCCEEDED' && item.result && <div className="batch-card-actions"><button onClick={() => onOpen(childProjectPath(group, item))}>Open project</button>
-      <a href={`${BATCH_API}/${group.id}/items/${item.id}/glb`} download>GLB ↓</a></div>}
+    {item.status === 'SUCCEEDED' && item.result?.project && <div className="batch-card-actions"><button onClick={() => onOpen(childProjectPath(group, item))}>Open project</button>
+      {item.result.glb && <a href={`${BATCH_API}/${group.id}/items/${item.id}/glb`} download>GLB ↓</a>}</div>}
   </article>;
 }
 
-export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotify }: {
+export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotify, initialFiles }: {
   initialGroupId: string | null; onClose: () => void; onGroupChange: (id: string | null) => void;
   onNotify: (message: string, warning?: boolean) => void;
+  initialFiles?: File[];
 }) {
   const [groupId, setGroupId] = useState(initialGroupId);
   const [groups, setGroups] = useState<BatchGroup[]>([]);
@@ -36,7 +51,14 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
   const [revision, setRevision] = useState(0);
   const [name, setName] = useState('Batch project');
   const [kind, setKind] = useState<'images' | 'prompts'>('images');
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[]>(() => initialFiles || []);
+  useEffect(() => {
+    if (initialFiles && initialFiles.length > 0) {
+      setFiles(initialFiles);
+      setKind('images');
+      setGroupId(null);
+    }
+  }, [initialFiles]);
   const [promptText, setPromptText] = useState('');
   const [variations, setVariations] = useState(1);
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
@@ -45,6 +67,9 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
   const [override, setOverride] = useState(false);
   const [capacity, setCapacity] = useState<BatchCapacity | null>(null);
   const [busy, setBusy] = useState(false);
+  useProjectNavigationGuard(async () => {
+    if (busy) throw new Error('Wait for the batch operation to finish.');
+  }, busy ? 'Wait for the batch operation to finish.' : '');
   const [importProgress, setImportProgress] = useState('');
   const [error, setError] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -118,15 +143,21 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
   const action = async (command: string) => {
     if (!groupId) return;
     setBusy(true); setError('');
-    try { await batchRequest(`/${groupId}/${command}`, { method: 'POST' }); setRevision(value => value + 1); }
+    try {
+      await batchRequest(`/${groupId}/${command}`, command === 'generate-3d'
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+        : { method: 'POST' });
+      setRevision(value => value + 1);
+    }
     catch (error) { setError(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   };
 
   const openChild = (path: string) => { onClose(); window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: path })); };
   const ready = kind === 'images' ? files.length > 0 : totalPrompts > 0 && !promptInfo.error;
+  const dismiss = useCallback(() => { if (!busy) onClose(); }, [busy, onClose]);
 
-  return <ExpandedLibraryDialog label="Batch processing" dialogRef={dialogRef} returnFocusRef={returnFocusRef} onClose={onClose}>
+  return <ExpandedLibraryDialog label="Batch processing" allowStageNavigation dialogRef={dialogRef} returnFocusRef={returnFocusRef} onClose={dismiss}>
     <div className="batch-layout">
       <nav className="batch-groups" aria-label="Group projects"><button disabled={busy} onClick={() => selectGroup(null)}>+ New group project</button>
         <span className="batch-eyebrow">GROUP PROJECTS</span>{groups.map(entry => <button key={entry.id} disabled={busy} aria-current={groupId === entry.id ? 'page' : undefined} onClick={() => selectGroup(entry.id)} title={entry.name}>{entry.name}<small>{entry.total.toLocaleString()} models · {entry.status.toLowerCase()}</small></button>)}
@@ -158,19 +189,21 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
             <p className="batch-save-note">Saved automatically in Documents / Genie 3D / Projects / Groups. Failed items do not discard completed projects.</p>
             <button className="batch-primary" disabled={!ready || !name.trim() || busy || (mode === 'parallel' && override && (!Number.isInteger(workers) || workers < 1 || workers > 8))} onClick={() => { void create(); }}>Create group & start</button>
           </section><aside className="batch-settings"><span className="batch-eyebrow">HUNYUAN 3D 2.1</span><h4>Settings for every model</h4><GeometrySettingsControls value={{ ...settings, octree: settings.octree_res }} onChange={(field, value) => setSettings(previous => ({ ...previous, [field === 'octree' ? 'octree_res' : field]: value }))} />
-            <label className="batch-check"><input type="checkbox" checked={settings.cadfit} onChange={event => setSettings(previous => ({ ...previous, cadfit: event.target.checked }))} />CADFit finishing</label>
+            <SurfaceFinishToggle checked={settings.surface_finish ?? false}
+              options={settings.surface_finish_options ?? DEFAULT_SURFACE_OPTIONS}
+              onChange={value => setSettings(previous => ({ ...previous, surface_finish: value, cadfit: value ? false : previous.cadfit }))}
+              onOptions={value => setSettings(previous => ({ ...previous, surface_finish_options: value }))} />
+            <label className="batch-check"><input type="checkbox" checked={settings.cadfit} onChange={event => setSettings(previous => ({ ...previous, cadfit: event.target.checked, surface_finish: event.target.checked ? false : previous.surface_finish }))} />CADFit finishing</label>
             <label className="batch-check"><input type="checkbox" checked={settings.generate_texture} onChange={event => setSettings(previous => ({ ...previous, generate_texture: event.target.checked }))} />UV textures</label>
           </aside></div>
         </> : !group ? <p role="status">Loading group project…</p> : <>
-          <div className="batch-heading"><span className="batch-eyebrow">GROUP PROJECT</span><h3>{group.name}</h3><p>{group.total.toLocaleString()} models · {group.mode} · {group.effective_workers} worker{group.effective_workers === 1 ? '' : 's'} · {group.status.toLowerCase()}</p></div>
-          <div className="batch-counts">{['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'].map(status => <span key={status}><strong>{(group.counts[status] || 0).toLocaleString()}</strong>{status === 'SUCCEEDED' ? 'completed' : status.toLowerCase()}</span>)}</div>
-          <progress className="batch-overall" max={1} value={group.progress} aria-label="Overall batch progress" />
+          <div className="batch-heading"><span className="batch-eyebrow">GROUP PROJECT</span><h3>{group.name}</h3><p>{group.total.toLocaleString()} models · {group.mode} · {group.effective_workers} worker{group.effective_workers === 1 ? '' : 's'}</p></div>
           <div className="batch-row batch-controls">{activeStatus(group.status) ? <button disabled={busy || group.status === 'CANCELLING'} onClick={() => { void action('cancel'); }}>Cancel remaining</button> : <>
-            {group.status !== 'COMPLETED' && <button disabled={busy || !group.total} onClick={() => { void action(group.status === 'DRAFT' ? 'start' : 'resume'); }}>{group.status === 'DRAFT' ? 'Start batch' : 'Resume unfinished'}</button>}
+            {group.status === 'AWAITING_3D' && <button disabled={busy} onClick={() => { void action('generate-3d'); }}>Generate 3D</button>}
+            {group.status !== 'COMPLETED' && group.status !== 'AWAITING_3D' && <button disabled={busy || !group.total} onClick={() => { void action(group.status === 'DRAFT' ? 'start' : 'resume'); }}>{group.status === 'DRAFT' ? 'Start batch' : 'Resume unfinished'}</button>}
             {!!group.counts.FAILED && <button disabled={busy} onClick={() => { void action('retry'); }}>Retry failed items</button>}</>}
             <span className="batch-path" title={group.path}>{group.path}</span></div>
-          {group.message && <p className="batch-recommendation" role="status">{group.message}</p>}
-          <div className="batch-gallery">{group.items?.map(item => <ItemCard key={item.id} group={group} item={item} onOpen={openChild} />)}</div>
+          <div className="batch-gallery">{group.items?.map((item, index) => <ItemCard key={item.id} group={group} item={item} itemNumber={page * PAGE_SIZE + index + 1} onOpen={openChild} />)}</div>
           <div className="batch-pagination"><button disabled={page === 0} onClick={() => setPage(value => value - 1)}>← Previous</button><span>Page {page + 1} of {Math.max(1, Math.ceil(group.total / PAGE_SIZE))}</span><button disabled={(page + 1) * PAGE_SIZE >= group.total} onClick={() => setPage(value => value + 1)}>Next →</button></div>
         </>}
       </main>

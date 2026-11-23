@@ -16,18 +16,48 @@ from genie3d_api.hardware_arbiter import arbiter, memory_snapshot
 MAX_WORKERS = 8
 
 
-def resource_envelope(settings: dict, kind: str) -> tuple[float, float]:
+def resource_envelope(settings: dict, kind: str, stage: str = 'full') -> tuple[float, float]:
     # Conservative envelopes for the app-owned 2.1 streaming loader. Higher
     # extraction resolution and optional paint need larger working budgets.
+    if stage == 'concepts' and kind == 'prompts':
+        from genie3d_api.orchestrator.manifest_registry import get_manifest
+        profile = (get_manifest(settings['concept_model']) or {}).get('hardware_profile', {})
+        ram = profile.get('tested_ram_mb', profile.get('estimated_ram_mb', 11800))
+        vram = profile.get('tested_vram_mb', profile.get('estimated_vram_mb', 7420))
+        return float(ram), float(vram)
     ram, vram = (4096, 3072) if settings['octree_res'] <= 256 else (6144, 5120)
     if settings['generate_texture']:
         ram, vram = max(ram, 8192), max(vram, 6144)
-    if kind == 'prompts':
+    if kind == 'prompts' and stage != 'mesh':
         from genie3d_api.orchestrator.manifest_registry import get_manifest
         profile = (get_manifest(settings['concept_model']) or {}).get('hardware_profile', {})
-        ram = max(ram, profile.get('tested_ram_mb', 11800))
-        vram = max(vram, profile.get('tested_vram_mb', 7420))
+        ram = max(ram, profile.get('tested_ram_mb', profile.get('estimated_ram_mb', 11800)))
+        vram = max(vram, profile.get('tested_vram_mb', profile.get('estimated_vram_mb', 7420)))
     return float(ram), float(vram)
+
+
+def sole_worker_vram(settings: dict, kind: str, stage: str = 'full') -> float:
+    """Minimum free VRAM required to admit a sole worker on an idle GPU.
+
+    Inside a batch worker, concept generation, subject isolation and Hunyuan
+    3D 2.1 run sequentially with explicit model teardown between stages.
+    Offload-capable concept models (e.g. FLUX.2 klein 4B/9B with selective CPU
+    offload) peak at 7.4-7.6 GiB on an 8 GiB GPU; requiring peak + 512 MiB free
+    up front would permanently block tandem batches on the exact 8 GiB hardware
+    they are tested on. Peak vram from resource_envelope() is still reserved so
+    a second concurrent worker cannot oversubscribe the same GPU.
+    """
+    mesh_vram = 3072.0 if settings['octree_res'] <= 256 else 5120.0
+    if settings['generate_texture']:
+        mesh_vram = max(mesh_vram, 6144.0)
+    if kind != 'prompts' or stage == 'mesh':
+        return mesh_vram
+    from genie3d_api.orchestrator.manifest_registry import get_manifest
+    profile = (get_manifest(settings['concept_model']) or {}).get('hardware_profile', {})
+    if profile.get('cpu_offload') in ('selective', 'sequential', 'model'):
+        return 3072.0 if stage == 'concepts' else mesh_vram
+    concept_vram = float(profile.get('tested_vram_mb', profile.get('estimated_vram_mb', 7420)))
+    return concept_vram if stage == 'concepts' else max(mesh_vram, concept_vram)
 
 
 def profile_key(settings: dict, kind: str, snapshot: dict) -> str:
@@ -41,11 +71,17 @@ def profile_key(settings: dict, kind: str, snapshot: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def capacity(settings: dict, kind: str, snapshot: dict | None = None, qualification_path: Path | None = None) -> dict:
+def capacity(settings: dict, kind: str, snapshot: dict | None = None, qualification_path: Path | None = None, *, stage: str = 'full') -> dict:
     snapshot = snapshot if snapshot is not None else memory_snapshot()
-    ram, vram = resource_envelope(settings, kind)
-    possible = min(MAX_WORKERS, int(max(0, snapshot['ram_free_mb'] - 2048) // ram),
-                   sum(int(max(0, d['free_mb'] - 512) // vram) for d in snapshot['devices']))
+    ram, vram = resource_envelope(settings, kind, stage=stage)
+    sole_vram = sole_worker_vram(settings, kind, stage=stage)
+    def device_capacity(device: dict) -> int:
+        free = float(device['free_mb'])
+        packed = int(max(0.0, free - 512.0) // vram)
+        if packed > 0:
+            return packed
+        return 1 if free >= sole_vram + 512.0 else 0
+    possible = min(MAX_WORKERS, sum(device_capacity(d) for d in snapshot['devices']))
     verified = 1
     if qualification_path and qualification_path.is_file():
         try:
@@ -56,9 +92,11 @@ def capacity(settings: dict, kind: str, snapshot: dict | None = None, qualificat
         except (OSError, ValueError, TypeError, KeyError):
             pass
     recommended = max(1, min(possible, verified))
-    return dict(recommended_workers=recommended, estimated_capacity=possible, measured_parallel=verified > 1,
+    return dict(recommended_workers=recommended, estimated_capacity=possible, simultaneous_workers=possible,
+                stage=stage, measured_parallel=verified > 1,
                 message=('Parallel capacity is measured for these settings and hardware; live admission still applies.' if verified > 1 else
-                         'Tandem is recommended until parallel generation is qualified on this hardware. Manual parallel uses live memory guards.'),
+                         'Simultaneous generation uses live GPU admission (512 MiB safety reserve) and falls back to tandem on memory pressure.' if possible > 1 else
+                         'Tandem is recommended for these settings on current GPU memory.'),
                 per_worker_ram_mb=ram, per_worker_vram_mb=vram, **snapshot)
 
 
@@ -77,11 +115,18 @@ class BatchScheduler:
         self._leases = {}
         self._pool = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix='batch-item')
         self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._owner_seq = 0
         self._thread = None
         self.background = background
         self.cleanup = cleanup or self._cleanup
         self._prepared = set()
         self.validate = validate or self._validate
+
+    def has_pending_work(self) -> bool:
+        """Include enabled groups between workers, so interactive queues wait."""
+        with self._lock:
+            return bool(self._enabled or self._active)
 
     @staticmethod
     def _cleanup():
@@ -113,6 +158,9 @@ class BatchScheduler:
             if not manifest or not inspect_installation(manifest)['installed']:
                 raise ValueError('The selected concept image model is not installed. Complete AI setup before starting.')
             require_reference_adapter(manifest)
+        if meta['settings'].get('surface_finish'):
+            from genie3d_api.surfaces.finish import validate_request
+            validate_request(True,meta['settings'].get('cadfit',False),meta['settings'].get('surface_finish_options'))
         if meta['settings']['generate_texture']:
             from genie3d_api.fusion_capabilities import texture_requirements
             missing = texture_requirements()
@@ -147,7 +195,8 @@ class BatchScheduler:
                     self.store.state(identity, 'PAUSED', str(error))
                     raise ValueError(str(error)) from error
                 self.store.recover(identity, retry_failed=retry_failed)
-                requested = self._requested(meta)
+                stage = self.store.next_queued_phase(identity)
+                requested = self._requested(meta, stage=stage)
                 self.store.state(identity, 'RUNNING', workers=requested)
                 self._leases[identity] = lease
                 self._enabled.add(identity)
@@ -156,6 +205,58 @@ class BatchScheduler:
                 if self.background and (self._thread is None or not self._thread.is_alive()):
                     self._thread = threading.Thread(target=self._loop, daemon=True, name='batch-scheduler')
                     self._thread.start()
+                self._wake.set()
+            except BaseException:
+                self._enabled.discard(identity)
+                self._leases.pop(identity, None)
+                self._cancel.pop(identity, None)
+                lease.close()
+                raise
+
+    def generate_3d(self, identity: str, *, item_ids: list[str] | None = None,
+                    mode: str | None = None, workers: int | None = None,
+                    manual_override: bool | None = None, settings: dict | None = None) -> dict:
+        with self._lock:
+            if self._stop.is_set():
+                raise ValueError('The batch scheduler is stopping. Reopen the backend before starting 3D generation.')
+            if identity in self._enabled or any(key[0] == identity for key in self._active):
+                raise ValueError('This batch is already running.')
+            lease = GroupLease(self.store.folder(identity))
+            try:
+                meta = self.store.metadata(identity)
+                merged_settings = dict(meta['settings'])
+                if settings:
+                    normalized = dict(settings)
+                    if 'octree_resolution' in normalized and 'octree_res' not in normalized:
+                        normalized['octree_res'] = normalized.pop('octree_resolution')
+                    for key in ('steps', 'guidance', 'octree_res', 'generate_texture', 'cadfit',
+                                'surface_finish', 'surface_finish_options', 'concept_model'):
+                        if key in normalized and normalized[key] is not None:
+                            merged_settings[key] = normalized[key]
+                next_mode = mode or meta['mode']
+                next_override = meta['manual_override'] if manual_override is None else bool(manual_override)
+                next_workers = meta['requested_workers'] if workers is None else max(1, min(MAX_WORKERS, int(workers)))
+                candidate_meta = {**meta, 'settings': merged_settings, 'mode': next_mode,
+                                  'requested_workers': next_workers, 'manual_override': next_override}
+                try:
+                    self.validate(candidate_meta)
+                except Exception as error:
+                    self.store.state(identity, 'PAUSED', str(error))
+                    raise ValueError(str(error)) from error
+                self.store.update_metadata(identity, settings=merged_settings, mode=next_mode,
+                                           requested_workers=next_workers, manual_override=next_override)
+                self.store.queue_for_mesh(identity, item_ids)
+                requested = self._requested(candidate_meta, stage='mesh')
+                self.store.state(identity, 'RUNNING', '', workers=requested)
+                self._leases[identity] = lease
+                self._enabled.add(identity)
+                self._prepared.discard(identity)
+                self._cancel[identity] = threading.Event()
+                if self.background and (self._thread is None or not self._thread.is_alive()):
+                    self._thread = threading.Thread(target=self._loop, daemon=True, name='batch-scheduler')
+                    self._thread.start()
+                self._wake.set()
+                return self.store.summary(identity)
             except BaseException:
                 self._enabled.discard(identity)
                 self._leases.pop(identity, None)
@@ -171,29 +272,40 @@ class BatchScheduler:
             self._enabled.discard(identity)
             self._cancel.setdefault(identity, threading.Event()).set()
             with self.store.db(identity) as db:
-                db.execute("UPDATE items SET status='CANCELLED',progress=0 WHERE status='QUEUED'")
+                db.execute("UPDATE items SET status='CANCELLED',progress=0,stage='' WHERE status='QUEUED'")
             active = any(key[0] == identity for key in self._active)
             self.store.state(identity, 'CANCELLING' if active else 'CANCELLED')
             if not active:
                 self._release_group(identity)
+            self._wake.set()
 
     def _release_group(self, identity):
         lease = self._leases.pop(identity, None)
         if lease:
             lease.close()
 
-    def _requested(self, meta, snapshot=None):
+    def _requested(self, meta, snapshot=None, *, stage: str = 'full'):
         if meta['mode'] != 'parallel':
             return 1
         if meta['manual_override']:
-            return meta['requested_workers']
-        return capacity(meta['settings'], meta['input_kind'], snapshot or self.snapshot(), self.store.root / 'parallel-profiles.json')['recommended_workers']
+            return max(1, min(MAX_WORKERS, int(meta['requested_workers'])))
+        cap = capacity(meta['settings'], meta['input_kind'], snapshot or self.snapshot(),
+                       self.store.root / 'parallel-profiles.json', stage=stage)
+        estimated = int(cap['estimated_capacity'])
+        requested = int(meta.get('requested_workers') or 1)
+        upper = requested if requested > 1 else estimated
+        return max(1, min(MAX_WORKERS, upper, estimated))
 
     def _execute(self, identity, item, metadata, device, cancel):
         from genie3d_api.isolated_worker import run_isolated
         from genie3d_api.error_formatter import ReconstructionWorkerCrash
         last_log, last_progress = [0.0], [-1.0]
-        def update(value=None, message=None):
+        milestone_prefixes = (
+            'Starting', 'Preparing', 'Generating concept image', 'Generating image',
+            'Decoding image', 'Concept image ready', 'Isolating subject',
+            'Generating Hunyuan', 'Saving child project', 'Native worker crash',
+        )
+        def update(value=None, message=None, force_stage=False):
             now = time.monotonic()
             values = {}
             if value is not None:
@@ -201,16 +313,20 @@ class BatchScheduler:
                 if bounded > last_progress[0]:
                     values['progress'] = bounded
                     last_progress[0] = bounded
-            if message is not None and now - last_log[0] >= .4:
-                values['stage'] = str(message)[-320:]
-                last_log[0] = now
+            if message is not None:
+                text = str(message).strip()
+                if text and not text.startswith('Host memory telemetry:') and (force_stage or now - last_log[0] >= .4):
+                    values['stage'] = text[-320:]
+                    last_log[0] = now
             if values:
                 self.store.update_item(identity, item['id'], **values)
         def log(message):
             # Real diffusion output arrives between coarse stage callbacks.
-            # Log throttling must never suppress a distinct progress event.
-            match = re.search(r'(\d+)%', str(message)) if 'Diffusion' in str(message) else None
-            update(message=message, value=.44 + .35 * min(1, int(match[1]) / 100) if match else None)
+            # Log throttling must never suppress a distinct progress event or stage milestone.
+            text = str(message).strip()
+            match = re.search(r'(\d+)%', text) if 'Diffusion' in text else None
+            update(message=text, value=.44 + .35 * min(1, int(match[1]) / 100) if match else None,
+                   force_stage=text.startswith(milestone_prefixes))
         def check():
             if cancel.is_set() or self._stop.is_set():
                 raise BatchCancelled('Batch item cancelled. Resume restarts this item.')
@@ -241,7 +357,10 @@ class BatchScheduler:
                 identity, item_id = key
                 try:
                     result = future.result()
-                    self.store.update_item(identity, item_id, status='SUCCEEDED', result=result, progress=1, stage='Saved')
+                    if isinstance(result, dict) and result.get('phase') == 'concepts':
+                        self.store.update_item(identity, item_id, status='CONCEPT_READY', result=result, progress=1, stage='Concept image ready')
+                    else:
+                        self.store.update_item(identity, item_id, status='SUCCEEDED', result=result, progress=1, stage='Saved')
                 except BatchCancelled as error:
                     self.store.update_item(identity, item_id, status='CANCELLED', progress=0, error=str(error))
                 except Exception as error:
@@ -266,7 +385,8 @@ class BatchScheduler:
                 running = sum(k[0] == identity for k in self._active)
                 if not summary['counts'].get('QUEUED'):
                     if running == 0:
-                        self.store.state(identity, 'COMPLETED')
+                        final_status = 'AWAITING_3D' if summary['counts'].get('CONCEPT_READY') else 'COMPLETED'
+                        self.store.state(identity, final_status)
                         self._enabled.discard(identity)
                         self._release_group(identity)
                     continue
@@ -278,26 +398,47 @@ class BatchScheduler:
                 if running >= effective:
                     continue
                 if identity not in self._prepared:
-                    owner = f'batch-prepare-{identity}'
-                    if not self.hardware.acquire_exclusive(owner):
-                        self.store.state(identity, 'WAITING', 'Waiting for interactive generation to finish.')
-                        continue
-                    try:
-                        self.cleanup()
+                    if any(k[0] != identity for k in self._active):
+                        # Another batch worker already cleared in-process API models
+                        # and holds the shared hardware boundary; skip exclusive prep
+                        # so multi-GPU systems can admit and single-GPU systems report
+                        # the active-batch wait reason below.
                         self._prepared.add(identity)
-                    finally:
-                        self.hardware.release(owner)
-                ram, vram = resource_envelope(summary['settings'], summary['input_kind'])
+                    else:
+                        owner = f'batch-prepare-{identity}'
+                        if not self.hardware.acquire_exclusive(owner):
+                            other = any(not r.exclusive for r in self.hardware.reservations())
+                            wait_msg = 'Waiting for another active batch to finish.' if other else 'Waiting for interactive generation to finish.'
+                            if summary['message'] != wait_msg or summary['status'] != 'WAITING':
+                                self.store.state(identity, 'WAITING', wait_msg)
+                            continue
+                        try:
+                            self.cleanup()
+                            self._prepared.add(identity)
+                        finally:
+                            self.hardware.release(owner)
+                stage = self.store.next_queued_phase(identity)
+                ram, vram = resource_envelope(summary['settings'], summary['input_kind'], stage=stage)
+                sole_vram = sole_worker_vram(summary['settings'], summary['input_kind'], stage=stage)
                 snap = self.snapshot()
                 admitted = False
                 reason = 'Waiting for a CUDA GPU and sufficient free memory.'
                 for device in sorted(snap['devices'], key=lambda d: d['free_mb'], reverse=True):
-                    owner = f'batch-{identity}-{time.time_ns()}'
-                    admitted, reason = self.hardware.acquire_batch(owner, device['id'], ram, vram, snap, max_workers=MAX_WORKERS)
+                    self._owner_seq += 1
+                    owner = f'batch-{identity}-{self._owner_seq}'
+                    admitted, reason = self.hardware.acquire_batch(
+                        owner, device['id'], ram, vram, snap, max_workers=MAX_WORKERS, sole_vram_mb=sole_vram)
                     if admitted:
                         break
                 if not admitted:
-                    if summary['message'] != reason or summary['status'] != 'WAITING':
+                    other_active = next((k[0] for k in self._active if k[0] != identity), None)
+                    if other_active is not None:
+                        try:
+                            other_name = self.store.metadata(other_active).get('name') or 'another batch'
+                        except Exception:
+                            other_name = 'another batch'
+                        reason = f'Waiting for active batch "{other_name}" to finish.'
+                    if running == 0 and (summary['message'] != reason or summary['status'] != 'WAITING'):
                         self.store.state(identity, 'WAITING', reason)
                     continue
                 item = self.store.claim(identity)
@@ -307,10 +448,11 @@ class BatchScheduler:
                 self.store.state(identity, 'RUNNING', summary['message'] if 'reduced' in summary['message'] else '', workers=effective)
                 try:
                     future = self._pool.submit(self.execute, identity, item, summary, device['id'], self._cancel[identity])
+                    future.add_done_callback(lambda _: self._wake.set())
                     self._active[(identity, item['id'])] = (future, owner)
                 except BaseException:
                     self.hardware.release(owner)
-                    self.store.update_item(identity, item['id'], status='QUEUED')
+                    self.store.update_item(identity, item['id'], status='QUEUED', stage='')
                     raise
 
     def _loop(self):
@@ -324,10 +466,12 @@ class BatchScheduler:
                         self.store.state(identity, 'WAITING', f'Queue needs attention: {error}')
                     except Exception:
                         pass
-            self._stop.wait(.5)
+            self._wake.wait(.5)
+            self._wake.clear()
 
     def close(self):
         self._stop.set()
+        self._wake.set()
         for event in self._cancel.values():
             event.set()
         if self._thread:

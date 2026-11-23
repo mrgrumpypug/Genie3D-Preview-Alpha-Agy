@@ -1,0 +1,8 @@
+---
+description: User's standing host-RAM policy for all Genie3D development
+alwaysApply: true
+---
+
+Follow docs/agent/RAM_POLICY.md. Do not add arbitrary free-physical-RAM, commit-headroom or RAM-utilization guards that block, wait, abort, disable features or lower quality. Let OS virtual memory/paging and actual allocations govern execution.
+
+Reserve host RAM only for a specific known workload with a documented owner, justified amount, reason, lifetime and release condition. Historical "preserve the 2 GiB/768 MiB reserve" instructions are superseded. Keep passive telemetry, proper ownership/unload, streaming and actual OOM handling. GPU VRAM and independent correctness constraints are separate.

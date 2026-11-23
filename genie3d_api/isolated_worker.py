@@ -28,6 +28,11 @@ from genie3d_api.error_formatter import ReconstructionQualityError, Reconstructi
 
 PROTOCOL_PREFIX = "@@G3D@@"
 ALLOWED_TARGETS = {
+    "genie3d_api.surfaces.reconstruction:rebuild",
+    "genie3d_api.materials.reconstruction_worker:prepare_reference",
+    "genie3d_api.materials.reconstruction_worker:estimate",
+    "genie3d_api.materials.reconstruction_worker:paint_proposal",
+    "genie3d_api.materials.reconstruction_worker:region_mask",
     "genie3d_api.da3_reconstruction:reconstruct_to_mesh",
     "genie3d_api.fusion_pipeline:extract_da3_evidence_isolated",
     "genie3d_api.fusion_pipeline:generate_hunyuan_prior_isolated",
@@ -43,6 +48,8 @@ ALLOWED_TARGETS = {
     "genie3d_api.fusion_automatic:assemble_from_spec",
     "genie3d_api.fusion_automatic:rejoin_from_spec",
     "genie3d_api.isolated_worker:_selftest_target",
+    "genie3d_api.materials.uv_worker:unwrap",
+    "genie3d_api.materials.learned_worker:infer_reference",
     "genie3d_api.batch_worker:run_item",
 }
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,29 +60,12 @@ class IsolatedJobCancelled(RuntimeError):
 
 
 def _wait_for_memory(log, check_cancel, timeout_s=10.0):
-    """Allow completed-worker reclamation to settle before allocating again.
-
-    Waits gently for memory reclamation without hard-aborting candidate inference.
-    Software may utilize high or full memory when needed; OS paging handles headroom.
-    """
+    """Compatibility hook: collect released references and log, never wait on RAM."""
     import psutil
     gc.collect()
-    reserve = 1024 * 1024**2
-    deadline = time.monotonic() + timeout_s
-    announced = False
-    while True:
-        check_cancel()
-        available = psutil.virtual_memory().available
-        if available >= reserve:
-            log(f"Memory ready: {available / 1024**3:.2f} GiB system RAM available.")
-            return
-        if not announced:
-            log(f"Waiting for memory release: {available / 1024**3:.2f} GiB available. Settling previous worker resources...")
-            announced = True
-        if time.monotonic() >= deadline:
-            log(f"Proceeding under low memory: {available / 1024**3:.2f} GiB system RAM available. Allowing OS virtual memory/paging to manage allocation.")
-            return
-        time.sleep(.2)
+    check_cancel()
+    available = psutil.virtual_memory().available
+    log(f"Host RAM telemetry: {available / 1024**3:.2f} GiB available; OS paging manages allocations.")
 
 
 def _emit(kind: str, payload) -> None:
@@ -201,6 +191,14 @@ def run_isolated(
     }), encoding="utf-8")
 
     env = dict(os.environ)
+    if target.startswith('genie3d_api.materials.'):
+        # UV work is CPU-only; bound fresh-child library pools before imports.
+        for variable in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
+            env[variable] = '2'
+        env['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'
+        env['HF_HUB_OFFLINE'] = '1'
+        env['TRANSFORMERS_OFFLINE'] = '1'
+        env['TOKENIZERS_PARALLELISM'] = 'false'
     if cuda_device is not None:
         # Must be set before the child imports torch. It sees its assigned GPU
         # as cuda:0, preserving existing model adapters' device conventions.

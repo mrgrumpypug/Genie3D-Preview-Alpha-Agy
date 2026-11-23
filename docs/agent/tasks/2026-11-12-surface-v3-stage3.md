@@ -1,0 +1,31 @@
+# Surface v3 Stage 3 — bounded local correction proof
+
+- Status: complete — scoped local proof; coarse cases preserve
+- Updated: 2026-11-12, Europe/Prague
+- Owner: Codex /root, single writer
+- Goal: freeze comparison/tolerance profile; implement constrained cylinder-interior candidate and full-assembly decision validation, preserving hard locks/exterior/connectivity; report results, remaining stages and recommended next action.
+- Acceptance: source/config/graph/profile/candidate identities; no truth passed into correction; fixed transition collars and exact unchanged protected/exterior canonical positions; topology/orientation/degeneracy/intersection and Float32 export checks; known-truth per-region metrics; preserve/reject controls; legacy comparison arms and unchanged regressions. An unqualified or rejected candidate must not be called a successful correction.
+- Scope: new autocorrect.py and versioned candidate/decision receipt, behavior tests, frozen experiment profile and bounded CPU diagnostic/artifacts; narrow maintained docs. Keep GIG v1 preserve-only and source immutable. No production/editor/API/project integration, broad remeshing or model/app restart. No arbitrary host-RAM cutoff. Do not drop Stage2 hard risk protection to make a benchmark pass.
+- Owned: genie3d_api/surfaces/autocorrect.py, tests/test_surface_autocorrect.py, scripts/diagnostics/surface_v3_autocorrect_verify.py, docs/agent/SURFACE_V3_STAGE3_PROFILE.json, docs/agent/SURFACE_V3_STAGE3.md and this task. Shared docs/logs re-read before edits.
+- Baseline: dirty main retained; prior Stage2 ref e611aa2cf2f28630650c66373d94aee52e6b31a3. Required mandatory/shared/state/index/workflow/RAM policy/proposal and relevant source read. No narrower AGENTS.md found in owned areas; no overlapping active writer found.
+
+## Checkpoints
+
+- User authorizes Stage3. First inspect automatic graph eligibility and existing native full-mesh audit/legacy baselines. Freeze profile before correction/held-out measurements. If hard protection or quality gates block the planned proof, preserve and report the actual dependency rather than weaken protection or claim completion of unpassed acceptance.
+- Frozen profile checkpoint e2c766e7c189124abcfc197cf02db62d9c79feac. Two disclosed benchmark families: original64-ring/angular fixture with0.006extent normal noise; general triangle subdivision twice with0.0006extent noise. Original graph has only81unlocked vertices in959main-cylinder support, no eroded core. Protection retained; this is not evidence that the coarse case is fixed. Required overview packet fails131115/24000char budget; selective reads used.
+- Implemented source-only cylinder refit, alternative taper/ellipse checks, geodesic erosion/smooth collar, all graph hard locks, immutable candidate/parent/profile receipt and independent full-assembly qualification. Native canonical/Float32 audits, closed connected manifold/orientation checks and conservative nonincident triangle-distance-minus-motion clearance protect whole linear paths; floating-point scoped, not exact solids certification.
+- Development-only artifact surface-v3-stage3-development-20261112-a completed57.385s: both original cases preserve (no core); both dense cases pass local truth/structural gates with78.39/78.46percent core error reduction. Preliminary14unit tests PASS11.583s. Added annotated-relief control; combined109test suite session16636 running. Full frozen held-out/legacy-comparison run session43916 running in surface-v3-stage3-20261112-final-a. No full final acceptance claim yet. New decision receipt/explicit prior rejection guard are in final-run code; development artifact is preliminary.
+
+## Validation
+
+Final combined109tests PASS57.678s, including15new correction/control checks and94existing graph/analysis/surface/RAM checks. Frozen full run surface-v3-stage3-20261112-final-a PASS6eligible dense cases including4held-outs; originalcoarse2preserve, no core. Core error reduction78.199–78.742percent, maximum radius error0.07954percent/axis0.005983degrees,18native audits pass,104706clearance pairs without inconclusive pairs, exact canonical protected/exterior/connectivity and measured Float32 exterior preservation. Candidate/qualifier never receive clean truth; independent diagnostic evaluation receives it. No protected positions or baseline gates relaxed, no graphv1 semantics changed.
+
+Full run369.420s/762904576bytes sampled owned-tree RSS, zero reserve, minimum observed host availability1966170112bytes. Original43v2full baseline times out at120s; original20261107completes unqualified. Common finite samples show legacy whole-source distance can be lower while changing exterior; no general superiority claim. Final main-run code hashes match workspace.
+
+Read-only review completes4development comparisons at surface-v3-stage3-review-20261112-a. Matched full-triangle source/candidate/displacement and proof histogram/motion plots visually inspected. Review retains no-score missing mesh outcomes and finite common-region surface distances for available baselines. Source/test/driver AST and frozen profile unchanged-vs-e2checkpoint PASS. Implementation checkpoint98413d6a6b6a781fb0e1517617579d8f7838ae1a preserved shared HEAD/index. Final docs/outline updated; context/link/final checkpoint pending.
+
+Final58owned-document links/whitespace, source AST and experiment/review/decision asset hash checks PASS. Context check exits1 for240broad existing/intentional fingerprints/stale generated index only; no other errors/no refresh. No frontend/native source change, so no new app build/interaction acceptance was run. Final named source/docs checkpoint refs/autosave/surface-v3-stage3-20261112 preserves the implementation/report/outline; final hash and unchanged shared HEAD/index receipt at output/verification/surface-v3-stage3-20261112-checkpoint/final-checkpoint.json.
+
+## Recovery / next action
+
+All authorized Stage3 implementation, scoped proof, report and updated outline complete; all owned test/experiment/native/legacy/review processes finished. Recommended next Stage4 frozen panda source/cameras/protection/measurement fixture. Keep coarse analysis-scale eligibility issue separate; never remove hard locks to obtain a pass. No pending approval or user-app operation.

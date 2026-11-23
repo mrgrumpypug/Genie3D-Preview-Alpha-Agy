@@ -2,7 +2,12 @@ import { useDevStore } from '../store/useDevStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { RefObject } from 'react';
 import { GeometrySettingsControls } from './GeometrySettingsControls';
+import { SettingsTipIcon } from './SettingsTipPopup';
 import type { useGenerationSettings } from './useGenerationSettings';
+import { useMaterialCapabilities } from './useMaterialCapabilities';
+import { materialReadiness } from './materialReadiness';
+import { SemanticMaterialsToggle } from './SemanticMaterialsToggle';
+import { SurfaceFinishToggle } from '../features/surfaces/SurfaceFinishToggle';
 
 interface Props {
   settings: ReturnType<typeof useGenerationSettings>;
@@ -20,7 +25,9 @@ const getSliderBg = (val: number, min: number, max: number) => {
 
 export function GenerationSettingsControls({ settings, optionsSectionRef, adjustScrollToFit, checkScroll, handleToggleMeshUpscale, handleToggleBasRelief, showWarning }: Props) {
   const legacyGeneration = useDevStore(state => state.legacyGeneration);
-  const { rememberSettings, setRememberSettings, generateTexture, setGenerateTex, modelVersion, setModelVersion, basRelief, basReliefScale, setBasReliefScale, enhancementMode, setEnhancementMode, integrationMethod, setIntegrationMethod, wkLambda, setWkLambda, wkMu, setWkMu, meshUpscale, meshUpscaleLevel, setMeshUpscaleLevel, autoDisplacement, setAutoDisplacement } = settings;
+  const { capabilities, failed } = useMaterialCapabilities();
+  const pbrReadiness = materialReadiness(capabilities?.advanced_pbr, failed);
+  const { rememberSettings, setRememberSettings, generateTexture, setGenerateTex, advancedPbr, setAdvancedPbr, semanticMaterials, setSemanticMaterials, modelVersion, setModelVersion, basRelief, basReliefScale, setBasReliefScale, enhancementMode, setEnhancementMode, integrationMethod, setIntegrationMethod, wkLambda, setWkLambda, wkMu, setWkMu, meshUpscale, meshUpscaleLevel, setMeshUpscaleLevel, autoDisplacement, setAutoDisplacement } = settings;
   return <>
               {/* 3D Generation Settings (Title & Controls) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 }}>
@@ -93,7 +100,6 @@ export function GenerationSettingsControls({ settings, optionsSectionRef, adjust
                 </div>
               )}
 
-              <div style={{ height: 1, background: 'var(--border)', flexShrink: 0 }} />
 
               <div ref={optionsSectionRef} data-section="3d-options" style={{ flexShrink: 0 }}>
                 <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: 10 }}>3D Options</div>
@@ -108,6 +114,38 @@ export function GenerationSettingsControls({ settings, optionsSectionRef, adjust
                   </div>
                 </label>
 
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Advanced PBR"
+                    aria-checked={advancedPbr}
+                    title={pbrReadiness.description}
+                    disabled={!advancedPbr && !pbrReadiness.ready}
+                    onClick={() => setAdvancedPbr(value => !value)}
+                    style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', padding: 0, border: 0, background: 'transparent', textAlign: 'left', font: 'inherit', flex: 1 }}
+                  >
+                    <div aria-hidden="true" style={{ width: 40, height: 22, borderRadius: 11, background: advancedPbr ? 'var(--blue-500)' : 'var(--border)', position: 'relative', transition: 'background 0.2s', flexShrink: 0, boxShadow: advancedPbr ? 'var(--glow-blue)' : 'none', pointerEvents: 'none' }}>
+                      <div style={{ position: 'absolute', top: 3, left: advancedPbr ? 21 : 3, width: 16, height: 16, borderRadius: '50%', background: 'white', transition: 'left 0.2s' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 500, color: advancedPbr ? 'var(--blue-300)' : 'var(--text-muted)' }}>Advanced PBR</div>
+                      <div role="status" style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>SUPRA-Tex · {pbrReadiness.label}</div>
+                    </div>
+                  </button>
+                  <SettingsTipIcon tipKey="advanced-pbr" />
+                </div>
+
+                <SemanticMaterialsToggle checked={semanticMaterials} onChange={() => setSemanticMaterials(value => !value)}
+                  capability={capabilities?.semantic_materials} failed={failed} />
+
+                <label data-unused-spacer style={{ display: 'none' }}>
+                  <div>
+                  </div>
+                </label>
+
+                <SurfaceFinishToggle checked={settings.surfaceFinish} onChange={settings.setSurfaceFinish}
+                  options={settings.surfaceOptions} onOptions={settings.setSurfaceOptions} />
                 <button type="button" role="switch" aria-label="CADFit" aria-checked={settings.cadfit}
                   title="Fit geometric structure on closed meshes. Requires 2 GiB free RAM; rejected fits retain the original."
                   onClick={() => settings.setCadfit(value => !value)}

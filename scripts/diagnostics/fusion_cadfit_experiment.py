@@ -17,7 +17,7 @@ if __name__ == '__main__':
     parser.add_argument('--output', required=True)
     parser.add_argument('--timeout', type=int, default=600)
     parser.add_argument('--resume-from', help='Prior experiment with matching input, revision and completed analysis')
-    parser.add_argument('--reserve-mib', type=int, default=2048)
+    parser.add_argument('--reserve-mib', type=int, default=0, help='Deprecated compatibility option; host RAM does not gate execution')
     parser.add_argument('--source', default='output/experiments/cadfit-source')
     parser.add_argument('--python', default='output/experiments/cadfit-runtime/Scripts/python.exe')
     args = parser.parse_args()
@@ -27,11 +27,8 @@ if __name__ == '__main__':
     log_path = output.with_suffix('.log')
     log_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
-    if args.reserve_mib < 1024:
-        raise SystemExit('Retain at least 1024 MiB system RAM for this experiment.')
     def memory_guard():
-        if psutil.virtual_memory().available < args.reserve_mib*1024**2:
-            raise RuntimeError('CADFit stopped: system RAM reserve reached; originals and intermediate files retained.')
+        """Compatibility callback; no arbitrary host-RAM cutoff."""
     memory_guard()
     monitor = ResourceMonitor().start()
     with log_path.open('w', encoding='utf-8') as stream:
@@ -61,5 +58,5 @@ if __name__ == '__main__':
             output.mkdir(parents=True, exist_ok=True)
             report_path = output/'experiment.json'
             report = json.loads(report_path.read_text()) if report_path.exists() else {}
-            report.update(parent_resources=resources, system_reserve_mib=args.reserve_mib)
+            report.update(parent_resources=resources, system_reserve_mib=0)
             report_path.write_text(json.dumps(report, indent=2), encoding='utf-8')

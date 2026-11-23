@@ -51,8 +51,6 @@ def cut_cells(spec_path,*,log=lambda m:None,progress=lambda v:None,check_cancel=
     before_faces=[]
     for i,item in enumerate(candidates):
         check_cancel()
-        if psutil.virtual_memory().available<768*1024**2:
-            raise ReconstructionResourceError('Region cuts stopped at the RAM reserve; sources retained.')
         if Path(item['path']).name!=item['path']: raise ValueError('Invalid source asset')
         mesh=trimesh.load(folder/item['path'],force='mesh',process=False)
         if not mesh.is_watertight:

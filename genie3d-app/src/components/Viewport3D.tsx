@@ -1,3 +1,5 @@
+import { useStageNavigation } from '../features/navigation/store';
+import { companionWorkspace } from '../features/phone/workspaceDesktop';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, Grid, Center } from '@react-three/drei';
@@ -9,9 +11,9 @@ import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import { motion, AnimatePresence } from 'framer-motion';
-import { invoke } from '@tauri-apps/api/core';
 import { EraserController } from '../features/sculpting/core/EraserController';
 import { validateWatertightTopology } from '../features/sculpting/utils/WatertightValidator';
+import { denseViewportPolicy, validateTopologyAsync } from '../features/sculpting/utils/topologyAsync';
 import { useDevStore } from '../store/useDevStore';
 import { FluidEraser } from '../features/sculpting/components/FluidEraser';
 import { SceneHistory } from '../features/sculpting/core/SceneHistory';
@@ -19,22 +21,33 @@ import { MeshSelection } from '../features/sculpting/components/MeshSelection';
 import type { MeshSelectionHandle, SelectionState } from '../features/sculpting/components/MeshSelection';
 import type { SelectionMode, SelectionTool } from '../features/sculpting/core/selectionVolume';
 import { useProjectStore } from '../store/useProjectStore';
+import { runProjectNavigation, useProjectExplorer, useProjectNavigationGuard } from '../store/useProjectExplorer';
+import { ProjectExplorerToggle } from './ProjectExplorer';
 import { useToolStore } from '../store/useToolStore';
 import { ToolRail, ToolOptionsBar } from './ToolRail';
-import { GenerationHistoryRail } from './GenerationHistoryRail';
+import { GenerationHistoryRail, type HistoryPreview } from './GenerationHistoryRail';
+import { ReferenceGenerationVisualizer } from './ReferenceGenerationVisualizer';
+import { BATCH_API, type BatchGroup } from '../features/batch/batchApi';
+import { batchItemHasPreview, batchItemStatusLabel, batchWaitingMessage, selectActiveBatchJob } from '../features/batch/batchReviewModel';
 import { captureMeshPreview } from './meshPreview';
 import { disposeScene } from './disposeScene';
+import { hasModelAppearance } from './modelAppearance';
+import { MaterialEditor } from '../features/materials/MaterialEditor';
+import { surfaceDocumentOf, calibrationMeters } from '../features/surfaces/portability';
+import type { MaterialSurfaceHit } from '../features/materials/materialClient';
 import { ClaySculptIcon, SmoothIcon, EraserIcon, BoxSelectIcon, BrushSelectIcon, LassoIcon } from './icons/ToolIcons';
 
-const isTauri = () => typeof window !== 'undefined' && !!(window as any).__TAURI_INTERNALS__;
+
+const SurfaceEditor = React.lazy(() => import('../features/surfaces/SurfaceEditor'));
 
 export interface SculptRef {
+  flushEdits: () => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
   selectionAction: (action: 'clear' | 'delete' | 'split') => void;
-  exportMesh: (format: 'glb' | 'obj' | 'stl') => Promise<Blob>;
+  exportMesh: (format: 'glb' | 'obj' | 'stl', sourceFrame?: boolean) => Promise<Blob>;
   rotateGeometry: (axis: 'x' | 'y' | 'z', degrees: number) => void;
   autoLevel: () => boolean;
   resetOrientation: () => void;
@@ -43,6 +56,7 @@ export interface SculptRef {
 export type SculptTool = 'none' | 'clay' | 'smooth' | 'delete';
 
 interface ModelProps {
+  onMaterialPaint?: ((hit: MaterialSurfaceHit) => void) | null;
   url: string;
   meshId?: string | null;
   showTexture: boolean;
@@ -57,6 +71,9 @@ interface ModelProps {
   selectionRadius: number;
   onSelectionState: (state: SelectionState) => void;
   onFloorChange?: (floorY: number) => void;
+  onDensityChange?: (triangles: number) => void;
+  onAppearanceChange?: (available: boolean) => void;
+  onSurfaceChange?: (available: boolean) => void;
 }
 
 const Model = React.forwardRef<SculptRef, ModelProps>(({
@@ -69,7 +86,8 @@ const Model = React.forwardRef<SculptRef, ModelProps>(({
   brushStrength,
   onHistoryChange,
   autoRotate = true,
-  selectionTool, selectionMode, selectionRadius, onSelectionState, onFloorChange,
+  selectionTool, selectionMode, selectionRadius, onSelectionState, onFloorChange, onDensityChange, onAppearanceChange, onSurfaceChange,
+  onMaterialPaint,
 }, ref) => {
   const [scene, setScene] = useState<THREE.Group | null>(null);
   const { camera, gl, get } = useThree();
@@ -81,7 +99,7 @@ const Model = React.forwardRef<SculptRef, ModelProps>(({
   const sceneHistory = useRef(new SceneHistory());
   const selectionRef = useRef<MeshSelectionHandle>(null);
   const textureMaps = useRef(new WeakMap<THREE.Material, THREE.Texture | null>());
-  const originalProps = useRef(new WeakMap<THREE.Material, { color: THREE.Color; roughness: number; metalness: number; vertexColors?: boolean; emissive?: THREE.Color }>());
+  const originalProps = useRef(new WeakMap<THREE.Material, { color: THREE.Color; roughness: number; metalness: number; vertexColors?: boolean; emissive?: THREE.Color; opacity?: number; transparent?: boolean; depthWrite?: boolean }>());
   const initialPositionsRef = useRef<Float32Array | null>(null);
 
 
@@ -130,7 +148,8 @@ const Model = React.forwardRef<SculptRef, ModelProps>(({
   const restoreHistory = (direction: 'undo' | 'redo') => {
     if (!scene || useDevStore.getState().fluidBusy || isDragging.current || isFinalizing.current) return;
     selectionRef.current?.clear();
-    sceneHistory.current[direction](scene);
+    if (!sceneHistory.current[direction](scene)) return;
+    useProjectStore.getState().recordSculptEdit(0);
     let selected: THREE.Mesh | null = null;
     scene.traverse(o => { if (!selected && o instanceof THREE.Mesh && o.geometry.getAttribute('position')?.count) selected = o; });
     if (selected) { meshRef.current = null; selectMesh(selected); }
@@ -154,6 +173,7 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
   const handleAutoLevel = useCallback((): boolean => {
     const mesh = meshRef.current;
     if (!mesh || !scene) return false;
+    if (surfaceDocumentOf(scene)) return false;
     const geom = mesh.geometry as THREE.BufferGeometry;
     const posAttr = geom.getAttribute('position');
     if (!posAttr || posAttr.count < 4) return false;
@@ -210,7 +230,7 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
       geom.computeBoundingBox();
       rebuildNeighbors();
       regroundScene(scene);
-      sceneHistory.current.record(scene);
+      if (sceneHistory.current.record(scene)) useProjectStore.getState().recordSculptEdit(0);
       onHistoryChange();
       return true;
     } catch (err) {
@@ -222,6 +242,7 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
   const handleRotateGeometry = useCallback((axis: 'x' | 'y' | 'z', degrees: number) => {
     const mesh = meshRef.current;
     if (!mesh || !scene) return;
+    if (surfaceDocumentOf(scene)) return;
     const geom = mesh.geometry as THREE.BufferGeometry;
     const rad = THREE.MathUtils.degToRad(degrees);
     const axisVec = axis === 'x' ? new THREE.Vector3(1, 0, 0) : axis === 'y' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
@@ -231,13 +252,14 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
     geom.computeBoundingBox();
     rebuildNeighbors();
     regroundScene(scene);
-    sceneHistory.current.record(scene);
+    if (sceneHistory.current.record(scene)) useProjectStore.getState().recordSculptEdit(0);
     onHistoryChange();
   }, [scene, regroundScene, rebuildNeighbors, onHistoryChange]);
 
   const handleResetOrientation = useCallback(() => {
     const mesh = meshRef.current;
     if (!mesh || !scene || !initialPositionsRef.current) return;
+    if (surfaceDocumentOf(scene)) return;
     const geom = mesh.geometry as THREE.BufferGeometry;
     const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
     if (!posAttr) return;
@@ -247,12 +269,19 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
     geom.computeBoundingBox();
     rebuildNeighbors();
     regroundScene(scene);
-    sceneHistory.current.record(scene);
+    if (sceneHistory.current.record(scene)) useProjectStore.getState().recordSculptEdit(0);
     onHistoryChange();
   }, [scene, regroundScene, rebuildNeighbors, onHistoryChange]);
 
     React.useImperativeHandle(ref, () => ({
-    selectionAction: action => action === 'clear' ? selectionRef.current?.clear() : selectionRef.current?.apply(action),
+    selectionAction: action => {
+      if (scene && surfaceDocumentOf(scene) && action !== 'clear') return;
+      action === 'clear' ? selectionRef.current?.clear() : selectionRef.current?.apply(action);
+    },
+    flushEdits: () => {
+      if (isDragging.current || isFinalizing.current || useDevStore.getState().fluidBusy) throw new Error('Finish the mesh operation before continuing.');
+      if (scene && sceneHistory.current.record(scene)) { useProjectStore.getState().recordSculptEdit(0); onHistoryChange(); }
+    },
     undo: () => restoreHistory('undo'),
     redo: () => restoreHistory('redo'),
     get canUndo() { return !useDevStore.getState().fluidBusy && !isDragging.current && !isFinalizing.current && sceneHistory.current.canUndo; },
@@ -260,10 +289,27 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
     rotateGeometry: (axis, degrees) => handleRotateGeometry(axis, degrees),
     autoLevel: () => handleAutoLevel(),
     resetOrientation: () => handleResetOrientation(),
-    exportMesh: async (format) => {
+    exportMesh: async (format, sourceFrame = false) => {
       if (!scene) throw new Error("Scene not loaded");
       if (useDevStore.getState().fluidBusy || isDragging.current || isFinalizing.current) throw new Error('Finish or cancel the current stroke before exporting.');
       const exportScene = scene.clone(true);
+      let portableMaterials = false;
+      let portableSurfaces = false;
+      exportScene.traverse(object => { if (object.userData.genie_material_reconstruction) portableMaterials = true; });
+      exportScene.traverse(object => { if (object.userData.genie_surface) portableSurfaces = true; });
+      if (sourceFrame || portableSurfaces || (format === 'glb' && portableMaterials)) {
+        // Viewer centering/fit is presentation. Material cameras, region masks
+        // and brush correspondence stay in the source asset's coordinate frame.
+        exportScene.position.set(0, 0, 0);
+        exportScene.scale.setScalar(1);
+        exportScene.updateMatrixWorld(true);
+      }
+      if (format !== 'glb' && portableSurfaces) {
+        const physicalScale = calibrationMeters(surfaceDocumentOf(exportScene));
+        // STL/OBJ have no portable measurement metadata; bake millimetres.
+        exportScene.scale.multiplyScalar(physicalScale * 1000);
+        exportScene.updateMatrixWorld(true);
+      }
       const exportMaterials: THREE.Material[] = [];
       const exportGeometries: THREE.BufferGeometry[] = [];
       exportScene.traverse(object => {
@@ -272,6 +318,17 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
         const cloneMaterial = (material: THREE.Material) => {
           const cloned = material.clone();
           if ('map' in cloned && textureMaps.current.has(material)) (cloned as THREE.MeshStandardMaterial).map = textureMaps.current.get(material)!;
+          const original = originalProps.current.get(material);
+          if (original && cloned instanceof THREE.MeshStandardMaterial) {
+            cloned.color.copy(original.color);
+            cloned.roughness = original.roughness;
+            cloned.metalness = original.metalness;
+            if (original.vertexColors !== undefined) cloned.vertexColors = original.vertexColors;
+            if (original.emissive) cloned.emissive.copy(original.emissive);
+            if (original.opacity !== undefined) cloned.opacity = original.opacity;
+            if (original.transparent !== undefined) cloned.transparent = original.transparent;
+            if (original.depthWrite !== undefined) cloned.depthWrite = original.depthWrite;
+          }
           if ('wireframe' in cloned) (cloned as THREE.MeshStandardMaterial).wireframe = false;
           exportMaterials.push(cloned); return cloned;
         };
@@ -300,6 +357,8 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
   useEffect(() => {
     let cancelled = false;
     let ownedScene: THREE.Group | undefined;
+    let loadRafId: number | null = null;
+    const topologyChecks: (() => void)[] = [];
     const loader = new GLTFLoader();
     loader.load(
       url,
@@ -307,6 +366,16 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
         if (cancelled) { disposeScene(gltf.scene); return; }
         const root = gltf.scene;
         ownedScene = root;
+        let editableSurface = false;
+        root.traverse(object => { if (object.userData.genie_surface) editableSurface = true; });
+        onSurfaceChange?.(editableSurface);
+        onAppearanceChange?.(hasModelAppearance(root));
+        let triangleCount = 0;
+        root.traverse(object => {
+          if (object instanceof THREE.Mesh) triangleCount += Math.floor((object.geometry.index?.count
+            ?? object.geometry.getAttribute('position')?.count ?? 0) / 3);
+        });
+        onDensityChange?.(triangleCount);
         const box    = new THREE.Box3().setFromObject(root);
         const centre = box.getCenter(new THREE.Vector3());
         const size   = box.getSize(new THREE.Vector3());
@@ -335,26 +404,38 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
               initialPositionsRef.current = new Float32Array(geom.attributes.position.array);
             }
             if (geom.index && geom.attributes.position) {
-              const initIndices = new Uint32Array(geom.index.array);
               onHistoryChange();
-
-              const initReport = validateWatertightTopology(geom);
-              useDevStore.getState().setMetrics({
-                triangleCount: initReport.triangleCount,
-                vertexCount: initReport.vertexCount,
-                isManifold: initReport.isManifold,
-                hasHoles: initReport.openEdgesCount > 0,
-                openEdgesCount: initReport.openEdgesCount,
-                duplicateEdgesCount: initReport.duplicateEdgesCount,
-              });
-
-              // Editing adjacency is allocated only when Smooth is used.
-              if (isTauri()) {
-                invoke('init_mesh', {
-                  positions: Array.from(geom.attributes.position.array),
-                  indices: Array.from(initIndices)
-                }).catch(console.error);
+              const publish = (report: ReturnType<typeof validateWatertightTopology>) => {
+                if (!cancelled && child.geometry === geom) useDevStore.getState().setMetrics({
+                  ...report, hasHoles: report.openEdgesCount > 0,
+                });
+              };
+              if (denseViewportPolicy(triangleCount).dense) {
+                useDevStore.getState().setMetrics({ validation: 'checking', triangleCount,
+                  vertexCount: geom.attributes.position.count });
+                const position = geom.getAttribute('position');
+                const version = 'version' in position ? position.version : position.data.version;
+                const indexVersion = geom.index.version;
+                try {
+                  topologyChecks.push(validateTopologyAsync(geom, report => {
+                    const currentVersion = 'version' in position ? position.version : position.data.version;
+                    if (geom.getAttribute('position') === position && currentVersion === version
+                      && geom.index?.version === indexVersion) publish(report);
+                  }, message => {
+                    if (!cancelled && child.geometry === geom) {
+                      useDevStore.getState().setMetrics({ validation: 'inconclusive' });
+                      console.warn(message);
+                    }
+                  }));
+                } catch (error) {
+                  useDevStore.getState().setMetrics({ validation: 'inconclusive' });
+                  console.warn('Background topology check unavailable:', error);
+                }
+              } else {
+                publish(validateWatertightTopology(geom));
               }
+              // No eager native mirror: all active sculpt engines own their data.
+              // Serializing millions of numbers into unused Rust state blocked load.
             }
 
             // Ensure DoubleSide on all meshes so raycasting and thin geometry are 100% responsive
@@ -369,7 +450,8 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
         });
 
         sceneHistory.current.record(root);
-        if (meshId && !useProjectStore.getState().meshVersions.find(mesh => mesh.id === meshId)?.previewUrl) {
+        // Refresh on load so older previews with baked-in dark backgrounds are replaced.
+        if (meshId) {
           try { useProjectStore.getState().updateMeshPreview(meshId, captureMeshPreview(gl, root)); }
           catch (error) { console.warn('Mesh thumbnail unavailable:', error); }
         }
@@ -393,12 +475,19 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
         controls?.update();
         (camera as THREE.PerspectiveCamera).near = 0.01;
         camera.updateProjectionMatrix?.();
+        get().invalidate();
+        loadRafId = window.requestAnimationFrame(() => {
+          loadRafId = null;
+          if (!cancelled) get().invalidate();
+        });
       },
       undefined,
       (err) => console.error('GLB load error:', err)
     );
     return () => {
       cancelled = true;
+      if (loadRafId !== null) window.cancelAnimationFrame(loadRafId);
+      topologyChecks.forEach(stop => stop());
       sceneHistory.current.dispose();
       eraserControllerRef.current?.dispose(); eraserControllerRef.current = null;
       meshRef.current = null;
@@ -416,7 +505,7 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
       initialPositionsRef.current = null;
       neighborMap.current = [];
     };
-  }, [url, meshId, onHistoryChange, camera, gl, get]);
+  }, [url, meshId, onHistoryChange, onDensityChange, onAppearanceChange, camera, gl, get]);
 
   // Display-only shading changes only when the model or toggle changes. Doing
   // this in useFrame made every render traverse dense imported scenes.
@@ -436,6 +525,9 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
               metalness: std.metalness ?? 0.05,
               vertexColors: (std as any).vertexColors,
               emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+              opacity: std.opacity ?? 1,
+              transparent: std.transparent ?? false,
+              depthWrite: std.depthWrite ?? true,
             });
           }
           const orig = originalProps.current.get(material)!;
@@ -449,10 +541,15 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
               std.needsUpdate = true;
             }
 
-            if (desiredMap) {
+            const hasSemanticSlot = typeof std.name === 'string' && std.name.startsWith('Mat_');
+            const isTransparentOrig = (orig.transparent ?? false) || (orig.opacity ?? 1) < 0.99;
+            if (showTexture && (desiredMap || hasSemanticSlot || orig.vertexColors || isTransparentOrig)) {
               std.color.copy(orig.color);
               std.roughness = orig.roughness;
               std.metalness = orig.metalness;
+              std.opacity = orig.opacity ?? 1;
+              std.transparent = orig.transparent ?? ((orig.opacity ?? 1) < 0.99);
+              std.depthWrite = orig.depthWrite ?? !std.transparent;
               if (orig.vertexColors !== undefined) (std as any).vertexColors = orig.vertexColors;
               if (std.emissive && orig.emissive) std.emissive.copy(orig.emissive);
               std.needsUpdate = true;
@@ -461,6 +558,9 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
               std.color.set('#9ca3af');
               std.roughness = 0.65;
               std.metalness = 0.05;
+              std.opacity = 1;
+              std.transparent = false;
+              std.depthWrite = true;
               (std as any).vertexColors = false;
               if (std.emissive) std.emissive.set(0x000000);
               std.needsUpdate = true;
@@ -470,6 +570,9 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
             std.color.set('#9ca3af');
             std.roughness = 0.65;
             std.metalness = 0.05;
+            std.opacity = 1;
+            std.transparent = false;
+            std.depthWrite = true;
             (std as any).vertexColors = false;
             if (std.emissive) std.emissive.set(0x000000);
             std.needsUpdate = true;
@@ -477,7 +580,8 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
         }
       }
     });
-  }, [scene, showTexture, wireframe]);
+    get().invalidate();
+  }, [scene, showTexture, wireframe, get]);
 
   // ── 1. Clay Carve: Carves / depresses surface inward without creating holes ──
   const clayCarveAt = useCallback((worldPoint: THREE.Vector3, localNormalHint?: THREE.Vector3 | null) => {
@@ -734,12 +838,8 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
     if (!geom.attributes.position) return;
     
     geom.computeVertexNormals();
-    const currentPositions = new Float32Array(geom.attributes.position.array);
-    const currentIndices = geom.index
-      ? new Uint32Array(geom.index.array)
-      : new Uint32Array(Array.from({ length: geom.attributes.position.count }, (_, i) => i));
 
-    if (scene) sceneHistory.current.record(scene);
+    if (!scene || !sceneHistory.current.record(scene)) return;
     rebuildNeighbors();
     onHistoryChange();
     useProjectStore.getState().recordSculptEdit();
@@ -754,9 +854,6 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
       duplicateEdgesCount: report.duplicateEdgesCount,
     });
 
-    if (isTauri()) {
-      invoke('init_mesh', { positions: Array.from(currentPositions), indices: Array.from(currentIndices) }).catch(console.error);
-    }
   }, [onHistoryChange, rebuildNeighbors, scene]);
 
   // Robust front-facing raycast picker: guarantees ray hits front-facing visible surfaces, never interior backfaces
@@ -778,6 +875,17 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
   }, []);
 
   const handlePointerDown = (e: any) => {
+    if (onMaterialPaint && e.button === 0) {
+      const hit = getFrontIntersection(e);
+      if (hit?.object instanceof THREE.Mesh && hit.faceIndex != null) {
+        e.stopPropagation();
+        const point = hit.object.worldToLocal(hit.point.clone());
+        hit.object.geometry.computeBoundingBox();
+        const size = hit.object.geometry.boundingBox!.getSize(new THREE.Vector3());
+        onMaterialPaint({ face: hit.faceIndex, position: point.toArray(), extent: Math.max(size.x, size.y, size.z) });
+      }
+      return;
+    }
     if (isFinalizing.current) return;
     if ((fluidEnabled && sculptMode === 'delete') || useDevStore.getState().fluidBusy) return;
     if (sculptMode === 'none') return;
@@ -807,6 +915,10 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
   };
 
   const handlePointerMove = (e: any) => {
+    if (onMaterialPaint) {
+      if (e.buttons === 1) handlePointerDown({ ...e, button: 0, stopPropagation: () => e.stopPropagation() });
+      return;
+    }
     if ((fluidEnabled && sculptMode === 'delete') || useDevStore.getState().fluidBusy) return;
     if (sculptMode === 'none') return;
     e.stopPropagation();
@@ -917,8 +1029,8 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
       <FluidEraser model={scene} enabled={fluidEnabled && sculptMode === 'delete'} selectMesh={selectMesh} commit={finishStroke} />
       <primitive 
         object={scene} 
-        onPointerDown={needsLegacyMeshPicking ? handlePointerDown : undefined}
-        onPointerMove={needsLegacyMeshPicking ? handlePointerMove : undefined}
+        onPointerDown={needsLegacyMeshPicking || onMaterialPaint ? handlePointerDown : undefined}
+        onPointerMove={needsLegacyMeshPicking || onMaterialPaint ? handlePointerMove : undefined}
       />
     </group>
   );
@@ -926,14 +1038,17 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
 
 // ── Main Viewport component ──────────────────────────────────────
 interface Viewport3DProps {
-  glbUrl: string;
+  glbUrl?: string;
   jobId: string;
   hasTexture?: boolean;
   originalFileName?: string;
   onStartNew?: () => void;
-  onBack?: () => void;
   isGenerating?: boolean;
   onRegenerate?: (sourceId: string) => Promise<void>;
+  batchGroup?: BatchGroup | null;
+  batchActiveItemId?: string | null;
+  onSelectBatchItem?: (itemId: string) => void;
+  onOpenBatchReferences?: () => void;
 }
 
 function ZoomTracker({ 
@@ -979,7 +1094,7 @@ function ModelSkoochGroup({
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const rightVec = useRef(new THREE.Vector3());
-  const { viewport, size, camera } = useThree();
+  const { viewport, size, camera, invalidate } = useThree();
 
   useFrame((_, delta) => {
     if (!groupRef.current) return;
@@ -1034,12 +1149,105 @@ function ModelSkoochGroup({
     const currentScale = groupRef.current.scale.x;
     const nextScale = THREE.MathUtils.damp(currentScale, targetScale, 8, delta);
     groupRef.current.scale.setScalar(nextScale);
+    // Demand rendering still needs frames while the hub shift settles.
+    if (Math.abs(groupRef.current.position.x - targetX) + Math.abs(groupRef.current.position.y - targetY)
+      + Math.abs(groupRef.current.position.z - targetZ) + Math.abs(nextScale - targetScale) > 0.0001) invalidate();
   });
 
   return <group ref={groupRef}>{children}</group>;
 }
 
-export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, hasTexture = false, originalFileName: _originalFileName, onBack, onStartNew: _onStartNew, isGenerating = false, onRegenerate }) => {
+const VIEWPORT_STUDIO_BACKGROUND = 'radial-gradient(ellipse at center, #0a0a18 0%, #050508 100%)';
+
+function StudioLightingFallback({ floorY = -1 }: { floorY?: number }) {
+  return (
+    <>
+      <ambientLight intensity={0.35} />
+      <hemisphereLight args={[0xffffff, 0x334155, 0.45]} />
+      <directionalLight position={[5, 8, 5]} intensity={0.85} castShadow />
+      <directionalLight position={[-4, 3, -4]} intensity={0.3} color="#A78BFA" />
+      <pointLight position={[0, floorY - 0.95, 0]} intensity={0.15} color="#3B82F6" />
+    </>
+  );
+}
+
+class StudioLightingErrorBoundary extends React.Component<
+  { floorY: number; children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.warn('StudioLighting environment failed; using fallback lights:', error);
+  }
+  render() {
+    if (this.state.failed) return <StudioLightingFallback floorY={this.props.floorY} />;
+    return this.props.children;
+  }
+}
+
+function ViewportRenderGuard({ denseModel, frameloop }: { denseModel: boolean; frameloop: 'always' | 'demand' }) {
+  const { gl, invalidate } = useThree();
+
+  // Force a fresh frame whenever dpr or frameloop changes (e.g. dense model policy
+  // drops dpr [1, 2] -> 1 and switches frameloop 'always' -> 'demand' simultaneously,
+  // resizing the WebGL drawing buffer without automatically scheduling a render).
+  useEffect(() => {
+    invalidate();
+    const rafId = window.requestAnimationFrame(() => invalidate());
+    return () => window.cancelAnimationFrame(rafId);
+  }, [denseModel, frameloop, invalidate]);
+
+  // Prevent permanent blank white frames if the WebGL/D3D11 context is lost and restored.
+  useEffect(() => {
+    const canvas = gl.domElement;
+    if (!canvas) return;
+    let restoreRafId: number | null = null;
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+    };
+    const handleContextRestored = () => {
+      invalidate();
+      if (restoreRafId !== null) window.cancelAnimationFrame(restoreRafId);
+      restoreRafId = window.requestAnimationFrame(() => {
+        restoreRafId = null;
+        invalidate();
+      });
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
+    return () => {
+      if (restoreRafId !== null) window.cancelAnimationFrame(restoreRafId);
+      canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
+    };
+  }, [gl, invalidate]);
+
+  return null;
+}
+
+export const Viewport3D: React.FC<Viewport3DProps> = ({
+  glbUrl = '',
+  jobId: _jobId,
+  hasTexture = false,
+  originalFileName: _originalFileName,
+  onStartNew: _onStartNew,
+  isGenerating = false,
+  onRegenerate,
+  batchGroup = null,
+  batchActiveItemId = null,
+  onSelectBatchItem,
+  onOpenBatchReferences,
+}) => {
+  const [materialSource, setMaterialSource] = useState<string | null>(null);
+  const [surfaceSource, setSurfaceSource] = useState<{ model: string; original?: string } | null>(null);
+  const [surfaceAvailable, setSurfaceAvailable] = useState(false);
+  const [materialPaint, setMaterialPaint] = useState<((hit: MaterialSurfaceHit) => void) | null>(null);
+  const setMaterialBrush = useCallback((brush: ((hit: MaterialSurfaceHit) => void) | null) => {
+    setMaterialPaint(() => brush);
+  }, []);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
   const sourcePickerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1053,6 +1261,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [sourcePickerOpen]);
   const [displayUrl, setDisplayUrl] = useState(() => {
+    if (!glbUrl) return '';
     const state = useProjectStore.getState();
     return state.meshVersions.find(mesh => mesh.id === state.activeMeshId)?.editedUrl || glbUrl;
   });
@@ -1060,6 +1269,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
   useEffect(() => {
     if (previousInputUrl.current !== glbUrl) {
       previousInputUrl.current = glbUrl;
+      if (!glbUrl) { setDisplayUrl(''); return; }
       const project = useProjectStore.getState();
       setDisplayUrl(project.meshVersions.find(mesh => mesh.id === project.activeMeshId)?.editedUrl || glbUrl);
     }
@@ -1072,6 +1282,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
   const controlsRef                 = useRef<any>(null);
   const [zoomPct, setZoomPct]       = useState(100);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [denseModel, setDenseModel] = useState(false);
+  const handleDensityChange = useCallback((triangles: number) => {
+    const dense = denseViewportPolicy(triangles).dense;
+    setDenseModel(dense);
+    if (dense) setAutoRotate(false);
+  }, []);
   const [floorY, setFloorY] = useState(-1.0);
   const [levelFeedback, setLevelFeedback] = useState<string | null>(null);
   const [orientMenuOpen, setOrientMenuOpen] = useState(false);
@@ -1100,6 +1316,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
   const defaultDistRef              = useRef(new THREE.Vector3(0, 1.5, 4).length());
   const [camDistance, setCamDistance] = useState(new THREE.Vector3(0, 1.5, 4).length());
   const [showTex, setShowTex]       = useState(hasTexture);
+  const [textureAvailable, setTextureAvailable] = useState(hasTexture);
+  const handleAppearanceChange = useCallback((available: boolean) => {
+    setTextureAvailable(available);
+    setShowTex(available);
+  }, []);
   const devWireframe = useDevStore((s) => s.showWireframe);
   const devBrushRadius = useDevStore((s) => s.brushRadius);
   const fluidBeta = useDevStore(s => s.fluidEraser && s.activeMethod === 'manifold-csg');
@@ -1123,6 +1344,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
   } = useProjectStore();
   const regenerationSourceId = meshVersions.find(mesh => mesh.id === activeMeshId)?.sourceConceptId || activeConceptId;
   const generation = meshVersions.find(mesh => mesh.id === activeMeshId)?.generation;
+  const semanticReport = (generation?.material_report as { semantic_materials?: { applied?: boolean; error?: string } } | undefined)?.semantic_materials;
+  const materialFailure = !generation?.material_reconstruction && semanticReport?.applied === false
+    ? semanticReport.error || 'Material reconstruction did not complete.' : '';
+  const openMaterials = async () => {
+    try {
+      if (activeMeshId && sculptRef.current) {
+        sculptRef.current.flushEdits();
+        useProjectStore.getState().snapshotMesh(activeMeshId, await sculptRef.current.exportMesh('glb', true));
+      }
+      const current = useProjectStore.getState().meshVersions.find(mesh => mesh.id === activeMeshId);
+      const source = current?.editedUrl || displayUrl;
+      setSculpt('none'); setSelectionTool(null); setDisplayUrl(source); setMaterialSource(source);
+    } catch (error) { setHistoryError(String(error)); }
+  };
   const backendLabel = generation?.pipeline === 'fusion-evidence-v1' ? 'Genie Fusion (experimental)'
     : generation?.model_id === 'da3-base' ? 'Photo reconstruction (legacy metadata)'
     : generation?.model_version ? `Hunyuan3D ${String(generation.model_version)}` : '';
@@ -1133,31 +1368,64 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
     });
   };
 
-  const preserveAndNavigate = async (targetId?: string) => {
-    if (isGenerating || switchingRef.current || targetId === activeMeshId) return;
-    switchingRef.current = true;
-    setSwitchingMesh(true);
-    setHistoryError(null);
+  const openSurface = async () => {
+    if (isGenerating || switchingRef.current || !sculptRef.current) return;
     try {
-      if (activeMeshId) {
-        if (!sculptRef.current) throw new Error('Wait for the mesh to finish loading.');
-        const snapshot = await sculptRef.current.exportMesh('glb');
-        useProjectStore.getState().snapshotMesh(activeMeshId, snapshot);
-        preserveCamera();
-      }
+      sculptRef.current.flushEdits();
+      const blob = await sculptRef.current.exportMesh('glb', true);
+      if (activeMeshId) useProjectStore.getState().snapshotMesh(activeMeshId, blob);
+      setSculpt('none'); setSelectionTool(null); setAutoRotate(false);
+      const store = useProjectStore.getState(), current = store.meshVersions.find(mesh => mesh.id === activeMeshId);
+      const original = store.meshVersions.find(mesh => mesh.id === current?.generation?.surface_original_mesh_id);
+      setSurfaceSource({ model: URL.createObjectURL(blob), original: original?.glbUrl });
+    } catch (error) { setHistoryError(String(error)); }
+  };
+  const closeSurface = () => { if (surfaceSource) URL.revokeObjectURL(surfaceSource.model); setSurfaceSource(null); };
+
+  const preserveAndNavigate = async (targetId?: string) => {
+    if (!targetId) { await useStageNavigation.getState().go(-1); return; }
+    if (isGenerating || switchingRef.current || targetId === activeMeshId) return;
+    setHistoryError(null);
+    const success = await runProjectNavigation(() => {
       if (targetId) {
         const mesh = useProjectStore.getState().meshVersions.find(item => item.id === targetId);
         if (!mesh) throw new Error('This mesh version is no longer available.');
         useProjectStore.getState().setActiveMeshId(targetId);
         setDisplayUrl(mesh.editedUrl || mesh.glbUrl);
-      } else onBack?.();
-    } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : String(error));
-    } finally {
-      switchingRef.current = false;
-      setSwitchingMesh(false);
-    }
+      }
+    });
+    if (!success) setHistoryError(useProjectExplorer.getState().error);
   };
+
+  useEffect(() => companionWorkspace.setResultNavigation(async targetId => {
+    if (isGenerating || switchingRef.current || !sculptRef.current) throw new Error('Wait for the desktop model operation or mesh loading.');
+    await preserveAndNavigate(targetId);
+    if (targetId && useProjectStore.getState().activeMeshId !== targetId) throw new Error('Desktop could not select that version.');
+    if (useProjectExplorer.getState().error) throw new Error(useProjectExplorer.getState().error!);
+  }));
+
+  useProjectNavigationGuard(async () => {
+    if (surfaceSource) throw new Error('Keep the surface version or close Surface before navigating.');
+    if (materialSource) throw new Error('Keep the material version or close Materials before navigating.');
+    if (isGenerating || switchingRef.current) throw new Error('Wait for the current model operation to finish.');
+    switchingRef.current = true;
+    setSwitchingMesh(true);
+    try {
+      if (activeMeshId) {
+        if (!sculptRef.current) throw new Error('Wait for the mesh to finish loading.');
+        sculptRef.current.flushEdits();
+        useProjectStore.getState().snapshotMesh(activeMeshId, await sculptRef.current.exportMesh('glb'));
+        preserveCamera();
+      }
+    } finally { switchingRef.current = false; setSwitchingMesh(false); }
+  }, surfaceSource ? 'Keep the surface version or close Surface before navigating.'
+    : materialSource ? 'Keep the material version or close Materials before navigating.'
+    : isGenerating || switchingMesh ? 'Wait for the current model operation to finish.' : '');
+  useEffect(() => {
+    const project = useProjectStore.getState();
+    const mesh = project.meshVersions.find(item => item.id === activeMeshId);
+    if (mesh) setDisplayUrl(mesh.editedUrl || mesh.glbUrl);
+  }, [activeMeshId, glbUrl]);
 
   const regenerate = async (sourceId: string) => {
     if (isGenerating || switchingRef.current || !onRegenerate) return;
@@ -1177,6 +1445,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
 
   const [wireframe, setWireframe]   = useState(devWireframe);
   const [sculpt, setSculpt]         = useState<SculptTool>('none');
+  useEffect(() => {
+    if (surfaceAvailable && sculpt !== 'none') {
+      setSculpt('none'); setHistoryError('Edit this model in Surface, or create a sculptable mesh copy there.');
+    }
+  }, [surfaceAvailable, sculpt]);
   const [selectionTool, setSelectionTool] = useState<SelectionTool | null>(null);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>('replace');
   const [selectionRadius, setSelectionRadius] = useState(22);
@@ -1293,6 +1566,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
   // Keyboard shortcuts [ and ] for brush size, { and } for strength
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (surfaceSource) return;
       if (e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -1323,7 +1597,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [sculpt]);
+  }, [sculpt, surfaceSource]);
 
   const handleResetZoom = () => {
     if (controlsRef.current) {
@@ -1390,43 +1664,87 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
     }, duration);
   }, []);
 
+  const activeBatchItem = batchGroup
+    ? selectActiveBatchJob(batchGroup.items || [], batchActiveItemId)
+    : null;
+  const batchSlotReadyMesh = !batchGroup || Boolean(activeBatchItem?.status === 'SUCCEEDED' && displayUrl);
+  const batchWaiting = batchGroup && activeBatchItem ? batchWaitingMessage(batchGroup, activeBatchItem) : '';
+  const activeMeshPreviewUrl = meshVersions.find(mesh => mesh.id === activeMeshId)?.previewUrl;
+  const batchRailArtifacts: HistoryPreview[] = batchGroup
+    ? (batchGroup.items || []).map(item => {
+        const running = item.status === 'RUNNING';
+        const hasPreview = batchItemHasPreview(item);
+        const remotePreview = hasPreview
+          ? `${BATCH_API}/${batchGroup.id}/items/${item.id}/preview?attempt=${item.attempt}&status=${item.status}&stage=${encodeURIComponent(item.stage || '')}`
+          : undefined;
+        const previewUrl = item.id === activeBatchItem?.id && item.status === 'SUCCEEDED' && activeMeshPreviewUrl
+          ? activeMeshPreviewUrl
+          : remotePreview;
+        const statusText = running || item.status === 'SUCCEEDED'
+          ? undefined
+          : item.status === 'CONCEPT_READY'
+            ? '2D'
+            : batchItemStatusLabel(item.status);
+        const statusTone: HistoryPreview['statusTone'] = item.status === 'FAILED'
+          ? 'error'
+          : item.status === 'QUEUED'
+            ? 'queued'
+            : item.status === 'CANCELLED' || item.status === 'CONCEPT_READY'
+              ? 'muted'
+              : undefined;
+        return {
+          id: item.id,
+          label: item.name,
+          previewUrl,
+          isLoading: running,
+          progress: running ? Math.round(Math.min(100, Math.max(0, (item.progress || 0) * 100))) : undefined,
+          statusText,
+          statusTone,
+        };
+      })
+    : [];
+
   return (
-    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div className="history-workspace" style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'visible', position: 'relative' }}>
+      {surfaceSource && <React.Suspense fallback={<div role="status">Opening Surface…</div>}>
+        <SurfaceEditor modelUrl={surfaceSource.model} originalUrl={surfaceSource.original} onClose={closeSurface} onKeep={(blob, editable) => {
+          const store = useProjectStore.getState();
+          const previous = store.meshVersions.find(mesh => mesh.id === store.activeMeshId);
+          const url = URL.createObjectURL(blob);
+          store.recordMeshVersion(url, blob, blob.size, undefined, undefined,
+            { sourceConceptId: previous?.sourceConceptId, generation: { ...previous?.generation,
+              surface_document: editable, surface_edited: true,
+              surface_original_mesh_id: editable ? previous?.generation?.surface_original_mesh_id || previous?.id : undefined } });
+          setDisplayUrl(url); setShowTex(false); closeSurface();
+        }} />
+      </React.Suspense>}
 
       {/* Top toolbar */}
-      <div style={{
+      <div className="project-workflow-toolbar" style={{
         display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px',
         background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)',
         flexShrink: 0,
         position: 'relative', zIndex: 150,
       }}>
 
-        {/* Back button matching previous step */}
-        {onBack && (
-          <>
-            <button
-              className="btn btn-ghost"
-              onClick={() => void preserveAndNavigate()}
-              disabled={switchingMesh || isGenerating}
-              data-tooltip="Back"
-              style={{
-                height: 32,
-                padding: '0 12px',
-                fontSize: 13,
-                fontWeight: 500,
-                borderRadius: 7,
-                flexShrink: 0,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                boxSizing: 'border-box',
-              }}
-            >
-              ← Back
-            </button>
-            <div style={{ width: 1, height: 20, background: 'rgba(255, 255, 255, 0.12)', flexShrink: 0 }} />
-          </>
+        {onOpenBatchReferences ? (
+          <button
+            type="button"
+            className="btn btn-ghost project-explorer-toggle"
+            data-project-explorer-toggle
+            data-tooltip="Review batch references & settings"
+            title="Review batch references & settings"
+            aria-label="Review batch references and settings"
+            onClick={onOpenBatchReferences}
+          >
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16M12 9h6M12 13h4" />
+            </svg><span>Project</span>
+          </button>
+        ) : (
+          <ProjectExplorerToggle />
         )}
+        <div style={{ width: 1, height: 20, background: 'rgba(255, 255, 255, 0.12)', flexShrink: 0 }} />
 
         {onRegenerate && conceptIterations.length > 0 && (
           <div
@@ -1556,15 +1874,26 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
         )}
 
         {/* UV Texture toggle */}
+        <button className="btn-icon" disabled={isGenerating || switchingMesh || !batchSlotReadyMesh || Boolean(materialSource)} aria-label="Edit surface"
+          onClick={() => void openSurface()} style={{ width: 'auto', padding: '6px 10px' }}>Surface</button>
+        <button className="btn-icon" disabled={isGenerating || switchingMesh || !batchSlotReadyMesh} aria-label="Edit materials"
+          onClick={() => void openMaterials()} style={{ width: 'auto', padding: '6px 10px' }}>Materials</button>
         <label style={{ 
           display: 'flex', alignItems: 'center', gap: 8, height: 32,
-          cursor: hasTexture ? 'pointer' : 'not-allowed', 
+          cursor: textureAvailable ? 'pointer' : 'not-allowed',
           userSelect: 'none',
-          opacity: hasTexture ? 1 : 0.5 
+          opacity: textureAvailable ? 1 : 0.5
         }}>
           <div
-            onClick={() => hasTexture && setShowTex(v => !v)}
-            data-tooltip={hasTexture ? "Toggle textures" : "No textures"}
+            onClick={() => textureAvailable && setShowTex(v => !v)}
+            role="switch" aria-label="Textures" aria-checked={showTex} aria-disabled={!textureAvailable}
+            tabIndex={textureAvailable ? 0 : -1}
+            onKeyDown={event => {
+              if (textureAvailable && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault(); setShowTex(value => !value);
+              }
+            }}
+            data-tooltip={textureAvailable ? "Toggle textures" : "No textures"}
             style={{
               width: 36, height: 20, borderRadius: 10,
               background: showTex ? 'var(--blue-500)' : 'var(--border)',
@@ -1612,6 +1941,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
             boxShadow: isDirty ? '0 2px 14px rgba(37, 99, 235, 0.45)' : '0 2px 8px rgba(0,0,0,0.3)',
             border: '1px solid rgba(255, 255, 255, 0.2)',
             overflow: 'hidden',
+            opacity: batchSlotReadyMesh ? 1 : 0.5,
+            pointerEvents: batchSlotReadyMesh ? undefined : 'none',
           }}
         >
           <button
@@ -1761,6 +2092,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
             />
           </div>
 
+          {materialFailure && !materialSource && !isGenerating && <div role="alert" style={{ padding: '8px 16px', color: '#ffb4b4', background: '#351c24', fontSize: 12, flexShrink: 0 }}>
+            Materials missing: {String(materialFailure)}{' '}
+            <button className="btn-ghost" disabled={switchingMesh} onClick={() => void openMaterials()}>Retry materials</button>
+          </div>}
+          {materialSource && <MaterialEditor modelUrl={materialSource} onPreview={url => { setDisplayUrl(url); setShowTex(true); }}
+            onSurfaceBrush={setMaterialBrush}
+            onClose={() => setMaterialSource(null)} onKeep={(blob, url) => {
+              const store = useProjectStore.getState();
+              const previous = store.meshVersions.find(mesh => mesh.id === store.activeMeshId);
+              store.recordMeshVersion(url, blob, blob.size, previous?.vertexCount, previous?.triangleCount,
+                { sourceConceptId: previous?.sourceConceptId, generation: { ...previous?.generation, material_reconstruction: true } });
+              setDisplayUrl(url); setShowTex(true);
+            }} />}
           {historyError && <div role="alert" style={{ padding: '8px 16px', color: '#ffb4b4', fontSize: 12, flexShrink: 0 }}>{historyError}</div>}
           {saveError && <div role="alert" style={{ padding: '8px 16px', color: '#ffb4b4', background: '#351c24', fontSize: 12, flexShrink: 0 }}>{saveError}</div>}
 
@@ -1799,7 +2143,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
         onPointerLeave={() => {
           setCursorPos(null);
         }}
-        style={{ flex: 1, position: 'relative', cursor: 'default', overflow: 'hidden', userSelect: 'none', WebkitUserSelect: 'none' }}
+        style={{ flex: 1, position: 'relative', cursor: 'default', overflow: 'hidden', userSelect: 'none', WebkitUserSelect: 'none', backgroundColor: '#050508', background: VIEWPORT_STUDIO_BACKGROUND }}
       >
         {/* Simple 2D Circular Tool Cursor following the pointer directly */}
         {(sculpt !== 'none' || selectionTool === 'brush') && cursorPos && (
@@ -1822,14 +2166,29 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
           />
         )}
 
+        {batchSlotReadyMesh ? (
         <Canvas
+          dpr={denseModel ? 1 : [1, 2]}
+          frameloop={autoRotate || sculpt !== 'none' || selectionTool || isHubOpen ? 'always' : 'demand'}
           camera={{ position: [0, 1.5, 4], fov: 45 }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
           shadows={{ type: THREE.PCFShadowMap }}
-          style={{ cursor: sculpt !== 'none' || selectionTool === 'brush' ? 'none' : selectionTool ? 'crosshair' : 'default', background: 'radial-gradient(ellipse at center, #0a0a18 0%, #050508 100%)' }}
+          onCreated={({ gl }) => {
+            gl.setClearColor(0x050508, 0);
+          }}
+          style={{ cursor: sculpt !== 'none' || selectionTool === 'brush' ? 'none' : selectionTool ? 'crosshair' : 'default', backgroundColor: '#050508', background: VIEWPORT_STUDIO_BACKGROUND }}
         >
+          <ViewportRenderGuard
+            denseModel={denseModel}
+            frameloop={autoRotate || sculpt !== 'none' || selectionTool || isHubOpen ? 'always' : 'demand'}
+          />
+
           {/* Lighting */}
-          <StudioLighting floorY={floorY} />
+          <StudioLightingErrorBoundary floorY={floorY}>
+            <React.Suspense fallback={<StudioLightingFallback floorY={floorY} />}>
+              <StudioLighting floorY={floorY} />
+            </React.Suspense>
+          </StudioLightingErrorBoundary>
 
           {/* Model */}
           <ModelSkoochGroup isShifted={isHubOpen} floorY={floorY}>
@@ -1842,14 +2201,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
                 url={displayUrl}
                 meshId={activeMeshId}
                 showTexture={showTex} 
+                onMaterialPaint={materialPaint}
                 wireframe={wireframe} 
-                sculptMode={sculpt} 
+                sculptMode={surfaceAvailable ? 'none' : sculpt}
                 brushRadius={brushRadius}
                 brushStrength={brushStrength}
                 onHistoryChange={updateHistory}
-                selectionTool={selectionTool} selectionMode={selectionMode} selectionRadius={selectionRadius} onSelectionState={setSelectionState}
+                selectionTool={surfaceAvailable ? null : selectionTool} selectionMode={selectionMode} selectionRadius={selectionRadius} onSelectionState={setSelectionState}
                 autoRotate={autoRotate}
                 onFloorChange={setFloorY}
+                onDensityChange={handleDensityChange}
+                onAppearanceChange={handleAppearanceChange}
+                onSurfaceChange={setSurfaceAvailable}
               />
             </Center>
           </ModelSkoochGroup>
@@ -1879,22 +2242,60 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
             enableDamping dampingFactor={0.07}
             minDistance={0.5} maxDistance={20}
             mouseButtons={{
-              LEFT: sculpt !== 'none' || selectionTool ? (undefined as any) : THREE.MOUSE.ROTATE,
+              LEFT: sculpt !== 'none' || selectionTool || materialPaint ? (undefined as any) : THREE.MOUSE.ROTATE,
               MIDDLE: THREE.MOUSE.DOLLY,
-              RIGHT: sculpt !== 'none' || selectionTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN
+              RIGHT: sculpt !== 'none' || selectionTool || materialPaint ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN
             }}
             makeDefault
           />
         </Canvas>
+        ) : (
+          <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', backgroundColor: '#050508', background: VIEWPORT_STUDIO_BACKGROUND }}>
+            {activeBatchItem && (activeBatchItem.status === 'RUNNING' || (activeBatchItem.status === 'SUCCEEDED' && !displayUrl)) ? (
+              <ReferenceGenerationVisualizer
+                model="hunyuan3d-v2.1"
+                progress={activeBatchItem.status === 'RUNNING'
+                  ? { percent: Math.round(Math.min(100, Math.max(0, (activeBatchItem.progress || 0) * 100))), stage: activeBatchItem.stage || 'Generating 3D' }
+                  : { percent: null, stage: 'Opening 3D model' }}
+              />
+            ) : activeBatchItem?.status === 'FAILED' ? (
+              <div className="br-stage-state">
+                <span className="reference-progress-pill br-state-pill is-error">Failed</span>
+                {activeBatchItem.error && <p role="alert" className="br-error">{activeBatchItem.error}</p>}
+              </div>
+            ) : (
+              <div className="br-stage-state">
+                <span className="reference-progress-pill br-state-pill" role="status">
+                  {batchWaiting || (activeBatchItem ? batchItemStatusLabel(activeBatchItem.status) : '') || 'Queued'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
-        <GenerationHistoryRail label="Mesh generation history" selectedId={activeMeshId}
-          artifacts={meshVersions.map(mesh => ({ id: mesh.id, previewUrl: mesh.previewUrl, label: mesh.label }))}
-          onSelect={id => void preserveAndNavigate(id)}
-          style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
-            zIndex: 35, maxWidth: 'calc(100% - 240px)', pointerEvents: (switchingMesh || isHubOpen) ? 'none' : undefined, opacity: isHubOpen ? 0 : 1, transition: 'opacity 0.2s ease-out' }} />
+        {batchGroup ? (
+          <GenerationHistoryRail
+            label="Batch 3D models"
+            selectedId={activeBatchItem?.id ?? null}
+            artifacts={batchRailArtifacts}
+            onSelect={id => onSelectBatchItem?.(id)}
+            style={{
+              position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
+              zIndex: 55, maxWidth: 'calc(100% - 240px)',
+              pointerEvents: (switchingMesh || isHubOpen) ? 'none' : undefined,
+              opacity: isHubOpen ? 0 : 1, transition: 'opacity 0.2s ease-out',
+            }}
+          />
+        ) : (
+          <GenerationHistoryRail label="Mesh generation history" selectedId={activeMeshId}
+            artifacts={meshVersions.map(mesh => ({ id: mesh.id, previewUrl: mesh.previewUrl, label: mesh.label }))}
+            onSelect={id => void preserveAndNavigate(id)}
+            style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
+              zIndex: 35, maxWidth: 'calc(100% - 240px)', pointerEvents: (switchingMesh || isHubOpen) ? 'none' : undefined, opacity: isHubOpen ? 0 : 1, transition: 'opacity 0.2s ease-out' }} />
+        )}
 
         {/* Zoom indicator (matches Select Subject menu) */}
-        {zoomPct !== 100 && (
+        {batchSlotReadyMesh && zoomPct !== 100 && (
           <div
             onClick={handleResetZoom}
             style={{
@@ -1928,7 +2329,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
         </div>
 
         {/* Floating Viewport Quick Controls (Spin & Orientation) */}
-        <div style={{
+        {batchSlotReadyMesh && <div style={{
           position: 'absolute',
           top: 12,
           left: 12,
@@ -1993,6 +2394,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
           <button
             type="button"
             onClick={handleAutoLevelClick}
+            disabled={surfaceAvailable}
             data-tooltip="Snap model base flat to print bed"
             style={{
               background: 'rgba(0,0,0,0.55)',
@@ -2032,6 +2434,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
             <button
               type="button"
               onClick={() => setOrientMenuOpen(v => !v)}
+              disabled={surfaceAvailable}
               data-tooltip="Rotate & Orient model"
               style={{
                 background: orientMenuOpen ? 'rgba(37, 99, 235, 0.45)' : 'rgba(0,0,0,0.55)',
@@ -2203,7 +2606,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
                   </button>
                 </div>
 
-                <div style={{ height: 1, background: 'rgba(51, 65, 85, 0.6)', margin: '4px 0' }} />
+                <div aria-hidden="true" style={{ height: 8 }} />
 
                 <button
                   type="button"
@@ -2230,7 +2633,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ glbUrl, jobId: _jobId, h
               </div>
             )}
           </div>
-        </div>
+        </div>}
 
         {/* Contextual tool explanation toast (guaranteed centered horizontally, auto-fading, pause on hover) */}
         <div style={{

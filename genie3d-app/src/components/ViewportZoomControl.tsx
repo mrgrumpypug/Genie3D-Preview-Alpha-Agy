@@ -142,7 +142,7 @@ export function ViewportZoomControl({ zoom, isAdaptiveFit, showZoomMenu, setShow
                 </div>
 
                 {/* Divider */}
-                <div style={{ height: 1, background: 'rgba(255, 255, 255, 0.08)', margin: '4px 0' }} />
+                <div aria-hidden="true" style={{ height: 8 }} />
 
                 {/* Fit Modes */}
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -246,7 +246,7 @@ export function ViewportZoomControl({ zoom, isAdaptiveFit, showZoomMenu, setShow
                 </div>
 
                 {/* Divider */}
-                <div style={{ height: 1, background: 'rgba(255, 255, 255, 0.08)', margin: '4px 0' }} />
+                <div aria-hidden="true" style={{ height: 8 }} />
 
                 {/* Actual Pixels (1:1) */}
                 {(() => {

@@ -221,8 +221,8 @@ def stitch_regions(base, evidence, maps, resolution=384, check_cancel=lambda: No
     shape = np.ceil((base.bounds[1]+band+3*pitch-origin)/pitch).astype(int)+1
     cells = int(np.prod(shape))
     estimate = cells*16+384*1024**2
-    if cells > 90_000_000 or psutil.virtual_memory().available < estimate+512*1024**2:
-        raise ReconstructionQualityError(f'Regional grid at {resolution} needs approximately {estimate//1024**2} MiB plus reserve; candidates retained.')
+    if cells > 90_000_000:
+        raise ReconstructionQualityError(f'Regional grid at {resolution} exceeds the 90 million grid-cell limit; candidates retained.')
     coarse_pitch = span/128
     voxels = base.voxelized(coarse_pitch).fill()
     inside = np.pad(voxels.matrix.astype(bool), 3)

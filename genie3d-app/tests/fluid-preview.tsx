@@ -138,7 +138,7 @@ export function Harness() {
     finally { client.dispose(); }
   }
   return <div style={{ height: '100vh', display: 'flex', background: '#080e18', color: '#d8e5ef' }}>
-    <div style={{ flex: 1, minWidth: 0 }}><Viewport3D glbUrl={url} jobId="synthetic-test" hasTexture originalFileName="synthetic-test.glb" onBack={() => {}} /></div>
+    <div style={{ flex: 1, minWidth: 0 }}><Viewport3D glbUrl={url} jobId="synthetic-test" hasTexture originalFileName="synthetic-test.glb" /></div>
     <aside style={{ width: 310, padding: 14, overflow: 'auto' }}>
       <h3>Fluid eraser test fixture</h3><p style={{ fontSize: 12 }}>Choose ✂️, then carve the sphere. Test Undo, textures, wireframe, holds, Escape and the smaller rear cube.</p>
       <FluidEraserControls /><MeshDiagnostics metrics={metrics} />

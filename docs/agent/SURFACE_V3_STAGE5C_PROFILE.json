@@ -1,0 +1,16 @@
+{
+  "schema": "genie.mixed-assembly-profile",
+  "version": 1,
+  "id": "stage5c-disjoint-closed-components-v1",
+  "scope": "New assembly arrangements from qualified prior components, not fresh denoising held-outs or connected surface joins",
+  "minimum_core_truth_reduction": 0.5,
+  "cases": [
+    {"name": "mixed-development", "mechanical": "dense-low-noise-43", "organic": "a-dev-73129", "organic_run": "stage5b", "scale": 1.0, "euler_degrees": [0, 0, 0], "translation": [0, 0, 0]},
+    {"name": "mixed-transformed-a", "mechanical": "heldout-17", "organic": "a-fresh-651373", "organic_run": "stage5b", "scale": 0.6, "euler_degrees": [13, 21, -7], "translation": [0.21, -0.13, 0.17]},
+    {"name": "mixed-transformed-b", "mechanical": "heldout-913", "organic": "b-fresh-762401", "organic_run": "stage5b", "scale": 1.4, "euler_degrees": [-19, 8, 32], "translation": [-0.24, 0.18, -0.09]}
+  ],
+  "separated_gap_fraction": 0.25,
+  "contact_obstacle_radius_clearance_fraction": 0.2,
+  "negatives": ["overlapping-permissions", "global-pin-conflict", "off-source-hard-target", "stale-parent", "stale-child", "invalid-transform", "transition-contact"],
+  "acceptance": "All3positive arrangements pass each component's unchanged50percent core/collar/protection criteria plus exact assembly locks/maps/replay/export, full canonical+Float32 native/path/contact/topology. All7negatives preserve source; input contact obstacle audited before proposal. No fitting/quality tuning or failed-case exclusion."
+}

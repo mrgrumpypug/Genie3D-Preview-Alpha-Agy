@@ -7,10 +7,37 @@ export interface ProjectItem {
   path: string;
   name: string;
   thumbnailUrl?: string;
+  thumbnail_url?: string;
   modifiedAt: number;
   createdAt: number;
   kind?: 'group';
   groupId?: string;
+  group_id?: string;
+  itemCount?: number;
+  item_count?: number;
+}
+
+function parseGroupIdFromPath(path: string): string | undefined {
+  const match = /[\\/]Groups[\\/]([^\\/]+)[\\/]group\.genie3d-group\.json$/i.exec(path);
+  return match?.[1];
+}
+
+function normalizeProjectItem(raw: ProjectItem): ProjectItem {
+  const isGroup = raw.kind === 'group' || /group\.genie3d-group\.json$/i.test(raw.path);
+  const groupId = raw.groupId || raw.group_id || (isGroup ? parseGroupIdFromPath(raw.path) : undefined);
+  const itemCount = typeof raw.itemCount === 'number'
+    ? raw.itemCount
+    : typeof raw.item_count === 'number'
+      ? raw.item_count
+      : undefined;
+  const thumbnailUrl = raw.thumbnailUrl || raw.thumbnail_url;
+  return {
+    ...raw,
+    ...(isGroup ? { kind: 'group' as const } : {}),
+    ...(groupId ? { groupId, group_id: groupId } : {}),
+    ...(itemCount !== undefined ? { itemCount, item_count: itemCount } : {}),
+    ...(thumbnailUrl ? { thumbnailUrl, thumbnail_url: thumbnailUrl } : {}),
+  };
 }
 export interface TrashItem {
   id: string;
@@ -25,7 +52,11 @@ const API = 'http://127.0.0.1:8765/project/library';
 function saved(): ProjectItem[] {
   try {
     const entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    return Array.isArray(entries) ? entries.filter(p => typeof p.path === 'string' && (p.path.endsWith('.genie3d') || p.path.endsWith('group.genie3d-group.json'))) : [];
+    return Array.isArray(entries)
+      ? entries
+        .filter(p => typeof p.path === 'string' && (p.path.endsWith('.genie3d') || p.path.endsWith('group.genie3d-group.json')))
+        .map(normalizeProjectItem)
+      : [];
   } catch { return []; }
 }
 function persist(projects: ProjectItem[]) {
@@ -95,15 +126,16 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
   refresh: async folder => {
     try {
       const data = await projectRequest('list', { folder: folder || '', known_paths: JSON.stringify(get().projects.map(p => p.path)) });
-      persist(data.projects);
-      set({ projects: data.projects, error: null });
+      const normalized = Array.isArray(data.projects) ? data.projects.map(normalizeProjectItem) : [];
+      persist(normalized);
+      set({ projects: normalized, error: null });
       void get().fetchTrash(folder);
     } catch { set({ error: 'Project library is unavailable. Check that the backend is running.' }); }
   },
   remember: path => {
     // Child documents remain represented by their group in the root library.
     // Opening thousands of members must not flatten them into recents.
-    if (/[\\/]Groups[\\/][0-9a-f-]{36}[\\/]items[\\/]/i.test(path)) return;
+    if (/[\\/]Groups[\\/]/i.test(path)) return;
     const id = path.toLowerCase();
     const existing = get().projects.find(p => p.id === id);
     const entry = { id, path, name: path.split(/[\\/]/).pop()!.replace(/\.genie3d$/i, ''), modifiedAt: Date.now(), createdAt: existing?.createdAt || Date.now() };
@@ -111,7 +143,7 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
     persist(projects); set({ projects });
   },
   renameProject: async (project, name) => {
-    const updated = await projectRequest('rename', { path: project.path, name });
+    const updated = normalizeProjectItem(await projectRequest('rename', { path: project.path, name }));
     const projects = get().projects.map(p => p.id === project.id ? updated : p);
     persist(projects); set({ projects }); return updated;
   },

@@ -14,6 +14,8 @@
   --bg-glass: rgba(14, 14, 26, 0.72);
   --bg-smoked-glass: rgba(6, 9, 20, 0.78);
   --bg-hover: rgba(59, 130, 246, 0.08);
+  /* Display-only backing keeps both dark and light transparent subjects visible. */
+  --thumbnail-backdrop: #929292;
   /* Frost only the popup surface; surrounding content stays sharp. */
   --popup-backdrop: rgba(3, 5, 12, .2);
   --popup-glass-background: linear-gradient(145deg, rgba(26, 34, 49, .78), rgba(10, 15, 26, .72));
@@ -80,6 +82,70 @@ body,
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.popup-glass-surface {
+  background: var(--popup-glass-background);
+  backdrop-filter: var(--popup-glass-filter);
+  -webkit-backdrop-filter: var(--popup-glass-filter);
+  border: var(--popup-glass-border);
+  box-shadow: var(--popup-glass-shadow);
+}
+
+/* Composer menus: modestly roomier rows and soft icon discs for touch. */
+.omnibox-popup {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.omnibox-popup-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(220, 230, 248, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+  color: var(--text-primary);
+}
+
+.omnibox-popup-icon > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.omnibox-tool-choice-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 10px 12px;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.omnibox-tool-choice-heading strong { font-size: 13px; font-weight: 600; }
+.omnibox-tool-choice-heading > span { font-size: 11px; line-height: 1.45; color: #94a3b8; }
+.omnibox-tool-option-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.omnibox-tool-option-text small { font-size: 11px; line-height: 1.45; color: #94a3b8; font-weight: 400; }
+.omnibox-popup-row:disabled { opacity: .45; cursor: default !important; }
+
+.omnibox-popup-row,
+.omnibox-popup-action {
+  touch-action: manipulation;
+}
+
+.omnibox-popup-row:not(:disabled):hover {
+  background-color: rgba(255, 255, 255, .06);
+}
+
+.omnibox-popup-row:focus-visible,
+.omnibox-popup-action:focus-visible,
+.omnibox-action-trigger:focus-visible,
+.omnibox-tool-clear:focus-visible {
+  outline: 2px solid var(--blue-300) !important;
+  outline-offset: -2px;
 }
 
 /* ── Desktop Native Popups Transparency ───────────────────────────── */
@@ -576,27 +642,129 @@ input[type="range"]::-moz-range-thumb:hover {
 }
 /* Managed labels use a native window or a body portal, outside clipping containers. */
 .managed-tooltips [data-tooltip]::after { display: none !important; }
+/* Preserve the existing usable editor minimum; higher panel layers can cover it. */
+.history-workspace { min-width: var(--min-workspace-width, 640px); }
 .generation-history-rail {
-  display: flex; align-items: center; gap: 12px; padding: 8px 12px;
-  background: rgba(7,11,22,.75); backdrop-filter: blur(10px);
-  border: 1px solid rgba(255,255,255,.1); border-radius: 16px;
-  overflow-x: auto; scrollbar-width: thin;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.015) 55%), rgba(10, 14, 26, 0.78);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1), inset 0 -1px 1px rgba(0, 0, 0, 0.25), 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.generation-history-rail-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.generation-history-rail-track::-webkit-scrollbar {
+  display: none;
+}
+.filmstrip-nav-btn {
+  width: 28px;
+  height: 52px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(248, 250, 252, 0.88);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+.filmstrip-nav-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #fff;
+}
+.filmstrip-nav-btn:focus-visible {
+  outline: 2px solid #38BDF8;
+  outline-offset: 1px;
+}
+.filmstrip-nav-btn:disabled {
+  opacity: 0.26;
+  cursor: default;
 }
 .artifact-thumbnail {
+  display: block;
   width: 68px; height: 68px; flex-shrink: 0; border-radius: 12px; padding: 0;
-  background: rgba(24,25,34,.6); border: 1px solid rgba(255,255,255,.15);
-  cursor: pointer; position: relative; transition: opacity .2s, box-shadow .2s;
-  opacity: .65; color: white;
+  background: rgba(18, 20, 30, 0.85); border: 1px solid rgba(255,255,255,.15);
+  cursor: pointer; position: relative; transition: opacity .2s, box-shadow .2s, border-color .2s;
+  opacity: .72; color: white; overflow: visible;
 }
-.artifact-thumbnail img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
-.artifact-thumbnail:hover { opacity: .9; }
+.artifact-thumbnail-media {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 14, 22, 0.92);
+}
+.artifact-thumbnail-media img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  background: var(--thumbnail-backdrop);
+  transition: opacity .18s ease;
+}
+.artifact-thumbnail:hover:not(:disabled) { opacity: .94; }
 .artifact-thumbnail:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.artifact-thumbnail:disabled { cursor: default; }
 .artifact-thumbnail.selected { border: 2px solid #38BDF8; box-shadow: 0 0 12px rgba(56,189,248,.4); opacity: 1; }
-.artifact-check {
-  position: absolute; top: -6px; right: -6px; width: 18px; height: 18px;
-  background: #38BDF8; border-radius: 50%; display: flex; align-items: center;
-  justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,.5); color: white; font-size: 10px; font-weight: bold;
+.artifact-thumbnail.loading { opacity: 1; }
+.artifact-thumbnail.is-excluded { opacity: .4; }
+.artifact-thumbnail.is-prompt-tile { width: 176px; height: 68px; text-align: left; }
+.artifact-placeholder { color: rgba(148, 163, 184, 0.55); font-size: 16px; }
+.artifact-status-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  color: rgba(226, 232, 240, 0.86);
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
 }
+.artifact-status-center.has-backdrop {
+  background: rgba(7, 9, 16, 0.58);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.artifact-status-center.is-error { color: #fca5a5; }
+.artifact-status-center.is-muted { color: rgba(148, 163, 184, 0.82); }
+.artifact-check,
+.artifact-index {
+  position: absolute; top: -6px; min-width: 18px; height: 18px; padding: 0 4px;
+  background: #38BDF8; border-radius: 999px; display: flex; align-items: center;
+  justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,.5); color: white;
+  font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+  z-index: 10; pointer-events: none;
+}
+.artifact-check { right: -6px; width: 18px; padding: 0; }
+.artifact-index { left: -6px; }
+.artifact-index.is-error { background: #ef4444; }
 
 /* Saved project actions share the sidebar's compact desktop surface. */
 .project-list-row, .project-grid-tile { position: relative; }

@@ -95,8 +95,8 @@ def assemble_surfaces(meshes, source_indices, evidence, artifact_dir, resolution
     shape = np.ceil((bounds[:, 1].max(0)+4*pitch-origin)/pitch).astype(int)+1
     cells = int(np.prod(shape))
     estimate = cells*8 + sum(len(m.faces)*500 for m in meshes) + 256*1024**2
-    if cells > 150_000_000 or psutil.virtual_memory().available < estimate + 768*1024**2:
-        raise ReconstructionQualityError(f'Assembly at {resolution} exceeds available RAM; choose lower detail. No silent downgrade.')
+    if cells > 150_000_000:
+        raise ReconstructionQualityError(f'Assembly at {resolution} exceeds the 150 million grid-cell limit; no silent downgrade.')
     check_cancel()
     scores, supports, fields, coarse_fields = [], [], [], []
     for mesh, source in zip(meshes, source_indices):
@@ -120,8 +120,6 @@ def assemble_surfaces(meshes, source_indices, evidence, artifact_dir, resolution
     band = span*.065
     for start in range(0, cells, 32768):
         check_cancel()
-        if psutil.virtual_memory().available < 512*1024**2:
-            raise ReconstructionQualityError('Assembly stopped at the system RAM reserve; original candidates retained.')
         ids = np.arange(start, min(start+32768, cells))
         points = origin+np.array(np.unravel_index(ids, shape)).T*pitch
         coarse = np.stack([map_coordinates(f, ((points-o)/cp).T, order=1,

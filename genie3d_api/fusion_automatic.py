@@ -24,9 +24,7 @@ TILE=8192
 
 
 def _reserve():
-    import psutil
-    if psutil.virtual_memory().available<768*1024**2:
-        raise ReconstructionResourceError('Automatic geometry stopped at the unchanged 768 MiB reserve; completed buffers preserved')
+    """Legacy checkpoint hook; no arbitrary host-RAM reservation is applied."""
 
 
 class CompactSurface:

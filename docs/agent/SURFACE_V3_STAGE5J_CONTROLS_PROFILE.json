@@ -1,0 +1,36 @@
+{
+  "schema": "genie.clearance-control-amendment",
+  "version": 1,
+  "id": "stage5j-control-registration-amendment-v1",
+  "base_fixture_sha256": "8e6046397c560bcace2d36ee96fb3bf7c17b3297445a4e9510220114a366e350",
+  "unchanged_method_profile": "stage5j-exact-temporal-separation-v1",
+  "corrections": [
+    {
+      "original": "below-margin",
+      "label": "stationary-preexisting-near-pair",
+      "expected": true,
+      "reason": "No vertices move; unchanged legacy moving frontier is empty. This does not certify a positive pair gap."
+    },
+    {
+      "original": "safe-margin",
+      "label": "float32-endpoint-gap-collapse",
+      "expected": false,
+      "reason": "The1e-8gap is lost at world height1on Float32 export; rejection is correct."
+    }
+  ],
+  "additional": [
+    {
+      "name": "moving-below-margin",
+      "gap": 1e-11,
+      "translation_z": 1e-05,
+      "expected": false
+    },
+    {
+      "name": "moving-representable-safe-gap",
+      "gap": 1e-08,
+      "translation_z": 1e-05,
+      "expected": true
+    }
+  ],
+  "scope": "Preserve original6/8registration result and all original geometries. Correct semantics and add2new registered standalone controls; no real/fresh geometry or kernel/profile/acceptance changes."
+}

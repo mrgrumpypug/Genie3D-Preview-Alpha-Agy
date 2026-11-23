@@ -1,0 +1,159 @@
+{
+  "schema": "genie.organic-experiment-profile",
+  "version": 1,
+  "id": "stage5j-fresh-shape-pose-noise-v1",
+  "scope": "Two preregistered fresh shape/pose/noise heldouts for unchanged source-detail and bounded-edit contracts; no real quality or product approval",
+  "baseline_solver": "Surface v3 Stage4b profilev9 and source8e198565; unchanged",
+  "engine_sha256": {
+    "genie3d_api/surfaces/organic_v3.py": "e2db5e962b25a67466afbe89ab56ecb85a4cc005a7b9b8d9def47aee2a165242",
+    "genie3d_api/surfaces/autocorrect.py": "502334b51e392f590524544b4529f61dd5c90ac37869ad90c9a4da7612f2d450",
+    "genie3d_api/surfaces/analysis_v3.py": "e5c73665141bd60715efbd8b52e9eeb40dbf393c8bb43758b35d9ac314739404",
+    "genie3d_api/surfaces/intent.py": "77c60201a3ed4f889bc2a8e02622e086d4969ca6b789c63f9ca3d4635df211db"
+  },
+  "selection": {
+    "iterations": 8,
+    "lambda": 0.5,
+    "mu": -0.53,
+    "erosion_edge_lengths": 1.0,
+    "collar_edge_lengths": 3.0,
+    "minimum_core": 64,
+    "maximum_movement_extent_fraction": 0.001
+  },
+  "solver": {
+    "method": "quadratic-mls-consensus",
+    "neighbors": 96,
+    "radius_extent_fraction": 0.025,
+    "minimum_neighbors": 18,
+    "maximum_condition": 100000.0,
+    "orientation_backtracks": 12,
+    "maximum_prediction_sigma": 3.0,
+    "maximum_pca_variance_ratio": 0.02,
+    "maximum_region_residual_ratio": 1.5
+  },
+  "generator": {
+    "subdivisions": 6,
+    "families": {
+      "a": {
+        "axes": [
+          0.82,
+          1.04,
+          0.91
+        ],
+        "warp": 0.033,
+        "frequency": [
+          3,
+          1,
+          2
+        ],
+        "phase": 0.17
+      },
+      "b": {
+        "axes": [
+          0.95,
+          0.98,
+          0.76
+        ],
+        "warp": 0.021,
+        "frequency": [
+          4,
+          1,
+          3
+        ],
+        "phase": 0.51
+      }
+    },
+    "features": [
+      {
+        "name": "medallion",
+        "direction": [
+          0,
+          -0.3,
+          1
+        ],
+        "amplitude": 0.04,
+        "width": 0.07,
+        "protected_angle_degrees": 14
+      },
+      {
+        "name": "crest",
+        "direction": [
+          0,
+          0.65,
+          0.75
+        ],
+        "amplitude": 0.025,
+        "width": 0.09,
+        "protected_angle_degrees": 17
+      }
+    ],
+    "permissions": {
+      "minimum_z": 0.6,
+      "maximum_abs_x": 0.65,
+      "minimum_y": -0.7,
+      "maximum_y": 0.35
+    },
+    "formula": "Unit icosphere radial factor1+warp*sin(fx*nx+fy*ny+phase)*cos(fz*nz)+sum(amplitude*exp(-(1-dot(unit_direction,feature_direction))/width^2)); then componentwise axes"
+  },
+  "controls": {
+    "normal_noise_extent_sigma": 0.0001,
+    "noise": "Independent seeded Gaussian normal displacement on frozen family core+collar only, in local frame before rigid/uniform transform",
+    "minimum_frozen_core_truth_rms_reduction": 0.5,
+    "maximum_collar_truth_regression": "Measured source Float32 serialization floor",
+    "exact_protected_exterior_connectivity": true,
+    "no_invalid_input_exclusion_or_reseeding": true
+  },
+  "cases": [
+    {
+      "name": "a-fresh-617381",
+      "split": "heldout",
+      "family": "a",
+      "seed": 617381,
+      "scale": 1.27,
+      "euler_degrees": [
+        20,
+        -12,
+        17
+      ],
+      "translation": [
+        0.6,
+        -0.2,
+        0.4
+      ]
+    },
+    {
+      "name": "b-fresh-902117",
+      "split": "heldout",
+      "family": "b",
+      "seed": 902117,
+      "scale": 0.83,
+      "euler_degrees": [
+        -18,
+        31,
+        -23
+      ],
+      "translation": [
+        -0.35,
+        0.27,
+        -0.19
+      ]
+    }
+  ],
+  "front_depth_rois": {
+    "medallion": [
+      0.46,
+      0.54,
+      0.335,
+      0.385
+    ],
+    "crest": [
+      0.46,
+      0.54,
+      0.785,
+      0.835
+    ]
+  },
+  "roi_grid_size": 48,
+  "invalid_controls": [],
+  "acceptance": "All declared positive inputs/truth canonical+Float32 audited before proposals; every valid case requires canonical+Float32 source/candidate native, topology/fans/path/contact checks, fixed-core>=50percent recovery, collar nonregression, exact hard locks/export/fixed-ray protected detail and synthetic-truth silhouette nonregression. Invalid inputs fail the positive family; never silently removed. Frozen invalid panda controls must reject before proposal. Real-body improvement remains unapproved.",
+  "provenance": "Protocol and fresh seeds declared before constructing sources or measuring correction; solver/config/gates unchanged from Stage4b, no algorithm tuning planned in this stage."
+}

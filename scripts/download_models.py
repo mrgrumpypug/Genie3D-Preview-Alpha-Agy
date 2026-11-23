@@ -17,12 +17,13 @@ import shutil
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
-_WEIGHTS_DIR = _ROOT / "models" / "weights"
-_WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, str(_ROOT))
 from genie3d_api.orchestrator.manifest_registry import list_manifests, get_manifest
 from genie3d_api.orchestrator.installation import inspect_installation
+from genie3d_api.runtime_paths import WEIGHTS as _WEIGHTS_DIR
+from genie3d_api.model_downloads import install_model
+from genie3d_api.orchestrator.runtime_registry import inspect_runtime
 
 MODEL_REGISTRY = {
     m['model']['id']: {
@@ -43,7 +44,7 @@ MODEL_REGISTRY = {
 
 def check_disk_space(required_gb: float) -> bool:
     """Checks if current drive has sufficient free space."""
-    total, used, free = shutil.disk_usage(_ROOT)
+    total, used, free = shutil.disk_usage(_WEIGHTS_DIR if _WEIGHTS_DIR.exists() else _WEIGHTS_DIR.anchor)
     free_gb = free / (1024 ** 3)
     if free_gb < required_gb:
         print(f"[ERROR] Insufficient disk space: {free_gb:.1f} GB available, {required_gb:.1f} GB required.")
@@ -66,7 +67,7 @@ def verify_model(model_id: str) -> bool:
 
 
 def download_model(model_id: str, verify_only: bool = False) -> bool:
-    """Downloads and verifies weights using huggingface_hub snapshot_download."""
+    """Downloads through the same installer and storage as the desktop UI."""
     meta = MODEL_REGISTRY.get(model_id)
     if not meta:
         print(f"[!] Unknown model ID: {model_id}")
@@ -93,51 +94,7 @@ def download_model(model_id: str, verify_only: bool = False) -> bool:
         print(meta['availability'].get('reason', 'Official download unavailable'))
         return False
     try:
-        from huggingface_hub import snapshot_download
-        print(f"[*] Downloading weights to {target_dir}...")
-        snapshot_download(
-            repo_id=meta["repo_id"],
-            local_dir=str(target_dir),
-            revision=meta.get("revision"),
-            allow_patterns=meta.get("allow_patterns"),
-            resume_download=True,
-        )
-
-        for extra in meta['extras']:
-            extra_dir = (target_dir / extra['subdirectory']).resolve()
-            if not extra_dir.is_relative_to(target_dir.resolve()):
-                raise ValueError('Invalid model dependency directory')
-            snapshot_download(repo_id=extra['repository'], revision=extra.get('revision'), local_dir=str(extra_dir))
-
-        # Ensure 9B transformer config.json is present
-        if model_id == "flux2-klein-9b":
-            cfg_path = target_dir / "config.json"
-            if not cfg_path.exists():
-                import json
-                cfg = {
-                    "_class_name": "Flux2Transformer2DModel",
-                    "_diffusers_version": "0.37.0.dev0",
-                    "attention_head_dim": 128,
-                    "axes_dims_rope": [32, 32, 32, 32],
-                    "eps": 1e-06,
-                    "guidance_embeds": False,
-                    "in_channels": 128,
-                    "joint_attention_dim": 12288,
-                    "mlp_ratio": 3.0,
-                    "num_attention_heads": 32,
-                    "num_layers": 8,
-                    "num_single_layers": 24,
-                    "out_channels": None,
-                    "patch_size": 1,
-                    "rope_theta": 2000,
-                    "timestep_guidance_channels": 256,
-                }
-                with open(cfg_path, "w", encoding="utf-8") as f:
-                    json.dump(cfg, f, indent=2)
-
-        if not verify_model(model_id):
-            print(f"[ERROR] Download incomplete: {inspect_installation(get_manifest(model_id))['missing']}")
-            return False
+        install_model(get_manifest(model_id), report=print)
         print(f"[SUCCESS] Download completed and verified: {meta['name']}")
         return True
     except Exception as e:
@@ -157,7 +114,7 @@ def main():
     if args.list or len(sys.argv) == 1:
         print("\n--- Genie 3D Model Registry (Target: RTX 4060 Laptop, 8GB VRAM) ---")
         for mid, meta in MODEL_REGISTRY.items():
-            installed = "[INSTALLED]" if verify_model(mid) else "[AVAILABLE]"
+            installed = "[INSTALLED]" if verify_model(mid) else "[AVAILABLE]" if inspect_runtime(get_manifest(mid))['adapter_available'] else "[UNAVAILABLE]"
             print(f"• {mid:16} {installed:11} | {meta['tier']:12} | ~{meta['tested_vram_mb']}MB VRAM | {meta['name']}")
             print(f"  Description: {meta['description']}")
             print(f"  HuggingFace: {meta['repo_id']}\n")
@@ -165,16 +122,15 @@ def main():
 
     if args.verify_only:
         print("\n--- Verifying Model Installations ---")
-        for mid in MODEL_REGISTRY:
-            download_model(mid, verify_only=True)
-        return
+        results = [download_model(mid, verify_only=True) for mid in MODEL_REGISTRY]
+        return 0 if all(results) else 1
 
     if args.model:
-        download_model(args.model)
+        return 0 if download_model(args.model) else 1
     elif args.all:
-        for mid in MODEL_REGISTRY:
-            download_model(mid)
+        results = [download_model(mid) for mid in MODEL_REGISTRY]
+        return 0 if all(results) else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -25,6 +25,6 @@ test('dense model pointer picking is registered only for legacy sculpt tools', (
 test('display material synchronization is effect-driven rather than per-frame', () => {
   assert.match(
     viewportSource,
-    /useEffect\(\(\) => \{\s*if \(!scene\) return;\s*scene\.traverse[\s\S]*\}, \[scene, showTexture, wireframe\]\);/,
+    /useEffect\(\(\) => \{\s*if \(!scene\) return;\s*scene\.traverse[\s\S]*get\(\)\.invalidate\(\);\s*\}, \[scene, showTexture, wireframe, get\]\);/,
   );
 });

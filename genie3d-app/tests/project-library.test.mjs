@@ -34,6 +34,28 @@ test('group collections remain one library entry when their editable children ar
   assert.equal(library.getState().projects.length, 2);
 });
 
+test('group library entries normalize snake_case metadata and infer groupId from path while remember skips any Groups child', async () => {
+  const path = 'C:\\Projects\\Groups\\d72b6d28\\group.genie3d-group.json';
+  const entry = {
+    id: path.toLowerCase(),
+    path,
+    kind: 'group',
+    name: 'Warhammer soldier',
+    item_count: 5,
+    thumbnail_url: 'http://127.0.0.1:8765/project/library/thumbnail?path=foo',
+  };
+  const { library } = setup(async () => ({ ok: true, json: async () => ({ projects: [entry] }) }));
+  await library.getState().refresh();
+  const [group] = library.getState().projects;
+  assert.equal(group.groupId, 'd72b6d28');
+  assert.equal(group.group_id, 'd72b6d28');
+  assert.equal(group.itemCount, 5);
+  assert.equal(group.item_count, 5);
+  assert.equal(group.thumbnailUrl, entry.thumbnail_url);
+  library.getState().remember('C:\\Projects\\Groups\\d72b6d28\\items\\item-1\\attempt-0001\\project.genie3d');
+  assert.equal(library.getState().projects.length, 1);
+});
+
 test('legacy placeholder names never become projects; missing files disappear on refresh', async () => {
   const state = setup(async () => ({ ok: true, json: async () => ({ projects: [] }) }), [{ name: 'Vintage Robot', id: 'vintage-robot' }]);
   assert.equal(state.library.getState().projects.length, 0);
@@ -114,7 +136,7 @@ test('restoring photos and inspecting existing versions leaves a saved project c
   project.getState().setMultiFiles([...files]);
   assert.equal(project.getState().isDirty, false);
   project.getState().setMultiFiles([...files, new File(['new'], 'new.jpg')]);
-  assert.equal(project.getState().isDirty, true, 'adding a photo must still require saving');
+  assert.equal(project.getState().isDirty, false, 'unchanged imported photos are retained separately without a save warning');
   project.getState().markClean();
   project.getState().setProjectName('Renamed');
   assert.equal(project.getState().isDirty, true, 'a real rename must still require saving');

@@ -15,9 +15,12 @@ type Transfer = { id: string; name: string; mime: string; size: number; digest: 
 export class RemoteDesktop {
   trust: DesktopTrust;
   protected stopped = false;
+  private workspaceHandler?: (device: string, command: any) => Promise<unknown>;
+  setWorkspaceHandler(handler: (device: string, command: any) => Promise<unknown>) { this.workspaceHandler = handler; }
   private running = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private transfers = new Map<string, Transfer>();
+  private chunkReplyKeys = new Map<string, string[]>();
   private replies = new Map<string, { payload: string; expires: number }>();
   private decisions = new Set<string>();
   private peerConnections = new Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel | null }>();
@@ -81,15 +84,21 @@ export class RemoteDesktop {
     this.stopped = true;
     clearTimeout(this.timer);
     this.transfers.clear();
-    this.replies.clear();
+    this.replies.clear(); this.chunkReplyKeys.clear();
     for (const [, peer] of this.peerConnections) { peer.dc?.close(); peer.pc.close(); }
     this.peerConnections.clear();
   }
-  protected async command(device: string, value: any): Promise<unknown> {
+  protected async command(device: string, value: any, direct = false): Promise<unknown> {
     if (!value || typeof value !== 'object') throw new Error('Invalid transfer message.');
     const at = Date.now();
     if (!Number.isFinite(value.sentAt) || Math.abs(at - value.sentAt) > 120000) throw new Error('Transfer message expired. Check both device clocks and try again.');
     for (const [id, transfer] of this.transfers) if (at - transfer.seen > 180000) this.transfers.delete(id);
+    if (String(value.type).startsWith('workspace_')) {
+      if (!direct) throw new Error('Workspace requires a direct peer connection.');
+      if (!this.workspaceHandler) throw new Error('Workspace control is unavailable in this desktop build.');
+      return this.workspaceHandler(device, value);
+    }
+    if (value.directOnly === true && !direct) throw new Error('A direct peer connection is required.');
     if (value.type === 'ping') return { connected: true };
 
     // WebRTC DataChannel connection negotiation
@@ -109,7 +118,7 @@ export class RemoteDesktop {
             tail = tail.then(async () => {
               if (typeof evt.data !== 'string' || evt.data.length > 65536) throw new Error('Invalid channel message size.');
               const { id, payload } = JSON.parse(evt.data);
-              const reply = await this.handle(device, id, payload);
+              const reply = await this.handle(device, id, payload, true);
               if (dc.readyState === 'open') dc.send(JSON.stringify({ id, payload: reply }));
             }).catch(() => { dc.close(); pc.close(); });
           };
@@ -194,26 +203,36 @@ export class RemoteDesktop {
       return { stored: true, transfer: transfer.id };
     } finally { this.transfers.delete(device); }
   }
-  protected async handle(device: string, id: string, payload: string): Promise<string> {
+  protected async handle(device: string, id: string, payload: string, direct = false): Promise<string> {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(id) || typeof payload !== 'string') throw new Error('Invalid encrypted message.');
     const peer = this.trust.devices[device];
     if (!peer || this.stopped) throw new Error('Phone is no longer trusted.');
     // Authenticate even cached requests. Share the same replay cache across both transports.
     const command = await decrypt(this.trust.identity, peer.publicKey, device, id, 'request', payload);
     if (this.trust.devices[device]?.publicKey !== peer.publicKey || this.stopped) throw new Error('Phone is no longer trusted.');
+    const cacheable = !['workspace_get', 'workspace_asset', 'workspace_download'].includes(command.type);
     const key = `${device}:${id}`;
     for (const [replyId, reply] of this.replies) if (reply.expires < Date.now()) this.replies.delete(replyId);
-    if (this.replies.size >= 1024 && !this.replies.has(key)) throw new Error('Desktop command window is full. Wait a moment and retry.');
-    const cached = this.replies.get(key);
+    if (cacheable && this.replies.size >= 1024 && !this.replies.has(key)) throw new Error('Desktop command window is full. Wait a moment and retry.');
+    const cached = cacheable ? this.replies.get(key) : undefined;
     if (cached && cached.expires > Date.now()) return cached.payload;
     const pending = this.handling.get(key);
     if (pending) return pending;
     const task = (async () => {
       let result;
-      try { result = await this.command(device, command); }
+      try { result = await this.command(device, command, direct); }
       catch (error) { result = { error: error instanceof Error ? error.message : 'Command failed.' }; }
       const reply = await encrypt(this.trust.identity, peer.publicKey, device, id, 'response', result);
-      this.replies.set(key, { payload: reply, expires: Date.now() + 180000 });
+      if (cacheable) {
+        this.replies.set(key, { payload: reply, expires: Date.now() + 180000 });
+        if (command.type === 'chunk') {
+          // The sender waits for each chunk ACK. Keep a bounded retry tail, not
+          // thousands of chunk replies that would exhaust the command window.
+          const keys = this.chunkReplyKeys.get(device) || []; keys.push(key);
+          while (keys.length > 32) this.replies.delete(keys.shift()!);
+          this.chunkReplyKeys.set(device, keys);
+        }
+      }
       return reply;
     })();
     this.handling.set(key, task);

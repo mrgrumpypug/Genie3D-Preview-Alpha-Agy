@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { readDocumentPreferences, saveDocumentPreferences } from '../features/documents/preferences';
 
 export type EraserMethod = 'manifold-csg' | 'voxel-sdf' | 'dynamic-clip';
 export type SegmentationEngineId =
@@ -29,6 +30,10 @@ export interface DiagnosticsMetrics {
 }
 
 export interface DevStoreState {
+  experimentalDocumentDock: boolean;
+  setExperimentalDocumentDock: (enabled: boolean) => void;
+  showBatchCornerButton: boolean;
+  setShowBatchCornerButton: (visible: boolean) => void;
   legacyGeneration: boolean;
   setLegacyGeneration: (enabled: boolean) => void;
   experimentalFusionAssembly: boolean;
@@ -86,7 +91,11 @@ export interface DevStoreState {
 }
 
 export const useDevStore = create<DevStoreState>((set) => ({
-  legacyGeneration: false,
+  experimentalDocumentDock: readDocumentPreferences().dock,
+  setExperimentalDocumentDock: enabled => { saveDocumentPreferences({ dock: enabled }); set({ experimentalDocumentDock: enabled }); },
+  showBatchCornerButton: false,
+  setShowBatchCornerButton: (visible) => set({ showBatchCornerButton: visible }),
+  legacyGeneration: true,
   setLegacyGeneration: (enabled) => set({ legacyGeneration: enabled }),
   experimentalFusionAssembly: false,
   setExperimentalFusionAssembly: (enabled) => set({ experimentalFusionAssembly: enabled }),

@@ -38,9 +38,33 @@ def subject_thumbnail(path: str, modified_ns: int, size: int) -> bytes:
         concept = concept or (concepts[-1] if concepts else {})
         source = document.get("source", {})
         image_path = concept.get("path") or source.get("original")
+        cutter = document.get("cookie_cutter")
+        if cutter:
+            images = {entry['role']: entry['path'] for entry in cutter.get('images', [])}
+            image_path = images.get('drawing') or images.get('image') or images.get('original')
         mask_path = concept.get("mask_path") if concept.get("path") else source.get("mask")
         if not image_path:
             image_path = next((m["preview_path"] for m in reversed(document.get("meshes", [])) if m.get("preview_path")), None)
+        if not image_path and cutter:
+            from PIL import ImageDraw
+            image = Image.new('RGBA', (240, 180))
+            outline = cutter['design']['points']
+            if outline:
+                low_x, low_y = min(p[0] for p in outline), min(p[1] for p in outline)
+                span_x = max(p[0] for p in outline) - low_x
+                span_y = max(p[1] for p in outline) - low_y
+                scale = min(216 / max(span_x, 1), 156 / max(span_y, 1))
+                def transform(points):
+                    return [(12 + (x - low_x) * scale, 12 + (y - low_y) * scale) for x, y in points]
+                draw = ImageDraw.Draw(image)
+                if len(outline) > 1:
+                    draw.line(transform(outline + [outline[0]]), fill='#efb866', width=3)
+                for stroke in (cutter['design'].get('details') or {}).get('paths', []):
+                    if len(stroke['points']) > 1:
+                        draw.line(transform(stroke['points']), fill='#62cee8', width=2)
+            output = io.BytesIO()
+            image.save(output, 'PNG')
+            return output.getvalue()
         if not image_path:
             raise ValueError("No saved preview image")
 
@@ -68,9 +92,152 @@ def subject_thumbnail(path: str, modified_ns: int, size: int) -> bytes:
         return output.getvalue()
 
 
+@lru_cache(maxsize=64)
+def group_thumbnail_bytes(preview_path: str, modified_ns: int, size: int) -> bytes:
+    """Read and bound a saved group item preview PNG without running inference."""
+    from PIL import Image
+    with Image.open(preview_path) as image:
+        if image.width * image.height > 25_000_000:
+            raise ValueError("Image exceeds preview pixel limit")
+        rgba = image.convert("RGBA")
+        bounds = rgba.getchannel("A").getbbox()
+        if bounds:
+            rgba = rgba.crop(bounds)
+        rgba.thumbnail((240, 180), Image.Resampling.LANCZOS)
+        output = io.BytesIO()
+        rgba.save(output, "PNG")
+        return output.getvalue()
+
+
+def _group_file(value: str) -> Path:
+    from genie3d_api.batch_store import GROUP_FILE, group_metadata
+    path = Path(value)
+    if not path.is_absolute() or path.name != GROUP_FILE or path.is_symlink():
+        raise ValueError("Choose a saved group project file.")
+    resolved = path.resolve(strict=True)
+    if not resolved.is_file():
+        raise ValueError("Group project file is missing.")
+    group_metadata(resolved)
+    return resolved
+
+
+def _group_info(group_file_path: Path, group: dict) -> tuple[str, int, Optional[Path], float]:
+    """Read lightweight folder metadata (display name, count, first preview, mtime) from a group."""
+    import sqlite3
+    from genie3d_api.batch_store import is_generic_group_name, derive_group_name_from_items
+    folder = group_file_path.parent
+    root = folder.resolve()
+    stat = group_file_path.stat()
+    modified_s = stat.st_mtime
+    db_path = folder / "queue.sqlite3"
+    item_count = 0
+    rows: list[dict] = []
+    if db_path.is_file():
+        try:
+            modified_s = max(modified_s, db_path.stat().st_mtime)
+            con = sqlite3.connect(db_path, timeout=5)
+            con.row_factory = sqlite3.Row
+            try:
+                item_count = int(con.execute("SELECT COUNT(*) FROM items").fetchone()[0])
+                rows = [dict(r) for r in con.execute(
+                    "SELECT id, name, prompt, status, attempt, result FROM items ORDER BY ordinal LIMIT 20"
+                )]
+            finally:
+                con.close()
+        except (sqlite3.Error, OSError):
+            pass
+
+    display_name = str(group.get("name") or "").strip()
+    if is_generic_group_name(display_name) and rows:
+        display_name = derive_group_name_from_items(rows, fallback=display_name or "Batch project")
+    elif not display_name:
+        display_name = "Batch project"
+
+    preview_path: Optional[Path] = None
+    def valid_preview(candidate: Path) -> Optional[Path]:
+        try:
+            if candidate.is_symlink() or not candidate.is_file():
+                return None
+            resolved = candidate.resolve()
+            if not resolved.is_relative_to(root):
+                return None
+            return resolved
+        except OSError:
+            return None
+
+    for row in rows:
+        candidates: list[Path] = []
+        raw_result = row.get("result")
+        if raw_result:
+            try:
+                res = json.loads(raw_result) if isinstance(raw_result, str) else raw_result
+                if isinstance(res, dict) and res.get("preview"):
+                    candidates.append(folder / str(res["preview"]))
+            except (ValueError, TypeError):
+                pass
+        item_id = row.get("id")
+        attempt = int(row.get("attempt") or 0)
+        if item_id:
+            if attempt > 0:
+                candidates.append(folder / "items" / str(item_id) / f"attempt-{attempt:04d}" / "preview.png")
+            candidates.append(folder / "items" / str(item_id) / "intake-preview.png")
+            candidates.append(folder / "items" / str(item_id) / "prepared.png")
+        for cand in candidates:
+            found = valid_preview(cand)
+            if found is not None:
+                preview_path = found
+                break
+        if preview_path is not None:
+            break
+
+    if preview_path is None and (folder / "items").is_dir():
+        for pattern in ("items/*/attempt-*/preview.png", "items/*/intake-preview.png"):
+            for cand in sorted(folder.glob(pattern)):
+                found = valid_preview(cand)
+                if found is not None:
+                    preview_path = found
+                    break
+            if preview_path is not None:
+                break
+
+    return display_name, item_count, preview_path, modified_s * 1000.0
+
+
+def _group_entry(candidate: Path, group: dict) -> dict:
+    display_name, item_count, preview_path, modified_ms = _group_info(candidate, group)
+    entry = dict(
+        id=str(candidate).casefold(),
+        path=str(candidate),
+        name=display_name,
+        kind="group",
+        groupId=group["id"],
+        group_id=group["id"],
+        item_count=item_count,
+        itemCount=item_count,
+        modifiedAt=modified_ms,
+        createdAt=group["created_at"] * 1000,
+    )
+    if preview_path is not None:
+        thumb_url = f"http://127.0.0.1:8765/project/library/thumbnail?path={urllib.parse.quote(str(candidate), safe='')}&revision={int(modified_ms)}"
+        entry["thumbnailUrl"] = thumb_url
+        entry["thumbnail_url"] = thumb_url
+    return entry
+
+
 @router.get("/thumbnail")
 def read_thumbnail(path: str, revision: str = ""):
+    from genie3d_api.batch_store import GROUP_FILE, group_metadata
     try:
+        if Path(path).name == GROUP_FILE:
+            source = _group_file(path)
+            group = group_metadata(source)
+            _, _, preview_path, _ = _group_info(source, group)
+            if preview_path is None:
+                raise ValueError("No saved group preview image")
+            stat = preview_path.stat()
+            with _thumbnail_lock:
+                png = group_thumbnail_bytes(str(preview_path), stat.st_mtime_ns, stat.st_size)
+            return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=0, must-revalidate"})
         source = project_file(path)
         stat = source.stat()
         with _thumbnail_lock:
@@ -97,9 +264,29 @@ def project_file(value: str) -> Path:
     return path
 
 
+def _is_group_child(path: Path) -> bool:
+    from genie3d_api.batch_store import GROUP_FILE
+    return any((parent / GROUP_FILE).is_file() for parent in path.parents)
+
+
+def _archive_name(path: Path) -> str:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            info = archive.getinfo("project.json")
+            if info.file_size <= 16 * 1024 * 1024:
+                document = json.loads(archive.read(info))
+                name = str(document.get("name") or "").strip()
+                if name:
+                    return name
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        pass
+    return path.stem
+
+
 def item(path: Path) -> dict:
     stat = path.stat()
-    return dict(id=str(path).casefold(), path=str(path), name=path.stem,
+    name = _archive_name(path) if path.stem.casefold() == "project" else path.stem
+    return dict(id=str(path).casefold(), path=str(path), name=name,
                 modifiedAt=stat.st_mtime * 1000, createdAt=stat.st_ctime * 1000)
 
 
@@ -125,7 +312,10 @@ def list_projects(folder: str = Form(""), known_paths: str = Form("[]")):
         projects = {}
         for candidate in candidates:
             try:
-                entry = item(project_file(str(candidate)))
+                resolved = project_file(str(candidate))
+                if _is_group_child(resolved):
+                    continue
+                entry = item(resolved)
                 projects[entry["id"]] = entry
             except (OSError, ValueError, KeyError, zipfile.BadZipFile):
                 continue
@@ -135,11 +325,9 @@ def list_projects(folder: str = Form(""), known_paths: str = Form("[]")):
         group_paths.extend(get_manager().store.root.glob(f'*/{GROUP_FILE}'))
         for candidate in group_paths:
             try:
-                group = group_metadata(candidate)
-                stat = candidate.stat()
-                entry = dict(id=str(candidate).casefold(), path=str(candidate), name=group['name'],
-                             kind='group', groupId=group['id'], modifiedAt=stat.st_mtime * 1000,
-                             createdAt=group['created_at'] * 1000)
+                resolved = candidate.resolve(strict=True)
+                group = group_metadata(resolved)
+                entry = _group_entry(resolved, group)
                 projects[entry['id']] = entry
             except (OSError, ValueError, KeyError):
                 continue
@@ -159,7 +347,15 @@ def read_project(path: str):
 
 @router.post("/rename")
 def rename_project(path: str = Form(...), name: str = Form(...)):
+    from genie3d_api.batch_store import GROUP_FILE, atomic_json, group_metadata
     try:
+        if Path(path).name == GROUP_FILE:
+            source = _group_file(path)
+            cleaned = clean_name(name)
+            group = group_metadata(source)
+            group["name"] = cleaned
+            atomic_json(source, group)
+            return _group_entry(source, group)
         source = project_file(path)
         destination = source.with_name(clean_name(name) + ".genie3d")
         if source == destination:
@@ -202,7 +398,24 @@ def rename_project(path: str = Form(...), name: str = Form(...)):
 
 @router.post("/delete")
 def delete_project(path: str = Form(...)):
+    from genie3d_api.batch_store import GROUP_FILE, group_metadata
     try:
+        if Path(path).name == GROUP_FILE:
+            source = _group_file(path)
+            group = group_metadata(source)
+            from genie3d_api.batch_scheduler import get_manager
+            manager = get_manager()
+            with manager._lock:
+                if group["id"] in manager._enabled or any(k[0] == group["id"] for k in manager._active):
+                    raise ValueError("Cancel this batch before deleting it.")
+            group_dir = source.parent
+            trash = group_dir.parent / ".trash"
+            if trash.is_symlink():
+                raise ValueError("Project trash must be a local directory.")
+            trash.mkdir(exist_ok=True)
+            destination = trash / f"{group_dir.name}-{uuid.uuid4().hex}"
+            group_dir.rename(destination)
+            return {"status": "deleted", "trash_path": str(destination)}
         source = project_file(path)
         trash = source.parent / ".trash"
         if trash.is_symlink():

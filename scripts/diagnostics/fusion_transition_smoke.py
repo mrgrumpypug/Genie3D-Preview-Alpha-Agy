@@ -17,8 +17,6 @@ from scripts.diagnostics.fusion_inspect import inspect
 
 def run(source, evidence_path, output):
     import psutil
-    if psutil.virtual_memory().available < 1536*1024**2:
-        raise RuntimeError('Below unchanged 1.5 GiB launch reserve')
     output.mkdir(parents=True, exist_ok=False)
     spec = json.loads((source/'spec.json').read_text())
     mesh = trimesh.load(source/'assembled-cells.glb', force='mesh', process=False)

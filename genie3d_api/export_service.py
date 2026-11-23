@@ -3,6 +3,8 @@ import os
 import tempfile
 import time
 import zipfile
+import json
+from pathlib import Path
 from typing import Dict, Any, Optional
 
 
@@ -74,7 +76,23 @@ class ExportService:
 
         import trimesh
 
-        mesh = trimesh.load(input_mesh_path, force="mesh")
+        from genie3d_api.surfaces.document import load_mesh, METADATA_KEY, calibration_meters
+        is_glb=os.path.splitext(input_mesh_path)[1].lower()=='.glb'
+        surface_data=None
+        if is_glb:
+            data=Path(input_mesh_path).read_bytes()
+            if data[:4]==b'glTF' and len(data)>=20:
+                header=json.loads(data[20:20+int.from_bytes(data[12:16],'little')])
+                records=[header]+header.get('nodes',[])+header.get('meshes',[])+header.get('scenes',[])
+                if any(isinstance(record.get('extras'),dict) and METADATA_KEY in record['extras'] for record in records):surface_data=data
+            data=None
+        # Keep existing exports on their established loader. Surface documents
+        # additionally require parent-node extras and canonical coordinates.
+        mesh = load_mesh(surface_data) if surface_data is not None else trimesh.load(input_mesh_path, force="mesh")
+        surface=mesh.metadata.get(METADATA_KEY)
+        # Native GLB keeps its canonical document and coordinates together. Mesh
+        # exports bake physical calibration into the selected output units.
+        native_surface=surface is not None and fmt=='glb'
 
         # 1. Auto-level / orient for 3D printing build plate if requested
         if auto_level and apply_transforms and fmt in ("stl", "3mf", "obj"):
@@ -87,14 +105,16 @@ class ExportService:
             "mm": 1000.0,
             "cm": 100.0,
             "m": 1.0,
-            "in": 39.3701,
+            "in": 1.0 / .0254,
         }
         scale_factor = scale_map.get(units.lower(), 1.0)
-        if scale_factor != 1.0 and apply_transforms:
+        if surface and surface['calibration']['unit']!='model':scale_factor*=calibration_meters(surface)
+        if scale_factor != 1.0 and apply_transforms and not native_surface:
             mesh.apply_scale(scale_factor)
+        if surface and not native_surface:mesh.metadata.pop(METADATA_KEY,None)
 
         # 3. Repair non-manifold geometry if requested
-        if repair_mesh:
+        if repair_mesh and not native_surface:
             try:
                 trimesh.repair.fix_normals(mesh)
                 trimesh.repair.fill_holes(mesh)

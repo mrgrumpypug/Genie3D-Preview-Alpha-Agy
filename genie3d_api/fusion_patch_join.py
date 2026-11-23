@@ -419,8 +419,6 @@ def propose_regional_join(meshes, source_indices, evidence, artifact_dir, check_
     """One highest-ranked eligible connected patch; no default route promotion."""
     import psutil
     from PIL import Image, ImageDraw
-    if psutil.virtual_memory().available < 768*1024**2:
-        raise ReconstructionResourceError('Patch experiment needs the unchanged 768 MiB geometry reserve')
     if len(meshes)!=len(source_indices) or len(meshes)<2:
         raise ReconstructionQualityError('Patch experiment needs matched sources for two candidates')
     directory=Path(artifact_dir)
@@ -432,8 +430,6 @@ def propose_regional_join(meshes, source_indices, evidence, artifact_dir, check_
     seen={evidence.source_ids[source_indices[0]]}
     for number in sorted(range(1,len(meshes)),key=lambda i:evidence.source_ids[source_indices[i]]):
         check_cancel()
-        if psutil.virtual_memory().available < 768*1024**2:
-            raise ReconstructionResourceError('Patch experiment stopped at geometry reserve')
         source=source_indices[number]
         identity=evidence.source_ids[source]
         if identity in seen or (evidence.prior_assisted and evidence.prior_assisted[source]): continue

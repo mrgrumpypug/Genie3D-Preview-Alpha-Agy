@@ -1,0 +1,14 @@
+{
+  "schema": "genie.prior-regularized-authoring-profile",
+  "version": 2,
+  "id": "stage5g-source-prior-and-seam-v2",
+  "objective": "source-affine-prior-ridge",
+  "ridge_candidates": [0.001, 0.01],
+  "panda_cells_candidates": [8, 16],
+  "other_cells_candidates": [8],
+  "maximum_control_prior_extent_fraction": 1.0,
+  "seam_operator": "source-segment-feasibility",
+  "segment_precision": "canonical-and-float32",
+  "segment_iterations": 48,
+  "scope": "Offline source-only profile selection and native-replayed source-relative C0 fields. Same four retained cases/cohorts/targets and all old geometry/quality gates; bounded controls do not certify unrestricted surface editing. No fresh, real-shape or product approval; no host-RAM admission."
+}

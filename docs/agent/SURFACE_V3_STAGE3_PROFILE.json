@@ -1,0 +1,42 @@
+{
+  "schema": "genie.geometry-correction-profile",
+  "version": 1,
+  "id": "attached-cylinder-proof-20261112-v1",
+  "scope": "Frozen local synthetic proof, not universal reconstruction acceptance",
+  "development_seeds": [43, 20261107],
+  "heldout_seeds": [17, 913, 54191, 903001],
+  "families": [
+    {"id": "original", "subdivisions": 0, "normal_noise_extent_sigma": 0.006},
+    {"id": "dense-low-noise", "subdivisions": 2, "normal_noise_extent_sigma": 0.0006}
+  ],
+  "heldout_transforms": [
+    {"angle_degrees": 23, "scale": 0.1},
+    {"angle_degrees": -51, "scale": 10.0},
+    {"angle_degrees": 71, "scale": 1.0},
+    {"angle_degrees": 137, "scale": 0.5}
+  ],
+  "selection": {
+    "minimum_support": 64,
+    "minimum_core": 32,
+    "axial_margin_fraction": 0.15,
+    "erosion_edge_lengths": 1.0,
+    "collar_edge_lengths": 2.0,
+    "maximum_movement_extent_fraction": 0.03,
+    "clean_residual_extent_fraction": 0.00001,
+    "alternative_amplitude_extent_fraction": 0.005,
+    "minimum_angular_coverage_degrees": 300.0
+  },
+  "evaluation": {
+    "minimum_core_known_truth_noise_reduction": 0.5,
+    "maximum_radius_relative_error": 0.01,
+    "maximum_axis_error_degrees": 0.5,
+    "maximum_collar_truth_regression": "measured-source-float32-roundtrip-floor",
+    "exterior_and_protected": "exact canonical equality",
+    "connectivity": "exact ordered equality",
+    "full_source_and_float32_candidate_audit": "required; no detected defects; closed oriented connected volume",
+    "truth_access": "evaluation only; no generator labels, dimensions or clean arrays passed into candidate service"
+  },
+  "baselines": {"recover_target": "both development seeds, both families", "v2_full_rebuild": "original development seeds, target800quads, owned worker deadline120seconds each"},
+  "negative_controls": ["clean", "taper", "ellipse", "partial-arc", "opposing-sheet", "protected-relief", "conflicting-hard-pins", "stale-source", "cancellation", "allocation-failure", "transition-contact"],
+  "provenance": "Frozen before Stage3 candidate/known-truth or held-out measurements. Noise levels and resolution are separate disclosed benchmark families; original coarse protection is never disabled. Existing 50percent noise/1percent dimension gates are used only for this controlled synthetic proof."
+}

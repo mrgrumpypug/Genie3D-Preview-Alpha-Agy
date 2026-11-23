@@ -1,0 +1,10 @@
+{
+  "schema": "genie.source-atlas-profile",
+  "version": 1,
+  "id": "stage5e-connected-atlas-v1",
+  "minimum_coverage_fraction": 0.95,
+  "maximum_movement_extent_fraction": 0.001,
+  "maximum_overlap_disagreement_extent_fraction": 0.0005,
+  "maximum_seam_edge_delta_extent_fraction": 0.0005,
+  "scope": "Offline globally protected source-relative C0 atlas, normalized local native fields. 3x3 source-only charts with0.30normalized half-width; two existing analytic A/B regressions and original broad panda/car hood. No fresh-heldout, real-shape or product approval from preservation. No host-RAM admission."
+}

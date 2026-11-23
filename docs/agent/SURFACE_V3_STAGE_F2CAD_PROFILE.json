@@ -1,0 +1,403 @@
+{
+  "schema": "genie3d.surface.stage_f2cad.profile.v1",
+  "version": 1,
+  "id": "stage-f2cad-declarative-cad-harness-and-pattern-unfolding-v1",
+  "status": "frozen-protocol-before-evaluation",
+  "scope": "Scope A (Backend-First); frontend CAD viewport UI explicitly deferred to Stage F2-CAD-UI",
+  "frozen_at": "2026-11-17T12:56:03+01:00",
+  "host_ram_reserve_bytes": 0,
+  "ram_policy": {
+    "policy_doc": "docs/agent/RAM_POLICY.md",
+    "host_ram_reserve_bytes": 0,
+    "allow_arbitrary_ram_guard": false,
+    "allow_percent_ram_cutoff": false,
+    "allow_commit_charge_refusal": false,
+    "passive_telemetry_only": true,
+    "actual_allocation_failure_policy": "propagate-as-failure",
+    "forbidden_imports": [
+      "psutil"
+    ],
+    "forbidden_attributes": [
+      "virtual_memory",
+      "swap_memory",
+      "avail_ram",
+      "available_ram"
+    ]
+  },
+  "architecture_doc": "docs/antigravity/geometry-autocorrect/13_STAGE_F2CAD_HARNESS_AND_PATTERN_ARCHITECTURE.md",
+  "task_doc": "docs/agent/tasks/2026-11-17-cad-harness-f2cad.md",
+  "starting_state_doc": "output/verification/cad-harness-f2cad-20261117-checkpoint/starting-state.json",
+  "bindings": {
+    "workspace": "C:\\Genie3D_TREE3_TEST",
+    "git": {
+      "branch": "main",
+      "head": "95886d34963308a02ea9a70dd15aa0dedfef06c7",
+      "index_sha256": "4066b1d9f7f7bef0eaadda9d176f4ea969ada152b730d8de289e07c9115af35a",
+      "prior_stage_f1f2_declaration_ref": "refs/autosave/fusion-semantic-f1f2-20261117_declaration",
+      "prior_stage_f1f2_declaration_commit": "3812cf8996526856a13a910802c72b3f6f319759",
+      "prior_stage_f1f2_ref": "refs/autosave/fusion-semantic-f1f2-20261117",
+      "prior_stage_f1f2_commit": "b6dd351daa5a57869ff4689f9a2537271c3dbb63",
+      "stage5kr_ref": "refs/autosave/surface-v3-stage5kr-20261116",
+      "stage5kr_commit": "32688270891dc3971b4f2fbe5b558493b29d5ffc",
+      "stage5k_ref": "refs/autosave/surface-v3-stage5k-20261113",
+      "stage5k_commit": "59d810e4e9ad69d5d06c49c7be386c39001388cd",
+      "stage5j_ref": "refs/autosave/surface-v3-stage5j-20261113",
+      "stage5j_commit": "4d08b7a4109837821b31cb78f0e806faa951ec7f",
+      "handoff_ref": "refs/autosave/geometry-autocorrect-antigravity-handoff-20261113",
+      "handoff_commit": "77fcdb9073e51733ae2d6e11d04e8d4394910ba7"
+    },
+    "native_binary": {
+      "path": "output/experiments/surface-rebuild-build/Release/genie-subdivision.exe",
+      "bytes": 366080,
+      "sha256": "6e30b0c79e836a616155dda8bfa85154d9efeca7f81e808874f5b5d49d341e63"
+    },
+    "cadfit_runtime": {
+      "python_executable": {
+        "path": "output/experiments/cadfit-runtime/Scripts/python.exe",
+        "bytes": 45568,
+        "sha256": "d63957bae2a3c83db1ba8598490ed11e902be1f206f1fde2d4a16947efc83e4e"
+      },
+      "upstream_manifest": {
+        "path": "output/experiments/cadfit-source/UPSTREAM.json",
+        "bytes": 1631,
+        "sha256": "7222eeeb704d75a03d67e95f5ffacd79a302c88d55f3150af130a5a84f88c031"
+      },
+      "verified_packages": {
+        "cadquery": "2.6.1",
+        "cadquery_ocp": "7.8.1.1.post1",
+        "manifold3d": "3.4.1",
+        "trimesh": "4.11.5",
+        "shapely": "2.2.0",
+        "scipy": "1.17.1",
+        "numpy": "2.4.6"
+      }
+    },
+    "prior_profiles": {
+      "stage_f1f2": {
+        "path": "docs/agent/SURFACE_V3_STAGE_F1F2_PROFILE.json",
+        "bytes": 17579,
+        "sha256": "11e8a79030f2dc51a86c53597155352942378c92f7c30edcd3d68fdf2fcf4b6d"
+      },
+      "stage5kr": {
+        "path": "docs/agent/SURFACE_V3_STAGE5KR_PROFILE.json",
+        "bytes": 37641,
+        "sha256": "c25ecd53e777ebbc6d0bb490c960e50cfc2bb39af3a1761284bdcfafd1bdf94e"
+      },
+      "stage5k": {
+        "path": "docs/agent/SURFACE_V3_STAGE5K_PROFILE.json",
+        "bytes": 27471,
+        "sha256": "aba8322cb9087a9da28ffe079a2597a247e00787205594e39e3155f1e220cc0f"
+      }
+    },
+    "prior_evidence": {
+      "stage_f1f2_final_checkpoint": {
+        "path": "output/verification/fusion-semantic-f1f2-20261117-checkpoint/final-checkpoint.json",
+        "bytes": 3275,
+        "sha256": "454aeac83bd98b06ba3859823d85b4275ab90fcace7c3957962d9d7157f59992"
+      },
+      "stage_f1f2_semantic_parts_report": {
+        "path": "output/verification/fusion-semantic-f1f2-20261117-checkpoint/semantic-parts-report.json",
+        "bytes": 157668,
+        "sha256": "86b171287198b914abac9d8c8d8e68d64ac8daf21e5ea2371fa33b12276d2882"
+      },
+      "stage_f1f2_delivery_check": {
+        "path": "output/verification/fusion-semantic-f1f2-20261117-checkpoint/delivery-check-report.json",
+        "bytes": 919,
+        "sha256": "4bcee09a34e9bdaa393d994d9f3ee7bdf83e51f550db449a8ed85f8efaa04a49"
+      }
+    },
+    "real_objects": {
+      "panda": {
+        "original_glb": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/panda/surface/original.glb",
+          "bytes": 5464960,
+          "sha256": "8cd0f4c9c634b9361d500e7eacf1c2a3ec88d85ff6a866919568dfc6e53fb026"
+        },
+        "geometry_sha256": "70be2d00e09be3cd59a8cdf1a084ad2d7d0e9f3d55e12c386206f7954709a63c",
+        "vertices": 151788,
+        "faces": 303560,
+        "components": 4,
+        "euler": 8,
+        "bounds": [
+          [
+            -0.626639723777771,
+            -0.9973389506340027,
+            -0.4655686914920807
+          ],
+          [
+            0.6182224154472351,
+            0.9895966649055481,
+            0.4556293785572052
+          ]
+        ],
+        "extents": [
+          1.244862139225006,
+          1.9869356155395508,
+          0.9211980700492859
+        ],
+        "max_extent": 1.9869356155395508,
+        "centroid": [
+          -0.0064461836954486955,
+          -0.025222400682042227,
+          0.01428126553823155
+        ],
+        "input_png": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/panda/input.png",
+          "bytes": 168198,
+          "sha256": "121fb9da610c2a1aa8b5ace19ea48a18cfe1d14f558d51013bda82f86c1f9d54",
+          "width": 512,
+          "height": 512,
+          "mode": "RGBA"
+        },
+        "camera_json": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/panda/camera.json",
+          "bytes": 850,
+          "sha256": "7fba14123efa50c4ba19bb769a2dea365b5a3fe54a8d5bafd7b59566c09ddcb7"
+        },
+        "stage2_intent": {
+          "path": "output/verification/surface-v3-stage2-20261111-b/panda/intent.json",
+          "bytes": 6327,
+          "gig_id": "gig-9c9cab5e57d1cbfa662f769feeb33aea",
+          "revision": 1,
+          "graph_sha256": "2d7295733c0650029e445af23aed6156dd7628014e3f6c51a34837649675d2b4"
+        },
+        "independent_3d_clean_truth_available": false,
+        "authority": {
+          "original_glb": "Authoritative for source identity, vertex/face ordering, hard locks, and 3 inner negative-volume cavity shells; NOT clean-shape truth.",
+          "input_png": "2D foreground alpha and visual evidence in the calibrated silhouette_fit view only; NOT complete 3D ground truth.",
+          "stage2_intent": "Authoritative for preserve-only graph constraints/decisions; NOT semantic recognition."
+        }
+      },
+      "car": {
+        "original_glb": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/car/surface/original.glb",
+          "bytes": 4250872,
+          "sha256": "9d8e06f1a5b954aca5531a45678bf8736ec9fa039d24afedcb8f61f03416378b"
+        },
+        "geometry_sha256": "8abe6c95b1addd402a43d2dbaef2bfad457cadc2115c30ca4f49ac65682a28fd",
+        "vertices": 118046,
+        "faces": 236128,
+        "components": 1,
+        "euler": -18,
+        "bounds": [
+          [
+            -0.4124445617198944,
+            -0.3408908545970917,
+            -0.9958752393722534
+          ],
+          [
+            0.3743738830089569,
+            0.327145516872406,
+            0.9900013208389282
+          ]
+        ],
+        "extents": [
+          0.7868184447288513,
+          0.6680363714694977,
+          1.9858765602111816
+        ],
+        "max_extent": 1.9858765602111816,
+        "centroid": [
+          -0.01858913841368782,
+          -0.050526420639844305,
+          0.0023645324152693635
+        ],
+        "input_png": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/car/input.png",
+          "bytes": 455406,
+          "sha256": "b9f2659f24702902dda61c708b5bca3f619c3e9d51a49f602744471d70e42786",
+          "width": 1057,
+          "height": 810,
+          "mode": "RGBA"
+        },
+        "camera_json": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/car/camera.json",
+          "bytes": 854,
+          "sha256": "4f981cc01bb2b728f8a49fc4d62701a9759343ce9e5b2b1477f8afe5885e2759"
+        },
+        "stage2_intent": {
+          "path": "output/verification/surface-v3-stage2-20261111-b/car/intent.json",
+          "bytes": 34109,
+          "gig_id": "gig-982b2d9442f7b7c9a421ff43b5e16888",
+          "revision": 1,
+          "graph_sha256": "2be83fc0290ffb1caf81bc21b758101733c7115af06ac13e74ca5ffc06ab5c7b"
+        },
+        "independent_3d_clean_truth_available": false,
+        "authority": {
+          "original_glb": "Authoritative for source identity, vertex/face ordering, Euler -18 topology, and exterior/boundary locks; NOT clean-shape truth.",
+          "input_png": "2D foreground alpha and visual evidence in the calibrated silhouette_fit view only; NOT complete 3D ground truth.",
+          "stage2_intent": "Authoritative for preserve-only graph constraints/decisions; NOT semantic recognition."
+        }
+      }
+    }
+  },
+  "stage_f2cad_deliverables": {
+    "id": "stage-f2cad-declarative-cad-harness-and-pattern-unfolding",
+    "architecture_doc": "docs/antigravity/geometry-autocorrect/13_STAGE_F2CAD_HARNESS_AND_PATTERN_ARCHITECTURE.md",
+    "modules": {
+      "cad_package_init": "genie3d_api/cad/__init__.py",
+      "cad_harness": "genie3d_api/cad/cad_harness_v1.py",
+      "semantic_parts_extension": "genie3d_api/surfaces/semantic_parts_v3.py"
+    },
+    "tests": "tests/test_cad_harness_v1.py",
+    "contracts": {
+      "cad_harness_schema": "genie.cad-harness-v1",
+      "cad_recipe_schema": "genie.cad-recipe-v1",
+      "pattern_unfolding_schema": "genie.pattern-unfolding-v1",
+      "host_ram_reserve_bytes": 0,
+      "required_entrypoints": [
+        "CADHarness",
+        "compile_cad_recipe",
+        "execute_cad_recipe",
+        "verify_recipe_with_ocp_runtime",
+        "build_pattern_unfolding"
+      ],
+      "supported_recipe_commands": [
+        "workplane.define",
+        "sketch.trace_reference",
+        "sketch.circle",
+        "sketch.concentric_ring",
+        "sketch.stadium",
+        "sketch.offset_polygon",
+        "solid.excavate_pocket",
+        "solid.revolve_headlight_assembly",
+        "solid.fit_sheet_patch",
+        "mesh.boolean_stitch_remodel"
+      ],
+      "runtime_invariants": {
+        "deterministic": true,
+        "deterministic_hashes": [
+          "recipe_sha256",
+          "remodel_sha256",
+          "pattern_sha256"
+        ],
+        "propagate_check_cancel": true,
+        "never_mutate_input_mesh_or_disk_glb": true,
+        "zero_ram_guard_ast_hits_in_cad_dir": true
+      }
+    },
+    "semantic_parts_v3_extension": {
+      "preserve_app_function_keys_6": [
+        "geometry_autocorrect",
+        "photogrammetry_fusion",
+        "material_painting",
+        "model_segmentation",
+        "cad_capabilities",
+        "rigging"
+      ],
+      "all_app_function_keys_7": [
+        "geometry_autocorrect",
+        "photogrammetry_fusion",
+        "material_painting",
+        "model_segmentation",
+        "cad_capabilities",
+        "rigging",
+        "pattern_unfolding"
+      ],
+      "required_part_field": "pattern_unfolding",
+      "required_part_subfields": [
+        "recommended_mode",
+        "seam_loop_vertex_count",
+        "developability_score",
+        "dart_count_hint",
+        "seam_allowance_m"
+      ],
+      "top_level_summary_key": "function_bindings.pattern_unfolding",
+      "required_delegate_entrypoint": "remodel_with_cad_harness",
+      "backward_compatibility_tests_must_pass": "tests/test_semantic_parts_v3.py"
+    },
+    "seventh_function_pattern_unfolding": {
+      "function_name": "pattern_unfolding",
+      "schema": "genie.pattern-unfolding-v1",
+      "modes": {
+        "clo_garment": {
+          "description": "Fabric/garment panel extraction (e.g., panda hat_brim_and_crown split into crown + annular brim), 2D (u, v) flattening with area/stretch metrics, grainline arrow, closed 2D outline polygon, and seam allowance offset polygon.",
+          "required_panel_fields": [
+            "outline_2d",
+            "seam_allowance_2d",
+            "grainline_2d",
+            "mean_area_distortion",
+            "max_stretch"
+          ]
+        },
+        "plushify_plushie": {
+          "description": "Organic plushie part extraction (panda head, torso_belly, ears, limbs), bilateral symmetry/Gaussian-curvature relief dart cuts, 2D outline + seam allowance, alignment notches along shared seams, dart wedges, and fur-direction arrows.",
+          "required_panel_fields": [
+            "outline_2d",
+            "seam_allowance_2d",
+            "alignment_notches_2d",
+            "dart_wedges",
+            "fur_direction_2d"
+          ]
+        },
+        "pepakura_papercraft": {
+          "description": "Hard-surface panel extraction (car hood, windshield, roof, front_bumper, grille, etc.), connected developable strip unfolding into 2D cut-and-fold nets with classified mountain/valley fold edges, dihedral angles, and alternating trapezoidal glue tabs.",
+          "required_panel_fields": [
+            "outline_2d",
+            "fold_edges",
+            "glue_tabs_2d"
+          ],
+          "fold_edge_types": [
+            "mountain",
+            "valley"
+          ]
+        }
+      }
+    },
+    "quantitative_acceptance_gates": {
+      "car": {
+        "outer_overhang_bulge_reduction_min": 0.8,
+        "circularity_rms_error_max": 0.0001,
+        "mean_radius_error_reduction_min": 0.9,
+        "deepened_inter_lamp_saddle_valleys_required": true,
+        "loop_aligned_concentric_headlight_assemblies_count": 4,
+        "windshield_rearview_mirror_blister_peak_reduction_min": 0.98,
+        "windshield_rearview_mirror_blister_rms_reduction_min": 0.98,
+        "wipers_max_drift_exact": 0.0,
+        "a_pillars_max_drift_exact": 0.0,
+        "license_plate_max_drift_exact": 0.0,
+        "remodeled_fascia_non_manifold_edges_exact": 0,
+        "remodeled_fascia_inverted_faces_exact": 0,
+        "stitched_mesh_finite_and_valid": true,
+        "optional_ocp_manifold_step_verification": {
+          "entrypoint": "verify_recipe_with_ocp_runtime",
+          "runtime_python": "output/experiments/cadfit-runtime/Scripts/python.exe",
+          "require_valid_brep_and_watertight_csg_when_runtime_present": true,
+          "require_step_export": true
+        }
+      },
+      "panda": {
+        "all_12_parts_include_pattern_unfolding": true,
+        "clo_garment_hat_panels_verified": true,
+        "plushify_plushie_organic_parts_darts_notches_fur_verified": true
+      },
+      "tests": {
+        "path": "tests/test_cad_harness_v1.py",
+        "minimum_test_methods": 7,
+        "must_pass_regression_command": ".\\venv\\Scripts\\python.exe -m unittest tests.test_cad_harness_v1 tests.test_semantic_parts_v3 tests.test_surface_reference_guided tests.test_surface_real_quality tests.test_ram_policy"
+      }
+    },
+    "deferred_scope_a_ui_note": {
+      "deferred_stage_id": "Stage F2-CAD-UI",
+      "decision_owner": "Filip (Scope A backend-first)",
+      "deferred_components": [
+        "Interactive genie3d-app Three.js/Chili3D/CADCraft UI workbench panel",
+        "Viewport 3D CAD workplane & sketch gizmo editing integration",
+        "Live interactive UI command stream wiring into SurfaceEditor.tsx / Viewport3D.tsx"
+      ],
+      "backend_readiness_invariant": "Keep genie.cad-recipe-v1 JSON command bus deterministic, serializable, and decoupled from UI so Stage F2-CAD-UI plugs in directly."
+    }
+  },
+  "invariants": {
+    "shared_head_immutable": "95886d34963308a02ea9a70dd15aa0dedfef06c7",
+    "shared_index_sha256_immutable": "4066b1d9f7f7bef0eaadda9d176f4ea969ada152b730d8de289e07c9115af35a",
+    "prior_autosave_refs_immutable": true,
+    "unapproved_delivered_glb_byte_exact_to_original": true,
+    "product_approved_until_explicit_review": false,
+    "real_delivery_activated_until_explicit_review": false,
+    "desktop_processes_untouched": true,
+    "agent_context_check_only_never_refresh": true,
+    "git_guardian_safe_wrapper": "scripts/git-safety/git-safe.ps1",
+    "never_use_dash_d_in_ref_names": true
+  }
+}

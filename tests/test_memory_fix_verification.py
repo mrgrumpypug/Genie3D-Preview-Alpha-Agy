@@ -1,4 +1,4 @@
-"""Behavioral checks for cut_cells: ongoing RAM admission and union equivalence.
+"""Behavioral checks for cut_cells: nonblocking RAM telemetry and union equivalence.
 
 These replace the old source-text assertions (which forbade the string
 ``batch_boolean`` while the implementation still calls it). Run with the
@@ -74,26 +74,15 @@ def _write_spec(root):
 
 class OngoingReserveCheckTests(unittest.TestCase):
     @unittest.skipIf(_RUNTIME_ONLY is not None, _RUNTIME_ONLY)
-    def test_ram_reserve_is_checked_on_every_iteration(self):
-        """Admission must be re-checked while the accumulator grows.
-
-        A once-before-the-loop check consumes one reading and lets the whole
-        assembly proceed; this test feeds enough RAM for the first two
-        iterations and then drops below the 768 MiB reserve, so only a
-        per-iteration check can abort before any output is written.
-        """
+    def test_low_reported_ram_does_not_abort_incremental_union(self):
+        """Only an actual allocation failure may stop the Boolean work."""
         with _FixtureDir() as root:
             _write_spec(root)
-            readings = iter([900 * MIB, 900 * MIB, 300 * MIB, 300 * MIB])
             with patch('psutil.virtual_memory',
-                       side_effect=lambda: SimpleNamespace(
-                           available=next(readings))):
-                with self.assertRaisesRegex(ReconstructionResourceError,
-                                            'RAM reserve'):
-                    cut_cells(root / 'spec.json')
-            self.assertFalse((root / 'assembled-cells.glb').exists(),
-                             'partial output must not be written on reserve abort')
-            self.assertFalse((root / 'assembly-report.json').exists())
+                       return_value=SimpleNamespace(available=0)):
+                cut_cells(root / 'spec.json')
+            self.assertTrue((root / 'assembled-cells.glb').exists())
+            self.assertTrue((root / 'assembly-report.json').exists())
 
 
 class UnionEquivalenceTests(unittest.TestCase):

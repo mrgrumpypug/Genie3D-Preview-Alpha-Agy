@@ -81,7 +81,8 @@ test('scene history restores split membership, geometry, transforms and subseque
   history.undo(scene); assert.equal(scene.children.length, 1);
   source.geometry.computeBoundingBox(); assert.equal(source.geometry.boundingBox.max.x, 0.5);
   history.redo(scene); assert.equal(scene.children.length, 2); assert.equal(part.position.x, 2);
-  history.undo(scene); history.record(scene); assert.equal(history.canRedo, false);
+  history.undo(scene); assert.equal(history.record(scene), false); assert.equal(history.canRedo, true);
+  source.geometry.scale(0.75, 1, 1); history.record(scene); assert.equal(history.canRedo, false);
   history.dispose(); source.geometry.dispose(); part.geometry.dispose(); source.material.dispose();
 });
 function init(geometry) { return { type: 'init', geometry: packGeometry(geometry), segments: 32, preserveUVs: true, interiorMaterial: 6 }; }

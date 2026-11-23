@@ -1,3 +1,4 @@
+import { companionWorkspace } from '../src/features/phone/workspaceDesktop.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ function callback(path, name, context) {
   function visit(node) { if (ts.isVariableDeclaration(node) && node.name.getText(ast) === name) declaration = node; ts.forEachChild(node, visit); }
   visit(ast); assert.ok(declaration, name);
   const code = ts.transpileModule(`globalThis.handler = ${declaration.initializer.getText(ast)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const sandbox = { useCallback: fn => fn, ...context };
+  const sandbox = { useCallback: fn => fn, companionWorkspace, cookieCutterSelected: false, photogrammetrySelected: false, needsToolChoice: false, MAX_IMAGES: 20, onOpenCookieCutter: undefined, ...context };
   vm.runInNewContext(code, sandbox); sandbox[name] = sandbox.handler; return sandbox.handler;
 }
 const file = name => new File(['test'], name, { type: 'image/png', lastModified: 3 });
@@ -55,15 +56,46 @@ test('prompt repetitions remain separate definitions and edited counts validate 
   next.settings.steps = 10; assert.equal(draft.settings.steps, 40, 'settings snapshots must not share objects');
 });
 
-test('Batch omnibox prompt routes to review without entering interactive generation', () => {
+test('custom prompt Proceed preserves row boundaries and duplicates in review without starting generation', () => {
+  let draft = { ...model.createBatchReview('Old prompt'), name: 'My batch', settings: { ...model.DEFAULT_BATCH_SETTINGS, steps: 20 } };
+  let selected = false, opened = false;
+  const proceed = callback('../src/App.tsx', 'openCustomBatchPrompts', {
+    crypto: webcrypto, createBatchReview: model.createBatchReview,
+    setBatchReviewDraft: update => { draft = update(draft); },
+    setBatchSelected: value => { selected = value; }, setBatchReviewOpen: value => { opened = value; },
+  });
+  const before = draft;
+  proceed(['  ']);assert.equal(draft, before);assert.equal(opened, false);
+  proceed(['A robot', '3 | literal prompt\nwith a second line', '', 'A robot']);
+  assert.deepEqual(Array.from(draft.prompts, row => row.prompt), ['A robot', '3 | literal prompt\nwith a second line', 'A robot']);
+  assert.equal(new Set(draft.prompts.map(row => row.id)).size, 3);
+  assert.ok(draft.prompts.every(row => row.count === 1));
+  assert.equal(draft.name, 'My batch');assert.equal(draft.settings.steps, 20);
+  assert.equal(draft.kind, 'prompts');assert.equal(draft.groupId, null);
+  assert.equal(selected, true);assert.equal(opened, true);
+  proceed(['A brass robot'], 7);
+  assert.equal(draft.prompts.length, 1);
+  assert.equal(draft.prompts[0].count, 7);
+  assert.equal(model.batchReviewCount(draft), 7);
+  assert.equal(model.validateBatchReview(draft), '');
+});
+
+test('Batch omnibox prompt opens the choice without entering review or generation', async () => {
   const routes = [];
-  const context = { prompt: 'A robot', isGeneratingConcept: false, batchSelected: true,
-    onBatchPromptSubmit: prompt => routes.push(['batch', prompt]), onPromptSubmit: () => routes.push(['single']),
+  let menu = null;
+  const context = { prompt: 'A robot', isGeneratingConcept: false, batchSelected: true, photogrammetrySelected: false,
+    setActiveActionMenu: value => { menu = value; }, onPromptSubmit: () => routes.push(['single']),
     selectedModelId: 'flux2-klein-4b', viewMode: 'auto', enable3DOptimizer: true };
-  callback('../src/components/DropZone.tsx', 'handleSubmitPrompt', context)();
-  assert.deepEqual(routes, [['batch', 'A robot']]);
-  callback('../src/components/DropZone.tsx', 'handleSubmitPrompt', { ...context, batchSelected: false })();
-  assert.deepEqual(routes[1], ['single']);
+  await callback('../src/components/DropZone.tsx', 'handleSubmitPrompt', context)();
+  assert.equal(menu, 'batch-prompt');
+  assert.deepEqual(routes, []);
+  for (const overrides of [{ prompt: ' ' }, { isGeneratingConcept: true }]) {
+    menu = null;
+    await callback('../src/components/DropZone.tsx', 'handleSubmitPrompt', { ...context, ...overrides })();
+    assert.equal(menu, null);
+  }
+  await callback('../src/components/DropZone.tsx', 'handleSubmitPrompt', { ...context, batchSelected: false })();
+  assert.deepEqual(routes, [['single']]);
 });
 
 test('Batch paste/picker intake stages until explicit Proceed and bypasses single-object naming', async () => {
@@ -75,8 +107,10 @@ test('Batch paste/picker intake stages until explicit Proceed and bypasses singl
     setPendingIntake() { assert.fail('must not stage camera views'); },
   })(files);
   assert.equal(staged[0], files[0]); assert.equal(opened, 0);
-  callback('../src/components/DropZone.tsx', 'handleContinueImages', {
+  await callback('../src/components/DropZone.tsx', 'handleContinueImages', {
     pendingIntake: 0, batchSelected: true, stagedFiles: staged,
+    continuePendingRef: { current: false }, setPendingIntake() {}, setIntakeError: message => assert.fail(message),
+    useMediaLibraryStore: { getState: () => ({ importFiles: async files => { assert.equal(files, staged); } }) },
     handleProcessFile: undefined, onMultipleImages: undefined, multiViewModelId: 'unused',
     setStagedFiles: undefined,
     onOpenBatch: value => { assert.equal(value, staged); opened++; },
@@ -338,7 +372,7 @@ test('large collections retain OPFS persistence and remove only their private dr
     removeEntry: async (...args) => removals.push(args),
   };
   vm.runInNewContext(compile('../src/features/batch/batchSubjectPreparation.ts'), {
-    exports, AbortController, require: () => ({}), navigator: { storage: { getDirectory: async () => root } },
+    exports, AbortController, File, require: () => ({}), navigator: { storage: { getDirectory: async () => root } },
   });
   let images = model.createBatchReview(Array.from({ length: 21 }, (_, i) => file(`${i}.jpg`))).images;
   const queue = new exports.BatchSubjectPreparation('large', (id, patch) => {
@@ -347,17 +381,18 @@ test('large collections retain OPFS persistence and remove only their private dr
   queue.sync(images, true);
   for (let i = 0; i < 40; i++) await settle();
   assert.equal(writes.length, 21); assert.ok(images.every(image => image.preparedFile));
+  assert.equal(images[0].preparedFile.name, '0.jpg', 'disk-backed subjects retain their display filename');
   await queue.dispose(); assert.equal(removals.length, 1); assert.equal(removals[0][0], 'genie-batch-large');
 });
 
 test('lasso preview maps pan/zoom screen coordinates back into original image pixels', () => {
   const exports = {}; let stateIndex = 0, refIndex = 0, result;
   const states = ['', 1, true, false, { width: 500, height: 400 }, { source: 'fixture', width: 1000, height: 800 }];
-  const refs = [{ current: null }, { current: { getBoundingClientRect: () => ({ left: 100, top: 50, width: 500, height: 400 }) } }];
+  const refs = [{ current: undefined }, { current: null }, { current: { getBoundingClientRect: () => ({ left: 100, top: 50, width: 500, height: 400 }) } }];
   const jsx = (type, props) => ({ type, props });
   vm.runInNewContext(compile('../src/features/batch/BatchReviewPreview.tsx'), {
     exports, require: name => name === 'react' ? {
-      useState: value => [states[stateIndex++] ?? value, () => {}],
+      useState: value => [states[stateIndex++] ?? (typeof value === 'function' ? value() : value), () => {}],
       useRef: value => refs[refIndex++] ?? { current: value }, useEffect: () => {},
     } : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx } : {},
   });
@@ -368,4 +403,269 @@ test('lasso preview maps pan/zoom screen coordinates back into original image pi
   const event = (x, y) => ({ button: 0, pointerId: 1, clientX: x, clientY: y, currentTarget, target: { closest: () => null } });
   props.onPointerDown(event(150, 100)); props.onPointerMove(event(400, 100)); props.onPointerMove(event(400, 300)); props.onPointerUp(event(150, 300));
   assert.deepEqual(JSON.parse(JSON.stringify(result)), [[[100, 100], [600, 100], [600, 500]], [100, 100, 600, 500]]);
+});
+
+test('tandem progression tracks active running item, viewport loading state, and clean queued labels', () => {
+  const items = [
+    { id: 'item-1', name: 'Panda 1', kind: 'prompt', status: 'RUNNING', progress: 0.05, stage: 'Generating concept image', seed: 1, attempt: 1 },
+    { id: 'item-2', name: 'Panda 2', kind: 'prompt', status: 'QUEUED', progress: 0, stage: '', seed: 2, attempt: 0 },
+    { id: 'item-3', name: 'Panda 3', kind: 'prompt', status: 'QUEUED', progress: 0, stage: '', seed: 3, attempt: 0 },
+  ];
+  const group = { id: 'g', name: 'Pandas', path: 'p', status: 'RUNNING', message: '', total: 3, progress: 0.02, input_kind: 'prompts', mode: 'tandem', settings: model.DEFAULT_BATCH_SETTINGS, requested_workers: 1, effective_workers: 1, counts: { RUNNING: 1, QUEUED: 2 }, items };
+  assert.equal(model.selectActiveBatchJob(items, null)?.id, 'item-1');
+  assert.equal(model.isBatchViewportLoading(group, items[0], null), true);
+  assert.equal(model.batchItemHasPreview(items[0]), false, 'concept image not published yet');
+  assert.equal(model.batchItemHasPreview({ ...items[0], progress: 0.1, stage: 'Concept image ready' }), true, 'concept preview published on Concept image ready milestone');
+  assert.equal(model.batchItemHasPreview({ ...items[0], progress: 0.15 }), true, 'concept preview published');
+  assert.equal(model.batchItemHasPreview(items[1]), false, 'queued prompt item has no preview');
+  assert.equal(model.batchItemStatusLabel('QUEUED'), 'Queued');
+  assert.equal(model.batchItemStatusLabel('RUNNING'), undefined);
+  assert.equal(model.batchItemStatusLabel('SUCCEEDED'), undefined);
+  assert.equal(model.batchItemStatusLabel('FAILED'), 'Failed');
+
+  // Sequential step to item-2 after item-1 succeeds.
+  const step2 = [
+    { ...items[0], status: 'SUCCEEDED', progress: 1, result: { project: 'p1', glb: 'g1', preview: 'img1', vertex_count: 10, triangle_count: 10 } },
+    { ...items[1], status: 'RUNNING', progress: 0.03, stage: 'Generating concept image', attempt: 1 },
+    items[2],
+  ];
+  assert.equal(model.selectActiveBatchJob(step2, null)?.id, 'item-2', 'default selection follows tandem running item');
+  assert.equal(model.selectActiveBatchJob(step2, 'item-1')?.id, 'item-1', 'explicitly inspected item stays pinned');
+  assert.equal(model.isBatchViewportLoading({ ...group, items: step2 }, step2[0], 'item-1'), false, 'inspected completed item shows preview');
+  assert.equal(model.isBatchViewportLoading({ ...group, items: step2 }, step2[1], null), true, 'actively running item shows loading visualizer');
+  assert.equal(model.batchItemHasPreview(step2[0]), true);
+
+  // WAITING group with 0 running items surfaces clean concise wait reason for the centered pill.
+  const waitingItems = items.map(item => ({ ...item, status: 'QUEUED', progress: 0, stage: '', attempt: 0 }));
+  const waitingGroup = { ...group, status: 'WAITING', message: 'Waiting for active batch "Old batch" to finish.', counts: { QUEUED: 3 }, items: waitingItems };
+  assert.equal(model.isBatchViewportLoading(waitingGroup, waitingItems[0], null), false);
+  assert.equal(model.batchWaitingMessage(waitingGroup, waitingItems[0]), 'Waiting for active batch "Old batch" to finish.');
+  assert.equal(model.batchWaitingMessage(group, items[1]), undefined, 'running batch shows plain Queued when inspecting a queued item');
+  assert.equal(model.batchWaitingMessage({ ...waitingGroup, items: step2 }, step2[0]), undefined, 'completed item preview never shows wait message');
+});
+
+test('unified filmstrip renders upper-left numbers, centered Queued text, loading visualizer pill, and overflow arrows', () => {
+  const exports = {};
+  const jsx = (type, props) => ({ type, props });
+  const ReferenceGenerationVisualizer = props => ({ type: 'ReferenceGenerationVisualizer', props });
+  const ThumbnailProgressPill = props => ({ type: 'ThumbnailProgressPill', props });
+  const reactMock = {
+    useState: init => [typeof init === 'function' ? init() : init, () => {}],
+    useRef: init => ({ current: init }),
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useCallback: fn => fn,
+  };
+  vm.runInNewContext(compile('../src/components/GenerationHistoryRail.tsx'), {
+    exports,
+    require: name => {
+      if (name === 'react') return reactMock;
+      if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
+      if (name === 'react-dom') return { createPortal: x => x };
+      if (name.includes('ReferenceGenerationVisualizer')) return { ReferenceGenerationVisualizer };
+      if (name.includes('ThumbnailProgressPill')) return { ThumbnailProgressPill };
+      if (name.includes('useDevStore')) return { useDevStore: fn => fn({ experimentalDocumentDock: false }) };
+      if (name.includes('useProjectStore')) return { useProjectStore: fn => fn({ meshVersions: [], conceptIterations: [] }) };
+      if (name.includes('registry')) return { openDocument: () => {}, projectDocument: () => null };
+      return {};
+    },
+  });
+
+  const walk = (node, visitor) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(item => walk(item, visitor)); return; }
+    visitor(node);
+    if (typeof node.type === 'function') walk(node.type(node.props || {}), visitor);
+    else if (node.props?.children) walk(node.props.children, visitor);
+  };
+
+  const tree = exports.GenerationHistoryRail({
+    label: 'Independent batch items',
+    selectedId: 'a',
+    onSelect: () => {},
+    hasNextPage: true,
+    artifacts: [
+      { id: 'a', label: 'Item A', isLoading: true, progress: 42 },
+      { id: 'b', label: 'Item B', statusText: 'Queued', statusTone: 'queued' },
+    ],
+  });
+
+  const badges = [];
+  const checks = [];
+  const centeredStatuses = [];
+  const navArrows = [];
+  let compactVisualizer = false;
+  let progressPillValue = null;
+
+  walk(tree, node => {
+    if (node.type === 'ReferenceGenerationVisualizer' && node.props?.compact) compactVisualizer = true;
+    if (node.type === 'ThumbnailProgressPill') progressPillValue = node.props?.progress;
+    const cls = String(node.props?.className || '');
+    if (cls.includes('artifact-index')) badges.push(node.props.children);
+    if (cls.includes('artifact-check')) checks.push(node.props.children);
+    if (cls.includes('artifact-status-center')) centeredStatuses.push(node.props.children);
+    if (cls.includes('filmstrip-nav-btn')) navArrows.push(node.props['aria-label']);
+  });
+
+  assert.deepEqual(badges, [1, 2], '1-based item numbers appear on thumbnails');
+  assert.deepEqual(checks, ['✓'], 'selected thumbnail shows checkmark badge');
+  assert.deepEqual(centeredStatuses, ['Queued'], 'queued thumbnail shows centered Queued label');
+  assert.equal(compactVisualizer, true, 'actively loading thumbnail renders compact loading animation');
+  assert.equal(progressPillValue, 42, 'actively loading thumbnail renders centered progress pill');
+  assert.deepEqual(navArrows, ['Scroll thumbnails left', 'Scroll thumbnails right'], 'overflowing filmstrip renders left/right navigation arrows');
+});
+
+test('batch viewport omits waiting bloat text and counter summary bars', () => {
+  const exports = {};
+  const jsx = (type, props) => ({ type, props });
+  vm.runInNewContext(compile('../src/features/batch/BatchReviewPreview.tsx'), {
+    exports,
+    require: name => name === 'react' ? {
+      useState: value => [typeof value === 'function' ? value() : value, () => {}],
+      useRef: value => ({ current: value }),
+      useEffect: () => {},
+    } : name === 'react/jsx-runtime' ? { jsx, jsxs: jsx } : {},
+  });
+  const waitingTree = exports.BatchReviewPreview({ label: 'Waiting item', waiting: true });
+  assert.equal(JSON.stringify(waitingTree).includes('Item previews appear here as processing runs.'), false);
+
+  const workspaceSrc = readFileSync(new URL('../src/features/batch/BatchReviewWorkspace.tsx', import.meta.url), 'utf8');
+  assert.equal(workspaceSrc.includes('br-job-summary'), false, 'top queued/running counter bar must be removed');
+  assert.equal(workspaceSrc.includes('br-item-detail'), false, 'raw prompt + queued · Waiting dump must be removed');
+  assert.equal(workspaceSrc.includes('details className="br-processing"'), false, 'processing mode must be always visible, not collapsed in details');
+  const toolbarMatch = workspaceSrc.match(/<header className="br-toolbar"[\s\S]*?<\/header>/);
+  assert.ok(toolbarMatch, 'toolbar exists');
+  assert.equal(toolbarMatch[0].includes('Open in editor'), false, 'Open in editor must not hijack top-left toolbar');
+});
+
+test('two-stage prompt batches stop after concepts, unlock 3D generation, and support Tandem vs Simultaneous', async () => {
+  const promptDraft = model.createBatchReview('2 | Warhammer soldier');
+  const promptRun = submission(promptDraft);
+  await promptRun.start();
+  assert.equal(promptRun.calls[0][1].stop_after_concepts, true, 'prompt batch enters Stage 1 concept review');
+
+  const imageDraft = model.createBatchReview([file('hero.png')]);
+  imageDraft.images[0].preparedFile = imageDraft.images[0].file;
+  const imageRun = submission(imageDraft);
+  await imageRun.start();
+  assert.equal(imageRun.calls[0][1].stop_after_concepts, false, 'image batch does not stop after concepts');
+
+  const conceptItems = [
+    { id: 'c1', name: 'Soldier 1', kind: 'prompt', phase: 'concepts', status: 'CONCEPT_READY', progress: 1, stage: 'Concept image ready', seed: 1, attempt: 1, result: { phase: 'concepts', preview: 'p1.png' } },
+    { id: 'c2', name: 'Soldier 2', kind: 'prompt', phase: 'concepts', status: 'CONCEPT_READY', progress: 1, stage: 'Concept image ready', seed: 2, attempt: 1, result: { phase: 'concepts', preview: 'p2.png' } },
+    { id: 'c3', name: 'Soldier 3', kind: 'prompt', phase: 'mesh', status: 'SUCCEEDED', progress: 1, stage: 'Saved', seed: 3, attempt: 1, result: { project: 'items/c3/attempt-0001/project.genie3d', glb: 'items/c3/attempt-0001/model.glb', preview: 'p3.png' } },
+  ];
+  const awaitingGroup = {
+    id: 'grp-1', name: 'Warhammer', path: 'C:/Groups/grp-1/batch.json', status: 'AWAITING_3D', message: '',
+    total: 3, progress: 0.33, input_kind: 'prompts', mode: 'tandem', settings: model.DEFAULT_BATCH_SETTINGS,
+    stop_after_concepts: true, requested_workers: 1, effective_workers: 1,
+    counts: { CONCEPT_READY: 2, SUCCEEDED: 1 }, items: conceptItems,
+  };
+  assert.equal(model.isAwaiting3D(awaitingGroup), true);
+  assert.equal(model.batchItemHasPreview(conceptItems[0]), true, 'CONCEPT_READY shows concept preview');
+  assert.equal(model.batchItemHasPreview({ ...conceptItems[0], phase: 'mesh', status: 'QUEUED', progress: 0, result: undefined }), true, 'Stage 2 mesh queued item retains concept preview');
+  assert.equal(model.selectActiveBatchJob(conceptItems, null)?.id, 'c1');
+  assert.throws(() => api.childProjectPath(awaitingGroup, conceptItems[0]), /not ready/, 'CONCEPT_READY item without project must not open in editor');
+  assert.match(api.childProjectPath(awaitingGroup, conceptItems[2]), /project\.genie3d$/);
+
+  assert.deepEqual({ ...model.resolveExecutionPlan('parallel', { simultaneous_workers: 2, estimated_capacity: 2 }) }, { mode: 'parallel', workers: 2 });
+  assert.deepEqual({ ...model.resolveExecutionPlan('parallel', { simultaneous_workers: 1, estimated_capacity: 1 }) }, { mode: 'tandem', workers: 1 }, 'falls back to tandem when GPU only fits 1 worker');
+  assert.deepEqual({ ...model.resolveExecutionPlan('tandem', { simultaneous_workers: 3, estimated_capacity: 3 }) }, { mode: 'tandem', workers: 1 });
+
+  // Stage 2 generate-3d callback: all ready items in Simultaneous mode, subset via exclusion, and single item.
+  const calls = [];
+  const started3D = [];
+  let updatedGroup = null;
+  let rev = 0;
+  const makeGenerate3D = (excluded = new Set(), mode = 'parallel', cap = { simultaneous_workers: 2, estimated_capacity: 2 }) =>
+    callback('../src/features/batch/BatchReviewWorkspace.tsx', 'generate3D', {
+      draft: { ...promptDraft, groupId: 'grp-1', mode, workers: 2, manualOverride: false, settings: { ...model.DEFAULT_BATCH_SETTINGS, octree_res: 256 } },
+      group: awaitingGroup,
+      capacity: cap,
+      excludedFor3D: excluded,
+      importing: { current: false },
+      resolveExecutionPlan: model.resolveExecutionPlan,
+      setBusy() {},
+      setError: msg => { if (msg) calls.push(['error', msg]); },
+      setGroup: value => { updatedGroup = value; },
+      setSelectedJob() {},
+      setRevision: fn => { rev = fn(rev); },
+      onStart3D: (group, focusId) => { started3D.push([group.id, focusId]); },
+      batchRequest: async (path, init) => {
+        const parsed = JSON.parse(init.body);
+        calls.push([path, parsed]);
+        return { ...awaitingGroup, status: 'RUNNING', mode: parsed.mode, effective_workers: parsed.workers };
+      },
+    });
+
+  await makeGenerate3D(new Set(), 'parallel')();
+  assert.equal(calls[0][0], '/grp-1/generate-3d');
+  assert.equal(calls[0][1].mode, 'parallel');
+  assert.equal(calls[0][1].workers, 2);
+  assert.equal(calls[0][1].item_ids, undefined, 'no exclusions queues all CONCEPT_READY items');
+  assert.equal(updatedGroup.status, 'RUNNING');
+  assert.equal(rev, 1);
+  assert.deepEqual(started3D[0], ['grp-1', 'c1'], 'transitions straight into Viewport3D after generate-3d');
+
+  await makeGenerate3D(new Set(['c2']), 'tandem')();
+  assert.deepEqual(calls[1][1].item_ids, ['c1'], 'excluded items are omitted from Stage 2');
+  assert.equal(calls[1][1].mode, 'tandem');
+  assert.equal(calls[1][1].workers, 1);
+
+  await makeGenerate3D(new Set(), 'parallel')(['c2']);
+  assert.deepEqual(calls[2][1].item_ids, ['c2'], 'single-item trigger targets only that item');
+  assert.deepEqual(started3D[2], ['grp-1', 'c2'], 'single-item generate-3d focuses that item in Viewport3D');
+});
+
+test('smart group naming, Viewport3D group routing, hydration, and retired legacy batch modal', () => {
+  assert.equal(model.deriveBatchGroupName({ kind: 'prompts', prompts: [{ prompt: 'Panda with a hat — studio lighting' }] }), 'Panda with a hat');
+  assert.equal(model.deriveBatchGroupName({ kind: 'images', images: [{ file: file('warhammer_soldier_01.png') }] }), 'warhammer soldier 01');
+  const promptDraft = model.createBatchReview('2 | Crystal dragon, emerald wings');
+  assert.equal(promptDraft.name, 'Crystal dragon');
+  const imageDraft = model.createBatchReview([file('mech_walker.png')]);
+  assert.equal(imageDraft.name, 'mech walker');
+
+  const groupWithDir = {
+    id: 'grp-2', name: 'Panda with a hat', path: 'C:\\Projects\\Groups\\grp-2\\batch.json',
+    directory: 'C:\\Projects\\Groups\\grp-2',
+    status: 'AWAITING_3D', message: '', total: 2, progress: 0.5, input_kind: 'prompts', mode: 'tandem',
+    settings: model.DEFAULT_BATCH_SETTINGS, stop_after_concepts: true, requested_workers: 1, effective_workers: 1,
+    counts: { CONCEPT_READY: 1, SUCCEEDED: 1 },
+    items: [
+      { id: 'i1', name: 'Panda 1', kind: 'prompt', phase: 'concepts', status: 'CONCEPT_READY', progress: 1, stage: 'Concept ready', seed: 1, attempt: 1, result: { phase: 'concepts', preview: 'p1.png' } },
+      { id: 'i2', name: 'Panda 2', kind: 'prompt', phase: 'mesh', status: 'SUCCEEDED', progress: 1, stage: 'Saved', seed: 2, attempt: 1, result: { project: 'items/i2/attempt-0001/project.genie3d', preview: 'p2.png' } },
+    ],
+  };
+  assert.equal(api.childProjectPath(groupWithDir, groupWithDir.items[1]), 'C:\\Projects\\Groups\\grp-2\\items\\i2\\attempt-0001\\project.genie3d');
+  assert.equal(model.shouldOpenBatchItemInViewport(groupWithDir, groupWithDir.items[1]), true, 'SUCCEEDED 3D item opens in Viewport3D');
+  assert.equal(model.shouldOpenBatchItemInViewport(groupWithDir, groupWithDir.items[0]), false, 'CONCEPT_READY item opens in BatchReviewWorkspace');
+  assert.equal(
+    model.shouldOpenBatchItemInViewport(
+      { ...groupWithDir, status: 'RUNNING' },
+      { ...groupWithDir.items[0], phase: 'mesh', status: 'RUNNING', progress: 0.4, result: undefined },
+    ),
+    true,
+    'active Stage 2 mesh item opens in Viewport3D',
+  );
+
+  const hydrated = model.hydrateBatchReviewDraft(groupWithDir, 'i1');
+  assert.equal(hydrated.groupId, 'grp-2');
+  assert.equal(hydrated.name, 'Panda with a hat');
+  assert.equal(hydrated.selectedId, 'i1');
+
+  const workspaceSrc = readFileSync(new URL('../src/features/batch/BatchReviewWorkspace.tsx', import.meta.url), 'utf8');
+  assert.equal(workspaceSrc.includes('Open saved collection'), false, 'Open saved collection button must be removed');
+  assert.equal(workspaceSrc.includes('Open in editor'), false, 'Open in editor button must be removed');
+
+  const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.equal(appSrc.includes('<BatchWorkspace'), false, 'legacy BatchWorkspace modal must not be mounted in App.tsx');
+  assert.equal(appSrc.includes('>Batch processing</button>'), false, 'floating corner Batch processing launcher must be removed');
+  assert.match(appSrc, /window\.addEventListener\('genie:open-group-item'/);
+  assert.match(appSrc, /batchGroup=\{activeBatchGroup\}/);
+  assert.match(appSrc, /onOpenBatchReferences=/);
+
+  const viewportSrc = readFileSync(new URL('../src/components/Viewport3D.tsx', import.meta.url), 'utf8');
+  assert.match(viewportSrc, /label="Batch 3D models"/);
+  assert.match(viewportSrc, /<ReferenceGenerationVisualizer/);
+  assert.match(viewportSrc, /onOpenBatchReferences/);
 });

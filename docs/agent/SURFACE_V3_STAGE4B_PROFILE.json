@@ -1,0 +1,90 @@
+{
+  "schema": "genie.organic-experiment-profile",
+  "version": 1,
+  "id": "protected-panda-polynomial-20261112-v9",
+  "supersedes_profile_id": "protected-panda-polynomial-20261112-v8",
+  "source_geometry_sha256": "70be2d00e09be3cd59a8cdf1a084ad2d7d0e9f3d55e12c386206f7954709a63c",
+  "source_bytes_sha256": "8cd0f4c9c634b9361d500e7eacf1c2a3ec88d85ff6a866919568dfc6e53fb026",
+  "reference_camera_sha256": "7fba14123efa50c4ba19bb769a2dea365b5a3fe54a8d5bafd7b59566c09ddcb7",
+  "reference_image_sha256": "121fb9da610c2a1aa8b5ace19ea48a18cfe1d14f558d51013bda82f86c1f9d54",
+  "annotation_origin": "Explicit diagnostic annotation of saved Y-up mesh; not semantic recognition",
+  "normalized_source_body_box": {
+    "minimum": [
+      0.28,
+      0.22,
+      0.55
+    ],
+    "maximum": [
+      0.72,
+      0.52,
+      1.0
+    ]
+  },
+  "protection": "All vertices outside body box, all Stage1/GIG hard risk/pins and therefore complete head/hat/limbs; unchanged IDs across controls",
+  "front_depth_rois": {
+    "left_eye": [
+      0.34,
+      0.4,
+      0.752,
+      0.798
+    ],
+    "right_eye": [
+      0.61,
+      0.67,
+      0.752,
+      0.798
+    ],
+    "nose_mouth": [
+      0.4,
+      0.6,
+      0.64,
+      0.75
+    ],
+    "hat_band": [
+      0.36,
+      0.64,
+      0.938,
+      0.967
+    ]
+  },
+  "roi_grid_size": 48,
+  "selection": {
+    "iterations": 8,
+    "lambda": 0.5,
+    "mu": -0.53,
+    "erosion_edge_lengths": 1.0,
+    "collar_edge_lengths": 3.0,
+    "minimum_core": 64,
+    "maximum_movement_extent_fraction": 0.001
+  },
+  "controls": {
+    "truth": "Unmodified saved generated mesh, not ground truth for the real figurine",
+    "noise": "Seeded independent normal displacement on frozen eligible core and transition collar only",
+    "normal_noise_extent_sigma": 0.0001,
+    "development_seeds": [
+      43,
+      20261107
+    ],
+    "heldout_seeds": [
+      1103,
+      2909
+    ],
+    "minimum_frozen_core_truth_rms_reduction": 0.5,
+    "protected_exterior_and_connectivity": "exact canonical equality",
+    "maximum_collar_truth_regression": "measured source Float32 roundtrip floor"
+  },
+  "real_source_acceptance": "No approval from smoothness or preservation alone. Original generated panda needs independent body-quality evidence; fixed reference silhouette non-regression is necessary, not sufficient.",
+  "validation": "Full canonical source/candidate and Float32 native audits over all four shells; original topology/fans/orientation; nonincident canonical motion-clearance bound; exact source-bound annotations; same saved camera/reference and front ROI rays for every candidate.",
+  "provenance": "Final development comparison declared before fresh held-outs: v7 quadratic47.94/45.77percent; v8 cubic192neighbors42.96/41.45percent. v9 aggregates overlapping source-only quadratic charts under same robust prediction/PCA/region adequacy controls, then exact collar/pins and orientation/contact checks. Same source/cohorts/noise/50percent gates. Select final algorithm from development evidence only; fresh1103/2909untouched and no tuning after evaluation.",
+  "solver": {
+    "method": "quadratic-mls-consensus",
+    "neighbors": 96,
+    "radius_extent_fraction": 0.025,
+    "minimum_neighbors": 18,
+    "maximum_condition": 100000.0,
+    "orientation_backtracks": 12,
+    "maximum_prediction_sigma": 3.0,
+    "maximum_pca_variance_ratio": 0.02,
+    "maximum_region_residual_ratio": 1.5
+  }
+}

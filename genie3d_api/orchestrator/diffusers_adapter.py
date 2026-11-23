@@ -13,6 +13,7 @@ from .base_adapter import BaseRuntimeAdapter, RuntimeState
 from .preflight import wait_for_memory_availability
 from .runtime_registry import require_reference_adapter
 from .installation import inspect_installation
+from genie3d_api.reference_progress import report as report_reference_progress
 
 class DiffusersAdapter(BaseRuntimeAdapter):
     def __init__(self, model_id: str, manifest: dict):
@@ -105,7 +106,7 @@ class DiffusersAdapter(BaseRuntimeAdapter):
                     torch_dtype=torch.bfloat16,
                 )
 
-                shared_dir = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "models", "weights", "flux2-klein-4b"))
+                shared_dir = str(WEIGHTS / "flux2-klein-4b")
                 tokenizer = Qwen2TokenizerFast.from_pretrained(os.path.join(shared_dir, "tokenizer"))
                 vae = AutoencoderKLFlux2.from_pretrained(os.path.join(shared_dir, "vae"), torch_dtype=torch.bfloat16)
                 scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(os.path.join(shared_dir, "scheduler"))
@@ -127,6 +128,8 @@ class DiffusersAdapter(BaseRuntimeAdapter):
                         torch_dtype=torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float16,
                     )
                 except Exception as e:
+                    if isinstance(e, (MemoryError, torch.OutOfMemoryError)):
+                        raise
                     print(f"[DiffusersAdapter] Flux2Klein loading notice ({e}). Falling back to AutoPipeline...")
                     from diffusers import AutoPipelineForText2Image
                     pipe = AutoPipelineForText2Image.from_pretrained(
@@ -185,7 +188,24 @@ class DiffusersAdapter(BaseRuntimeAdapter):
             }
             if request.get("negative_prompt"):
                 call_kwargs["negative_prompt"] = request["negative_prompt"]
+            if request.get("image") is not None:
+                # Klein's reference-image input is separate from text-to-image.
+                # Never silently drop a reference on an incompatible adapter.
+                if not self.manifest.get("capabilities", {}).get("image_editing"):
+                    raise ValueError("This model does not support reference image editing.")
+                call_kwargs["image"] = request["image"]
 
+            def on_step_end(pipe, index, timestep, callback_kwargs):
+                total = getattr(pipe, "num_timesteps", call_kwargs["num_inference_steps"])
+                report_reference_progress("generating", index + 1, total)
+                if index + 1 >= total:
+                    report_reference_progress("decoding")
+                return callback_kwargs
+
+            # Supported FLUX pipelines expose the Diffusers step callback. Do
+            # not request tensors: progress must not retain/copy GPU allocations.
+            call_kwargs["callback_on_step_end"] = on_step_end
+            call_kwargs["callback_on_step_end_tensor_inputs"] = []
             result = self.pipeline(**call_kwargs)
             out_img = result.images[0]
             

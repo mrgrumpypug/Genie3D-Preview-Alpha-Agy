@@ -9,6 +9,8 @@ import { useProjectStore } from '../../store/useProjectStore';
 import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
 import { TitleBarMenu, type MenuItem } from './TitleBarMenu';
 import { SidePanelIcon } from '../Shell/SidePanelIcon';
+import { NavigationHistoryControls } from '../../features/documents/NavigationHistoryControls';
+import { DocumentDockToggle } from '../../features/documents/DocumentDockToggle';
 
 export interface TitleBarProps {
   onStartNew: () => void;
@@ -43,7 +45,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     activeConceptId,
     openHub,
     saveProject,
-    openCloseGuard,
     setProjectName,
   } = useProjectStore();
 
@@ -221,11 +222,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       }
     };
 
-    if (isDirty) {
-      openCloseGuard(undefined, doExit);
-    } else {
-      await doExit();
-    }
+    await useProjectStore.getState().requestAction(undefined, doExit);
   };
 
   const fileMenuItems: MenuItem[] = [
@@ -308,6 +305,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <SidePanelIcon isOpen={navigationOpen} size={17} />
           </button>
         </motion.div>
+
+        <NavigationHistoryControls />
 
         {/* Menu Bar with left-to-right cascade */}
         <div style={{ display: 'flex', alignItems: 'center', height: '100%', fontSize: 13, color: 'var(--titlebar-fg)' }}>
@@ -453,6 +452,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         transition={{ duration: 0.28, delay: isIntro ? 1.62 : 0, ease: 'easeOut' }}
         style={{ display: 'flex', alignItems: 'center', height: '100%', color: 'var(--titlebar-fg)', zIndex: 25, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
+        <DocumentDockToggle />
         <div
           className="window-control"
           title="Minimize"

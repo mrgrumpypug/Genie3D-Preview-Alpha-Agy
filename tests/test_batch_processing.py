@@ -181,13 +181,13 @@ class BatchTests(unittest.TestCase):
         self.assertTrue(scheduler.hardware.acquire_exclusive('interactive'))
         scheduler.hardware.release('interactive')
 
-    def test_insufficient_headroom_holds_even_override_and_auto_stays_tandem(self):
+    def test_low_reported_ram_allows_dispatch_and_auto_stays_tandem(self):
         identity = self.group(mode='parallel', workers=8, override=True)
         scheduler = self.scheduler(snapshot=lambda: {**SNAP, 'ram_free_mb': 1000})
         scheduler.start(identity)
         scheduler.tick()
-        self.assertEqual(self.store.summary(identity)['counts'], {'QUEUED': 3})
-        self.assertEqual(self.store.summary(identity)['status'], 'WAITING')
+        self.drain(scheduler, identity)
+        self.assertEqual(self.store.summary(identity)['counts'], {'SUCCEEDED': 3})
         self.assertEqual(capacity(SETTINGS, 'images', SNAP)['recommended_workers'], 1)
 
     def test_cancel_releases_worker_and_resume_skips_finished(self):
@@ -222,10 +222,10 @@ class BatchTests(unittest.TestCase):
 
     def test_parallel_reservation_race_cannot_spend_same_budget(self):
         arbiter = HardwareArbiter()
-        snapshot = {**SNAP, 'ram_free_mb': 7000}
+        snapshot = {**SNAP, 'ram_free_mb': 0, 'devices': [{**SNAP['devices'][0], 'free_mb': 7000}]}
         with ThreadPoolExecutor(8) as pool:
             granted = list(pool.map(lambda i: arbiter.acquire_batch(str(i), '0', 4096, 3072, snapshot, max_workers=8)[0], range(8)))
-        self.assertEqual(sum(granted), 1)
+        self.assertEqual(sum(granted), 2)
         arbiter.release('wrong')
         self.assertTrue(arbiter.locked())
 
@@ -342,8 +342,11 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(client.get(f'/batches/{identity}/items/{item}/preview').status_code, 200)
             self.assertEqual(client.get(f'/batches/{identity}/items/{item}/source.upload').status_code, 422)
             self.assertEqual(client.post(f'/batches/{identity}/images', files={'image': ('bad.png', b'bad')}).status_code, 422)
-            self.assertEqual(client.get(f'/batches/{identity}?limit=101').status_code, 422)
-            self.assertEqual(len(client.get(f'/batches/{identity}').json()['items']), 1)
+            self.assertEqual(client.get(f'/batches/{identity}?limit=201').status_code, 422)
+            inspected = client.get(f'/batches/{identity}?offset=0&limit=200')
+            self.assertEqual(inspected.status_code, 200)
+            self.assertEqual(inspected.json()['directory'], str(self.store.folder(identity)))
+            self.assertEqual(len(inspected.json()['items']), 1)
             self.assertEqual(client.get('/batches/not-a-uuid').status_code, 422)
 
     def test_http_prompt_expansion_and_group_library_discovery(self):
@@ -485,6 +488,458 @@ class BatchTests(unittest.TestCase):
             installer_setup.activate_backend()
             installed_app.mount.assert_called_once_with('/', server.app)
             begin.assert_called_once()
+
+    def test_prompt_batch_admits_on_8gb_gpu_without_false_vram_stall(self):
+        # Reproduces Bug #5: RTX 4060 Laptop 8 GiB (~7874 MiB free via nvidia-smi,
+        # ~7106 MiB free via torch WDDM) with FLUX.2 klein 4B/9B (tested_vram_mb 7420/7600,
+        # cpu_offload='selective') previously deadlocked on tested_vram_mb + 512 (> 7874).
+        for free_mb in (7874.0, 7106.0, 6200.0):
+            snap_8gb = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+                {'id': 'GPU-rtx4060', 'name': 'NVIDIA GeForce RTX 4060 Laptop GPU', 'free_mb': free_mb, 'total_mb': 8188.0}]}
+            for concept_model in ('flux2-klein-4b', 'flux2-klein-9b'):
+                settings = {**SETTINGS, 'concept_model': concept_model}
+                cap = capacity(settings, 'prompts', snap_8gb)
+                self.assertEqual(cap['estimated_capacity'], 1, (free_mb, concept_model))
+                self.assertEqual(cap['recommended_workers'], 1, (free_mb, concept_model))
+                group = self.store.create(f'Prompt 8GB {concept_model}', 'prompts', settings, 'tandem', 1, False)
+                identity = group['id']
+                self.store.add_prompts(identity, [('Panda with a hat', 5)])
+                scheduler = self.scheduler(snapshot=lambda s=snap_8gb: s)
+                scheduler.start(identity)
+                self.drain(scheduler, identity)
+                summary = self.store.summary(identity)
+                self.assertEqual(summary['status'], 'COMPLETED')
+                self.assertEqual(summary['counts'], {'SUCCEEDED': 5})
+                self.assertEqual(summary['message'], '')
+                self.assertFalse(scheduler.hardware.locked())
+
+    def test_8gb_gpu_prevents_second_concurrent_prompt_worker_and_keeps_running_status(self):
+        snap_8gb = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+            {'id': 'GPU-rtx4060', 'name': 'NVIDIA GeForce RTX 4060 Laptop GPU', 'free_mb': 7874.0, 'total_mb': 8188.0}]}
+        group = self.store.create('Parallel 8GB prompt', 'prompts', SETTINGS, 'parallel', 2, True)
+        identity = group['id']
+        self.store.add_prompts(identity, [('Panda with a hat', 3)])
+        gate = threading.Event()
+        scheduler = self.scheduler(lambda gid, item, *_: (gate.wait(2), self.result(gid, item))[1], snapshot=lambda: snap_8gb)
+        scheduler.start(identity)
+        for _ in range(4):
+            scheduler.tick()
+        summary = self.store.summary(identity)
+        # Only 1 worker may run concurrently on 8 GiB, and the active group must stay RUNNING (not flip to WAITING).
+        self.assertEqual(summary['counts'], {'RUNNING': 1, 'QUEUED': 2})
+        self.assertEqual(summary['status'], 'RUNNING')
+        gate.set()
+        self.drain(scheduler, identity)
+        self.assertEqual(self.store.summary(identity)['counts'], {'SUCCEEDED': 3})
+
+    def test_genuinely_starved_gpu_waits_then_resumes_when_vram_frees(self):
+        starved = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+            {'id': 'GPU-rtx4060', 'name': 'RTX 4060', 'free_mb': 1200.0, 'total_mb': 8188.0}]}
+        ready = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+            {'id': 'GPU-rtx4060', 'name': 'RTX 4060', 'free_mb': 7874.0, 'total_mb': 8188.0}]}
+        self.assertEqual(capacity(SETTINGS, 'prompts', starved)['estimated_capacity'], 0)
+        current = [starved]
+        group = self.store.create('Starved prompt', 'prompts', SETTINGS, 'tandem', 1, False)
+        identity = group['id']
+        self.store.add_prompts(identity, [('Panda with a hat', 2)])
+        scheduler = self.scheduler(snapshot=lambda: current[0])
+        scheduler.start(identity)
+        scheduler.tick()
+        waiting = self.store.summary(identity)
+        self.assertEqual(waiting['status'], 'WAITING')
+        self.assertIn('512 MiB', waiting['message'])
+        self.assertEqual(waiting['counts'], {'QUEUED': 2})
+        current[0] = ready
+        self.drain(scheduler, identity)
+        self.assertEqual(self.store.summary(identity)['status'], 'COMPLETED')
+        self.assertEqual(self.store.summary(identity)['counts'], {'SUCCEEDED': 2})
+
+    def test_tandem_prompt_progression_advances_strictly_one_by_one_with_clean_stages(self):
+        snap_8gb = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+            {'id': 'GPU-rtx4060', 'name': 'RTX 4060', 'free_mb': 7874.0, 'total_mb': 8188.0}]}
+        group = self.store.create('Tandem 5', 'prompts', SETTINGS, 'tandem', 1, False)
+        identity = group['id']
+        self.store.add_prompts(identity, [(f'Panda {i}', 1) for i in range(1, 6)])
+        started = [threading.Event() for _ in range(5)]
+        release = [threading.Event() for _ in range(5)]
+        order = []
+        def execute(gid, item, *_):
+            idx = item['ordinal'] - 1
+            order.append(item['ordinal'])
+            started[idx].set()
+            release[idx].wait(5)
+            return self.result(gid, item)
+        scheduler = self.scheduler(execute, snapshot=lambda: snap_8gb)
+        scheduler.start(identity)
+        for idx in range(5):
+            scheduler.tick()
+            self.assertTrue(started[idx].wait(2), f'Item {idx + 1} did not start')
+            items = self.store.page(identity)
+            for j, entry in enumerate(items):
+                if j < idx:
+                    self.assertEqual(entry['status'], 'SUCCEEDED')
+                    self.assertEqual(entry['progress'], 1.0)
+                    self.assertEqual(entry['stage'], 'Saved')
+                elif j == idx:
+                    self.assertEqual(entry['status'], 'RUNNING')
+                    self.assertEqual(entry['stage'], 'Starting')
+                else:
+                    self.assertEqual(entry['status'], 'QUEUED')
+                    self.assertEqual(entry['progress'], 0)
+                    self.assertEqual(entry['stage'], '')
+            release[idx].set()
+            # Wait for this item's future to complete before ticking to the next item.
+            for _ in range(200):
+                if all(future.done() for future, _ in list(scheduler._active.values())):
+                    break
+                time.sleep(.005)
+        self.drain(scheduler, identity)
+        self.assertEqual(order, [1, 2, 3, 4, 5])
+        self.assertEqual(self.store.summary(identity)['status'], 'COMPLETED')
+        self.assertFalse(scheduler.hardware.locked())
+
+    def test_milestone_stages_bypass_throttle_and_ignore_host_telemetry_noise(self):
+        identity = self.group(1)
+        item = self.store.claim(identity)
+        self.assertEqual(item['stage'], 'Starting')
+        manager = self.scheduler()
+        def isolated(*args, **kwargs):
+            kwargs['log']('Host memory telemetry: available=1234 bytes, commit=5678; no predictive RAM cutoff.')
+            self.assertEqual(self.store.item(identity, item['id'])['stage'], 'Starting')
+            kwargs['log']('Generating concept image')
+            self.assertEqual(self.store.item(identity, item['id'])['stage'], 'Generating concept image')
+            kwargs['log']('Concept image ready')
+            self.assertEqual(self.store.item(identity, item['id'])['stage'], 'Concept image ready')
+            kwargs['log']('Isolating subject')
+            self.assertEqual(self.store.item(identity, item['id'])['stage'], 'Isolating subject')
+            return self.result(identity, item)
+        with patch('genie3d_api.isolated_worker.run_isolated', side_effect=isolated):
+            manager._execute(identity, item, self.store.metadata(identity), '0', threading.Event())
+
+    def test_prompt_worker_relays_concept_progress_and_ready_stage(self):
+        import trimesh
+        from genie3d_api import reference_progress
+        from genie3d_api.batch_worker import run_item
+        from genie3d_api.concept_generator import ConceptResult
+        group = self.store.create('Concept progress', 'prompts', SETTINGS, 'tandem', 1, False)
+        identity = group['id']
+        self.store.add_prompts(identity, [('A brass compass', 1)])
+        item = self.store.claim(identity)
+        original = io.BytesIO(); Image.new('RGB', (24, 20), 'white').save(original, format='PNG')
+        cutout = io.BytesIO(); Image.new('RGBA', (24, 20), (80, 120, 200, 128)).save(cutout, format='PNG')
+        logged, progresses = [], []
+        def concept(prompt, **kwargs):
+            reference_progress.report('generating', 2, 4)
+            time.sleep(.35)
+            return ConceptResult(original.getvalue(), item['seed'], {'view_mode': 'auto'}, SETTINGS['concept_model'])
+        def shape(input_path, output_path, **kwargs):
+            trimesh.creation.box().export(output_path)
+            return {'seed': kwargs['seed']}
+        with patch('genie3d_api.concept_generator.generate_2d_concept', side_effect=concept), \
+             patch('genie3d_api.segmentation.remove_background', return_value=(cutout.getvalue(), {})), \
+             patch('genie3d_api.gen_runner.release_generation_models'), \
+             patch('genie3d_api.fusion_pipeline.generate_hunyuan_prior_isolated', side_effect=shape):
+            run_item(str(self.store.folder(identity)), item, SETTINGS, log=logged.append, progress=progresses.append)
+        self.assertIn('Generating image · 2/4 steps', logged)
+        self.assertIn('Concept image ready', logged)
+        self.assertTrue(any(0.03 < p < 0.10 for p in progresses), progresses)
+        self.assertIn(0.10, progresses)
+
+    def test_memory_snapshot_avoids_initializing_cuda_when_torch_imported_idle(self):
+        import sys
+        from genie3d_api.hardware_arbiter import memory_snapshot
+        fake_cuda = SimpleNamespace(
+            is_initialized=lambda: False,
+            is_available=lambda: True,
+            mem_get_info=Mock(side_effect=AssertionError('must not initialize CUDA context')),
+        )
+        fake_torch = SimpleNamespace(cuda=fake_cuda)
+        smi = SimpleNamespace(stdout='0, GPU-test-uuid, RTX 4060, 7874, 8188\n')
+        with patch.dict(sys.modules, {'torch': fake_torch}), \
+             patch('genie3d_api.hardware_arbiter.subprocess.run', return_value=smi) as run_smi:
+            snap = memory_snapshot()
+        run_smi.assert_called_once()
+        self.assertEqual(len(snap['devices']), 1)
+        self.assertEqual(snap['devices'][0]['free_mb'], 7874.0)
+        self.assertEqual(snap['devices'][0]['total_mb'], 8188.0)
+
+    def test_second_batch_reports_active_batch_wait_reason_instead_of_interactive(self):
+        snap_8gb = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+            {'id': 'GPU-rtx4060', 'name': 'RTX 4060', 'free_mb': 7874.0, 'total_mb': 8188.0}]}
+        first_group = self.store.create('Earlier batch', 'prompts', SETTINGS, 'tandem', 1, False)
+        second_group = self.store.create('Newer batch', 'prompts', SETTINGS, 'tandem', 1, False)
+        self.store.add_prompts(first_group['id'], [('Panda A', 1)])
+        self.store.add_prompts(second_group['id'], [('Panda B', 1)])
+        gate = threading.Event()
+        scheduler = self.scheduler(lambda gid, item, *_: (gate.wait(2), self.result(gid, item))[1], snapshot=lambda: snap_8gb)
+        scheduler.start(first_group['id'])
+        scheduler.tick()
+        self.assertEqual(self.store.summary(first_group['id'])['counts'], {'RUNNING': 1})
+        scheduler.start(second_group['id'])
+        scheduler.tick()
+        waiting = self.store.summary(second_group['id'])
+        self.assertEqual(waiting['status'], 'WAITING')
+        self.assertIn('Earlier batch', waiting['message'])
+        self.assertNotIn('interactive', waiting['message'].lower())
+        gate.set()
+        self.drain(scheduler, first_group['id'])
+        self.drain(scheduler, second_group['id'])
+        self.assertEqual(self.store.summary(second_group['id'])['status'], 'COMPLETED')
+
+    def test_background_preload_completes_boot_status_while_batch_reservation_active(self):
+        import sys
+        from genie3d_api import server
+        from genie3d_api.hardware_arbiter import arbiter
+        owner = 'test-boot-batch-lease'
+        self.assertTrue(arbiter.acquire_batch(owner, '0', 4096, 3072, SNAP, max_workers=8)[0])
+        prev = (server.BOOT_PROGRESS, server.BOOT_STATUS, server.BOOT_ERROR)
+        try:
+            server.BOOT_PROGRESS = 0
+            server.BOOT_STATUS = 'Starting API Server...'
+            server.BOOT_ERROR = None
+            with patch.object(server.time, 'sleep'), \
+                 patch.dict(sys.modules, {'genie3d_api.sam2_segmentation': SimpleNamespace(), 'genie3d_api.gen_runner': SimpleNamespace()}), \
+                 patch('genie3d_api.orchestrator.model_orchestrator.get_orchestrator',
+                       return_value=SimpleNamespace(is_busy=lambda: False)):
+                server._background_preload()
+            self.assertEqual(server.BOOT_PROGRESS, 100)
+            self.assertEqual(server.BOOT_STATUS, 'API Ready')
+            self.assertIsNone(server.BOOT_ERROR)
+        finally:
+            arbiter.release(owner)
+            server.BOOT_PROGRESS, server.BOOT_STATUS, server.BOOT_ERROR = prev
+
+    def test_two_stage_concepts_then_selective_generate_3d_via_worker_and_http(self):
+        import trimesh
+        from genie3d_api.batch_worker import run_item
+        from genie3d_api.concept_generator import ConceptResult
+        snap_8gb = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+            {'id': 'GPU-rtx4060', 'name': 'RTX 4060', 'free_mb': 7874.0, 'total_mb': 8188.0}]}
+        original = io.BytesIO(); Image.new('RGB', (32, 32), 'white').save(original, format='PNG')
+        cutout = io.BytesIO(); Image.new('RGBA', (32, 32), (80, 120, 200, 128)).save(cutout, format='PNG')
+        concept_calls, mesh_calls = [], []
+
+        def fake_concept(prompt, **kwargs):
+            concept_calls.append(prompt)
+            return ConceptResult(original.getvalue(), kwargs['seed'], {'view_mode': 'auto'}, SETTINGS['concept_model'])
+
+        def fake_shape(input_path, output_path, **kwargs):
+            mesh_calls.append((kwargs['steps'], kwargs['octree_res']))
+            trimesh.creation.box().export(output_path)
+            return {'seed': kwargs['seed']}
+
+        def execute(identity, item, meta, device, cancel):
+            with patch('genie3d_api.concept_generator.generate_2d_concept', side_effect=fake_concept), \
+                 patch('genie3d_api.segmentation.remove_background', return_value=(cutout.getvalue(), {})), \
+                 patch('genie3d_api.gen_runner.release_generation_models'), \
+                 patch('genie3d_api.fusion_pipeline.generate_hunyuan_prior_isolated', side_effect=fake_shape):
+                return run_item(str(self.store.folder(identity)), item, meta['settings'])
+
+        manager = self.scheduler(execute=execute, snapshot=lambda: snap_8gb)
+        app = FastAPI(); app.include_router(router)
+        client = TestClient(app)
+
+        with patch('genie3d_api.batch_routes.get_manager', return_value=manager), \
+             patch('genie3d_api.batch_scheduler.get_manager', return_value=manager):
+            created = client.post('/batches', json={
+                'name': 'Warhammer two-stage', 'input_kind': 'prompts', 'stop_after_concepts': True,
+                'prompts': [{'prompt': 'Soldier A', 'count': 1}, {'prompt': 'Soldier B', 'count': 1}, {'prompt': 'Soldier C', 'count': 1}],
+            })
+            self.assertEqual(created.status_code, 200, created.text)
+            self.assertTrue(created.json()['stop_after_concepts'])
+            identity = created.json()['id']
+
+            self.assertEqual(client.post(f'/batches/{identity}/start').status_code, 200)
+            for _ in range(500):
+                manager.tick()
+                if self.store.summary(identity)['status'] == 'AWAITING_3D':
+                    break
+                time.sleep(.005)
+            stage1 = self.store.summary(identity)
+            self.assertEqual(stage1['status'], 'AWAITING_3D')
+            self.assertEqual(stage1['counts'], {'CONCEPT_READY': 3})
+            self.assertEqual(len(concept_calls), 3)
+            self.assertEqual(len(mesh_calls), 0)
+
+            items = client.get(f'/batches/{identity}').json()['items']
+            for entry in items:
+                self.assertEqual(entry['status'], 'CONCEPT_READY')
+                self.assertEqual(entry['result']['phase'], 'concepts')
+                self.assertNotIn('project', entry['result'])
+                self.assertEqual(client.get(f'/batches/{identity}/items/{entry["id"]}/preview').status_code, 200)
+
+            # Startup recovery must NOT auto-start an AWAITING_3D group.
+            manager.recover_startup()
+            self.assertEqual(self.store.summary(identity)['status'], 'AWAITING_3D')
+
+            # Generate 3D for only items 1 & 2 with updated settings and parallel mode.
+            gen_partial = client.post(f'/batches/{identity}/generate-3d', json={
+                'item_ids': [items[0]['id'], items[1]['id']],
+                'mode': 'parallel',
+                'settings': {'steps': 25, 'octree_resolution': 256},
+            })
+            self.assertEqual(gen_partial.status_code, 200, gen_partial.text)
+            body = gen_partial.json()
+            self.assertEqual(body['mode'], 'parallel')
+            self.assertEqual(body['effective_workers'], 2)
+            self.assertEqual(body['settings']['steps'], 25)
+            # Preview remains available while queued for Stage 2.
+            self.assertEqual(client.get(f'/batches/{identity}/items/{items[0]["id"]}/preview').status_code, 200)
+
+            for _ in range(500):
+                manager.tick()
+                if self.store.summary(identity)['status'] == 'AWAITING_3D':
+                    break
+                time.sleep(.005)
+            after_partial = self.store.summary(identity)
+            self.assertEqual(after_partial['status'], 'AWAITING_3D')
+            self.assertEqual(after_partial['counts'], {'SUCCEEDED': 2, 'CONCEPT_READY': 1})
+            # Stage 2 must NOT regenerate concepts.
+            self.assertEqual(len(concept_calls), 3)
+            self.assertEqual(mesh_calls, [(25, 256), (25, 256)])
+
+            # Omitting item_ids processes remaining CONCEPT_READY item(s) in tandem.
+            gen_rest = client.post(f'/batches/{identity}/generate-3d', json={'mode': 'tandem'})
+            self.assertEqual(gen_rest.status_code, 200, gen_rest.text)
+            self.assertEqual(gen_rest.json()['effective_workers'], 1)
+            self.drain(manager, identity)
+            final = self.store.summary(identity)
+            self.assertEqual(final['status'], 'COMPLETED')
+            self.assertEqual(final['counts'], {'SUCCEEDED': 3})
+            self.assertEqual(len(concept_calls), 3)
+            self.assertEqual(len(mesh_calls), 3)
+
+    def test_stage_mesh_capacity_and_simultaneous_parallel_on_8gb_gpu(self):
+        for free_mb in (7874.0, 7106.0):
+            snap_8gb = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+                {'id': 'GPU-rtx4060', 'name': 'RTX 4060', 'free_mb': free_mb, 'total_mb': 8188.0}]}
+            cap_mesh_256 = capacity(SETTINGS, 'prompts', snap_8gb, stage='mesh')
+            self.assertEqual(cap_mesh_256['estimated_capacity'], 2)
+            self.assertEqual(cap_mesh_256['simultaneous_workers'], 2)
+            self.assertEqual(cap_mesh_256['stage'], 'mesh')
+            cap_mesh_512 = capacity({**SETTINGS, 'octree_res': 512}, 'prompts', snap_8gb, stage='mesh')
+            self.assertEqual(cap_mesh_512['simultaneous_workers'], 1)
+            cap_concepts = capacity(SETTINGS, 'prompts', snap_8gb, stage='concepts')
+            self.assertEqual(cap_concepts['simultaneous_workers'], 1)
+
+        snap_8gb = {'ram_free_mb': 6500.0, 'ram_total_mb': 16011.0, 'devices': [
+            {'id': 'GPU-rtx4060', 'name': 'RTX 4060', 'free_mb': 7874.0, 'total_mb': 8188.0}]}
+        group = self.store.create('Simultaneous mesh', 'prompts', SETTINGS, 'tandem', 1, False, stop_after_concepts=True)
+        identity = group['id']
+        self.store.add_prompts(identity, [('Item A', 1), ('Item B', 1), ('Item C', 1)])
+        for entry in self.store.page(identity):
+            self.store.update_item(identity, entry['id'], status='CONCEPT_READY', progress=1,
+                                   result={'phase': 'concepts', 'concept': 'c.png', 'preview': 'p.png', 'concept_sha256': 'x'})
+        self.store.state(identity, 'AWAITING_3D')
+        gate = threading.Event()
+        scheduler = self.scheduler(lambda gid, item, *_: (gate.wait(2), self.result(gid, item))[1], snapshot=lambda: snap_8gb)
+        scheduler.generate_3d(identity, mode='parallel')
+        for _ in range(4):
+            scheduler.tick()
+        summary = self.store.summary(identity)
+        self.assertEqual(summary['effective_workers'], 2)
+        self.assertEqual(summary['counts'], {'RUNNING': 2, 'QUEUED': 1})
+        self.assertEqual(summary['status'], 'RUNNING')
+        gate.set()
+        self.drain(scheduler, identity)
+        self.assertEqual(self.store.summary(identity)['counts'], {'SUCCEEDED': 3})
+
+    def test_project_library_resolves_project_archive_name_and_hides_group_children(self):
+        from genie3d_api import project_library
+        group = self.store.create('Warhammer Collection', 'prompts', SETTINGS, 'tandem', 1, False)
+        identity = group['id']
+        child_dir = self.store.folder(identity) / 'items' / 'item-1' / 'attempt-0001'
+        child_dir.mkdir(parents=True)
+        child_archive = child_dir / 'project.genie3d'
+        ProjectService.save_project(str(child_archive), {'name': 'Warhammer Soldier #1'})
+        standalone = self.root / 'project.genie3d'
+        ProjectService.save_project(str(standalone), {'name': 'Standalone Named Project'})
+
+        self.assertEqual(project_library.item(child_archive)['name'], 'Warhammer Soldier #1')
+        self.assertEqual(project_library.item(standalone)['name'], 'Standalone Named Project')
+
+        app = FastAPI(); app.include_router(project_library.router)
+        client = TestClient(app)
+        manager = self.scheduler()
+        with patch('genie3d_api.batch_scheduler.get_manager', return_value=manager):
+            listed = client.post('/project/library/list', data={
+                'folder': str(self.root),
+                'known_paths': json.dumps([str(child_archive)]),
+            })
+        self.assertEqual(listed.status_code, 200, listed.text)
+        projects = listed.json()['projects']
+        names = [entry['name'] for entry in projects]
+        self.assertIn('Standalone Named Project', names)
+        self.assertIn('Warhammer Collection', names)
+        self.assertNotIn('project', names)
+        self.assertNotIn('Warhammer Soldier #1', names)
+
+    def test_smart_group_naming_folder_metadata_thumbnail_and_rename_delete(self):
+        from genie3d_api import project_library
+        app = FastAPI(); app.include_router(router); app.include_router(project_library.router)
+        client = TestClient(app)
+        manager = self.scheduler()
+        with patch('genie3d_api.batch_routes.get_manager', return_value=manager), \
+             patch('genie3d_api.batch_scheduler.get_manager', return_value=manager):
+            # 1. Generic or empty prompt group name derives clean subject name.
+            resp = client.post('/batches', json={
+                'name': 'Batch project', 'input_kind': 'prompts',
+                'prompts': [{'prompt': 'warhammer soldier — cracked black plate helmet, welded slag mesh', 'count': 3}],
+            })
+            self.assertEqual(resp.status_code, 200, resp.text)
+            prompt_group = resp.json()
+            self.assertEqual(prompt_group['name'], 'Warhammer soldier')
+            self.assertEqual(prompt_group['directory'], str(self.store.folder(prompt_group['id'])))
+
+            # 2. Generic image group name updates from first uploaded image stem.
+            img_resp = client.post('/batches', json={'name': '', 'input_kind': 'images'})
+            self.assertEqual(img_resp.status_code, 200, img_resp.text)
+            img_id = img_resp.json()['id']
+            png_buf = io.BytesIO(); Image.new('RGBA', (40, 40), (220, 80, 40, 255)).save(png_buf, format='PNG')
+            up = client.post(f'/batches/{img_id}/images', files={'image': ('vintage_brass_compass.png', png_buf.getvalue(), 'image/png')})
+            self.assertEqual(up.status_code, 200, up.text)
+            self.assertEqual(client.get(f'/batches/{img_id}?offset=0&limit=200').json()['name'], 'Vintage brass compass')
+
+            # 3. Existing saved generic "Batch project" group derives display name, item_count, group_id, and real thumbnail.
+            legacy = self.store.create('Batch project', 'prompts', SETTINGS, 'tandem', 1, False)
+            legacy_id = legacy['id']
+            self.store.add_prompts(legacy_id, [('Panda with a hat. Panda with a hat. stylized clay 3D render', 2)])
+            first_item = self.store.page(legacy_id)[0]
+            preview_dir = self.store.folder(legacy_id) / 'items' / first_item['id'] / 'attempt-0001'
+            preview_dir.mkdir(parents=True)
+            Image.new('RGBA', (64, 64), (30, 140, 220, 255)).save(preview_dir / 'preview.png')
+            self.store.update_item(legacy_id, first_item['id'], attempt=1,
+                                   result={'phase': 'concepts', 'preview': f'items/{first_item["id"]}/attempt-0001/preview.png'})
+
+            listed = client.post('/project/library/list', data={'folder': str(self.root), 'known_paths': '[]'})
+            self.assertEqual(listed.status_code, 200, listed.text)
+            by_gid = {p['group_id']: p for p in listed.json()['projects'] if p.get('kind') == 'group'}
+            self.assertIn(legacy_id, by_gid)
+            legacy_entry = by_gid[legacy_id]
+            self.assertEqual(legacy_entry['name'], 'Panda with a hat')
+            self.assertEqual(legacy_entry['groupId'], legacy_id)
+            self.assertEqual(legacy_entry['group_id'], legacy_id)
+            self.assertEqual(legacy_entry['item_count'], 2)
+            self.assertIn('thumbnail_url', legacy_entry)
+            self.assertIn('thumbnailUrl', legacy_entry)
+
+            thumb = client.get('/project/library/thumbnail', params={'path': legacy_entry['path']})
+            self.assertEqual(thumb.status_code, 200, thumb.text)
+            self.assertEqual(thumb.headers['content-type'], 'image/png')
+            with Image.open(io.BytesIO(thumb.content)) as decoded:
+                self.assertEqual(decoded.size, (64, 64))
+
+            # 4. Rename & delete group folder via project_library routes.
+            renamed = client.post('/project/library/rename', data={'path': legacy_entry['path'], 'name': 'Cute Pandas'})
+            self.assertEqual(renamed.status_code, 200, renamed.text)
+            self.assertEqual(renamed.json()['name'], 'Cute Pandas')
+            self.assertEqual(self.store.metadata(legacy_id)['name'], 'Cute Pandas')
+
+            deleted = client.post('/project/library/delete', data={'path': legacy_entry['path']})
+            self.assertEqual(deleted.status_code, 200, deleted.text)
+            self.assertEqual(deleted.json()['status'], 'deleted')
+            self.assertTrue(Path(deleted.json()['trash_path']).is_dir())
+            self.assertFalse((self.store.root / legacy_id).exists())
 
 
 if __name__ == '__main__':

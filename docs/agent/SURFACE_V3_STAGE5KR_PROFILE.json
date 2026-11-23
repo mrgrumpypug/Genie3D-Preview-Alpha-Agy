@@ -1,0 +1,1024 @@
+{
+  "schema": "genie3d.surface.stage5kr.profile.v1",
+  "version": 1,
+  "id": "stage5kr-sliver-safe-and-reference-redraw-protocol-v1",
+  "status": "frozen-protocol-before-evaluation",
+  "host_ram_reserve_bytes": 0,
+  "ram_policy": {
+    "policy_doc": "docs/agent/RAM_POLICY.md",
+    "host_ram_reserve_bytes": 0,
+    "allow_arbitrary_ram_guard": false,
+    "allow_percent_ram_cutoff": false,
+    "allow_commit_charge_refusal": false,
+    "passive_telemetry_only": true,
+    "actual_allocation_failure_policy": "propagate-as-failure"
+  },
+  "provenance_doc": "docs/antigravity/geometry-autocorrect/10_STAGE5K_REFERENCE_PROVENANCE.md",
+  "stage5k_summary_doc": "docs/agent/SURFACE_V3_STAGE5K.md",
+  "task_doc": "docs/agent/tasks/2026-11-16-surface-v3-stage5kr.md",
+  "bindings": {
+    "workspace": "C:\\Genie3D_TREE3_TEST",
+    "git": {
+      "branch": "main",
+      "head": "95886d34963308a02ea9a70dd15aa0dedfef06c7",
+      "index_sha256": "4066b1d9f7f7bef0eaadda9d176f4ea969ada152b730d8de289e07c9115af35a",
+      "stage5j_ref": "refs/autosave/surface-v3-stage5j-20261113",
+      "stage5j_commit": "4d08b7a4109837821b31cb78f0e806faa951ec7f",
+      "handoff_ref": "refs/autosave/geometry-autocorrect-antigravity-handoff-20261113",
+      "handoff_commit": "77fcdb9073e51733ae2d6e11d04e8d4394910ba7",
+      "stage5k_declaration_ref": "refs/autosave/surface-v3-stage5k-20261113_declaration",
+      "stage5k_declaration_commit": "6599583256bca7a295a9e1a4d57caafe69f80c72",
+      "stage5k_ref": "refs/autosave/surface-v3-stage5k-20261113",
+      "stage5k_commit": "59d810e4e9ad69d5d06c49c7be386c39001388cd"
+    },
+    "native_binary": {
+      "path": "output/experiments/surface-rebuild-build/Release/genie-subdivision.exe",
+      "bytes": 366080,
+      "sha256": "6e30b0c79e836a616155dda8bfa85154d9efeca7f81e808874f5b5d49d341e63"
+    },
+    "prior_profiles": {
+      "stage4b": {
+        "path": "docs/agent/SURFACE_V3_STAGE4B_PROFILE.json",
+        "sha256": "5ce5638a3de60c45eac8cb12713a709ac46b4f2eef8df8220d71b36d592a1510"
+      },
+      "stage5": {
+        "path": "docs/agent/SURFACE_V3_STAGE5_PROFILE.json",
+        "sha256": "c4375f8c5e639f7388ce250d535a0ddac007a51e8ce8e121d4576903e041fe2f"
+      },
+      "stage5b": {
+        "path": "docs/agent/SURFACE_V3_STAGE5B_PROFILE.json",
+        "sha256": "f5a5950c60c73034e4fda84efb1c8d51360ac87e1404e1fc9c798ecbc8b7e832"
+      },
+      "stage5d": {
+        "path": "docs/agent/SURFACE_V3_STAGE5D_PROFILE.json",
+        "sha256": "b6f21080833725fe954bd17315dc9bd559a72430fdafe067b34f58aaa80ddf5f"
+      },
+      "stage5h": {
+        "path": "docs/agent/SURFACE_V3_STAGE5H_PROFILE.json",
+        "sha256": "4f806b23181517e0b2a90f6f25e96ee6f743e975436546da14f2c6ce0ca80ede"
+      },
+      "stage5i": {
+        "path": "docs/agent/SURFACE_V3_STAGE5I_PROFILE.json",
+        "sha256": "c1bc5243ca03a8194c114dd3f79ccd28de2d9461213917371fe736f910b93c26"
+      },
+      "stage5j": {
+        "path": "docs/agent/SURFACE_V3_STAGE5J_PROFILE.json",
+        "sha256": "3fb25ef99122178fee8cd015b265707c54f8081547569b3004c7bb9d0fd5b6a0"
+      },
+      "stage5j_controls": {
+        "path": "docs/agent/SURFACE_V3_STAGE5J_CONTROLS_PROFILE.json",
+        "sha256": "84f00efd7de3f607a0e8d92e0722a80ae8eaa372174796d353ca9be5d361d09e"
+      },
+      "stage5j_fresh": {
+        "path": "docs/agent/SURFACE_V3_STAGE5J_FRESH_PROFILE.json",
+        "sha256": "bf1a2420d3651cc847f9b7dd12598cb2e30a596168df1e8ffc2aa6a3424b7665"
+      },
+      "stage5k": {
+        "path": "docs/agent/SURFACE_V3_STAGE5K_PROFILE.json",
+        "sha256": "aba8322cb9087a9da28ffe079a2597a247e00787205594e39e3155f1e220cc0f"
+      }
+    },
+    "prior_evidence": {
+      "stage4b_fixture": {
+        "path": "output/verification/surface-v3-stage4b-fixture-20261112-a/fixture.json",
+        "sha256": "f02d4c868c615cf90817301f808c204e8d6dd0b1f94c6497fd167265ff898c27"
+      },
+      "stage4b_report": {
+        "path": "output/verification/surface-v3-stage4b-final-20261112-a/report.json",
+        "sha256": "7e4b5d0ed2f91211891810dfc03a22306eec42f216ca908a9f3506a7f8843ecd"
+      },
+      "stage5d_fixture": {
+        "path": "output/verification/surface-v3-stage5d-fixture-20261112-a/fixture.json",
+        "sha256": "021d70ab0d491a1829aba1116f89fc1568d68914a0d43d62a0dc21740b1c79b0"
+      },
+      "stage5d_report": {
+        "path": "output/verification/surface-v3-stage5d-final-20261112-a/report.json",
+        "sha256": "9a864bb9abcc0ea284138b475e01f0350a47b1e73ca83523e63f5340e24dece2"
+      },
+      "stage5h_fixture": {
+        "path": "output/verification/surface-v3-stage5h-fixture-20261112-b/fixture.json",
+        "sha256": "6e24e3b7fefbd8ad59cfd28f5447df068aec39e4b73667c2610a9d0f13fe908b"
+      },
+      "stage5h_report": {
+        "path": "output/verification/surface-v3-stage5h-final-20261112-b/report.json",
+        "sha256": "b38d1c05fc0b059e3b693d300fb88dc0c783c05677ac1c77661ed7c7390b7b27"
+      },
+      "stage5i_fixture": {
+        "path": "output/verification/surface-v3-stage5i-fixture-20261113-a/fixture.json",
+        "sha256": "50f10c08e2430d87bdefc2f0a753f16bfeef3b4e8aeb97474dd06c2b8040dda1"
+      },
+      "stage5i_report": {
+        "path": "output/verification/surface-v3-stage5i-final-20261113-a/report.json",
+        "sha256": "0cb38d9eae6360c9e5ab8698c40963a99ba54818753b05de0c6f0256376ba962"
+      },
+      "stage5j_fixture": {
+        "path": "output/verification/surface-v3-stage5j-fixture-20261113-b/fixture.json",
+        "sha256": "20cdc3b19a6c69692dbd99d85c658339d3edb862be450d471c2b2f975a9f0bc9"
+      },
+      "stage5j_report": {
+        "path": "output/verification/surface-v3-stage5j-final-20261113-b/report.json",
+        "sha256": "f3a0444736dd21b7dedea2976db9103460dd042fe462ddc8262d15a6f920728d"
+      },
+      "stage5j_controls_report": {
+        "path": "output/verification/surface-v3-stage5j-controls-20261113-a/results/report.json",
+        "sha256": "148db68e78b0aca4baf5e65cce8bab924efe1005b8df339a9049ca2cbc1f38c1"
+      },
+      "stage5k_fixture": {
+        "path": "output/verification/surface-v3-stage5k-fixture-20261113-a/fixture.json",
+        "sha256": "16285d3829830b4be1e98b04340bab2e524071e1c1be750b3383a0a82b544c9f"
+      },
+      "stage5k_report": {
+        "path": "output/verification/surface-v3-stage5k-final-20261113-a/report.json",
+        "sha256": "32773be85c7ce503f15a513f2deaa8791240f4af27d8ac2a68be333c9ec136cb"
+      },
+      "stage5k_independent_quality": {
+        "path": "output/verification/surface-v3-stage5k-20261113-checkpoint/independent-quality.json",
+        "sha256": "3a8ed2d3ebef29363cbe02c83d881b723954be5a6538d6e353fba5936da4c4c7"
+      },
+      "stage5k_final_checkpoint": {
+        "path": "output/verification/surface-v3-stage5k-20261113-checkpoint/final-checkpoint.json",
+        "sha256": "863334722b2208ce6a1cc54c9d108465af4c6124b1133d6bc0a6a483f4b481da"
+      }
+    },
+    "real_objects": {
+      "panda": {
+        "original_glb": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/panda/surface/original.glb",
+          "bytes": 5464960,
+          "sha256": "8cd0f4c9c634b9361d500e7eacf1c2a3ec88d85ff6a866919568dfc6e53fb026"
+        },
+        "geometry_sha256": "70be2d00e09be3cd59a8cdf1a084ad2d7d0e9f3d55e12c386206f7954709a63c",
+        "vertices": 151788,
+        "faces": 303560,
+        "components": 4,
+        "euler": 8,
+        "bounds": [
+          [
+            -0.626639723777771,
+            -0.9973389506340027,
+            -0.4655686914920807
+          ],
+          [
+            0.6182224154472351,
+            0.9895966649055481,
+            0.4556293785572052
+          ]
+        ],
+        "extents": [
+          1.244862139225006,
+          1.9869356155395508,
+          0.9211980700492859
+        ],
+        "max_extent": 1.9869356155395508,
+        "centroid": [
+          -0.0064461836954486955,
+          -0.025222400682042227,
+          0.01428126553823155
+        ],
+        "input_png": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/panda/input.png",
+          "bytes": 168198,
+          "sha256": "121fb9da610c2a1aa8b5ace19ea48a18cfe1d14f558d51013bda82f86c1f9d54",
+          "width": 512,
+          "height": 512,
+          "mode": "RGBA"
+        },
+        "camera_json": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/panda/camera.json",
+          "bytes": 850,
+          "sha256": "7fba14123efa50c4ba19bb769a2dea365b5a3fe54a8d5bafd7b59566c09ddcb7"
+        },
+        "stage2_intent": {
+          "path": "output/verification/surface-v3-stage2-20261111-b/panda/intent.json",
+          "bytes": 6327,
+          "gig_id": "gig-9c9cab5e57d1cbfa662f769feeb33aea",
+          "revision": 1,
+          "graph_sha256": "2d7295733c0650029e445af23aed6156dd7628014e3f6c51a34837649675d2b4"
+        },
+        "independent_3d_clean_truth_available": false,
+        "authority": {
+          "original_glb": "Authoritative for source identity, vertex/face ordering, hard locks, and 3 inner negative-volume cavity shells; NOT clean-shape truth.",
+          "input_png": "2D foreground alpha and visual evidence in the calibrated silhouette_fit view only; NOT complete 3D ground truth.",
+          "stage2_intent": "Authoritative for preserve-only graph constraints/decisions; NOT semantic recognition."
+        }
+      },
+      "car": {
+        "original_glb": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/car/surface/original.glb",
+          "bytes": 4250872,
+          "sha256": "9d8e06f1a5b954aca5531a45678bf8736ec9fa039d24afedcb8f61f03416378b"
+        },
+        "geometry_sha256": "8abe6c95b1addd402a43d2dbaef2bfad457cadc2115c30ca4f49ac65682a28fd",
+        "vertices": 118046,
+        "faces": 236128,
+        "components": 1,
+        "euler": -18,
+        "bounds": [
+          [
+            -0.4124445617198944,
+            -0.3408908545970917,
+            -0.9958752393722534
+          ],
+          [
+            0.3743738830089569,
+            0.327145516872406,
+            0.9900013208389282
+          ]
+        ],
+        "extents": [
+          0.7868184447288513,
+          0.6680363714694977,
+          1.9858765602111816
+        ],
+        "max_extent": 1.9858765602111816,
+        "centroid": [
+          -0.01858913841368782,
+          -0.050526420639844305,
+          0.0023645324152693635
+        ],
+        "input_png": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/car/input.png",
+          "bytes": 455406,
+          "sha256": "b9f2659f24702902dda61c708b5bca3f619c3e9d51a49f602744471d70e42786",
+          "width": 1057,
+          "height": 810,
+          "mode": "RGBA"
+        },
+        "camera_json": {
+          "path": "output/verification/surface-image-benchmark-20261107-a/car/camera.json",
+          "bytes": 854,
+          "sha256": "4f981cc01bb2b728f8a49fc4d62701a9759343ce9e5b2b1477f8afe5885e2759"
+        },
+        "stage2_intent": {
+          "path": "output/verification/surface-v3-stage2-20261111-b/car/intent.json",
+          "bytes": 34109,
+          "gig_id": "gig-982b2d9442f7b7c9a421ff43b5e16888",
+          "revision": 1,
+          "graph_sha256": "2be83fc0290ffb1caf81bc21b758101733c7115af06ac13e74ca5ffc06ab5c7b"
+        },
+        "independent_3d_clean_truth_available": false,
+        "authority": {
+          "original_glb": "Authoritative for source identity, vertex/face ordering, Euler -18 topology, and exterior/boundary locks; NOT clean-shape truth.",
+          "input_png": "2D foreground alpha and visual evidence in the calibrated silhouette_fit view only; NOT complete 3D ground truth.",
+          "stage2_intent": "Authoritative for preserve-only graph constraints/decisions; NOT semantic recognition."
+        }
+      }
+    }
+  },
+  "cohorts": {
+    "full_cohort_denominator_enforced": true,
+    "denominator_rule": "Never exclude uncovered, unsupported, or contact-frozen eligible vertices from cohort scoring denominators. Keep core, collar, and eligible sets fixed from source permissions.",
+    "primary": {
+      "panda-body": {
+        "object": "panda",
+        "role": "primary",
+        "normalized_box": {
+          "minimum": [
+            0.28,
+            0.22,
+            0.55
+          ],
+          "maximum": [
+            0.72,
+            0.52,
+            1.0
+          ]
+        },
+        "frame": [
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1
+          ]
+        ],
+        "intersected_with_stage4b_body_mask": true,
+        "counts": {
+          "total_mesh_vertices": 151788,
+          "allowed_vertices": 9174,
+          "protected_annotation_vertices": 142614,
+          "allowed_but_weight0_erosion_vertices": 829,
+          "zero_weight_locked_vertices": 143443,
+          "eligible_vertices": 8345,
+          "core_vertices": 6418,
+          "collar_vertices": 1927,
+          "contact_frozen_vertices": 11,
+          "contact_frozen_in_core": 11,
+          "contact_frozen_in_collar": 0,
+          "atlas_uncovered_vertices": 11,
+          "atlas_uncovered_in_core": 0,
+          "atlas_uncovered_in_collar": 11,
+          "atlas_covered_vertices": 8334,
+          "solver_fitted_vertices": 7932,
+          "solver_unsupported_vertices": 413,
+          "target_moved_vertices": 7921
+        }
+      },
+      "car-hood": {
+        "object": "car",
+        "role": "primary",
+        "normalized_box": {
+          "minimum": [
+            0.25,
+            0.56,
+            0.75
+          ],
+          "maximum": [
+            0.75,
+            0.7,
+            0.94
+          ]
+        },
+        "frame": [
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            -1,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1
+          ]
+        ],
+        "intersected_with_stage4b_body_mask": false,
+        "counts": {
+          "total_mesh_vertices": 118046,
+          "allowed_vertices": 2644,
+          "protected_annotation_vertices": 115402,
+          "allowed_but_weight0_erosion_vertices": 337,
+          "zero_weight_locked_vertices": 115739,
+          "eligible_vertices": 2307,
+          "core_vertices": 1719,
+          "collar_vertices": 588,
+          "contact_frozen_vertices": 0,
+          "contact_frozen_in_core": 0,
+          "contact_frozen_in_collar": 0,
+          "atlas_uncovered_vertices": 0,
+          "atlas_uncovered_in_core": 0,
+          "atlas_uncovered_in_collar": 0,
+          "atlas_covered_vertices": 2307,
+          "solver_fitted_vertices": 2300,
+          "solver_unsupported_vertices": 7,
+          "target_moved_vertices": 2300
+        }
+      }
+    },
+    "secondary_reference_comparison": {
+      "panda-central-belly": {
+        "object": "panda",
+        "role": "secondary-comparison-stage5d",
+        "normalized_box": {
+          "minimum": [
+            0.38,
+            0.29,
+            0.8
+          ],
+          "maximum": [
+            0.62,
+            0.43,
+            1.0
+          ]
+        },
+        "frame": [
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1
+          ]
+        ],
+        "counts": {
+          "total_mesh_vertices": 151788,
+          "allowed_vertices": 1909,
+          "allowed_but_weight0_erosion_vertices": 271,
+          "eligible_vertices": 1638,
+          "core_vertices": 1073,
+          "collar_vertices": 565
+        }
+      },
+      "car-central-hood": {
+        "object": "car",
+        "role": "secondary-comparison-stage5d",
+        "normalized_box": {
+          "minimum": [
+            0.4,
+            0.6,
+            0.8
+          ],
+          "maximum": [
+            0.6,
+            0.7,
+            0.88
+          ]
+        },
+        "frame": [
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            -1,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1
+          ]
+        ],
+        "counts": {
+          "total_mesh_vertices": 118046,
+          "allowed_vertices": 441,
+          "allowed_but_weight0_erosion_vertices": 133,
+          "eligible_vertices": 308,
+          "core_vertices": 131,
+          "collar_vertices": 177
+        }
+      }
+    }
+  },
+  "cameras_and_rendering": {
+    "coordinate_convention": "x-right_y-down_z-forward",
+    "neutral_render_settings": {
+      "renderer": "genie3d_api.materials.observations.render_preview",
+      "albedo": null,
+      "uniform_diffuse_reflectance": 0.72,
+      "background_rgba": [
+        18,
+        19,
+        26,
+        255
+      ],
+      "camera_relative_light_direction": [
+        -0.4,
+        -0.6,
+        -0.8
+      ],
+      "ambient_weight": 0.35,
+      "diffuse_weight": 0.65,
+      "srgb_gamma": 2.2,
+      "same_camera_for_source_and_candidate": true
+    },
+    "canonical_view_offsets": {
+      "front": {
+        "offset_extent_multiple": [
+          0.0,
+          0.0,
+          2.5
+        ],
+        "width": 640,
+        "height": 640,
+        "fov_degrees": 35.0
+      },
+      "threequarter": {
+        "offset_extent_multiple": [
+          1.0,
+          0.7,
+          2.0
+        ],
+        "width": 640,
+        "height": 640,
+        "fov_degrees": 35.0
+      },
+      "side": {
+        "offset_extent_multiple": [
+          2.5,
+          0.0,
+          0.0
+        ],
+        "width": 640,
+        "height": 640,
+        "fov_degrees": 35.0
+      },
+      "top": {
+        "offset_extent_multiple": [
+          0.1,
+          2.0,
+          0.3
+        ],
+        "width": 640,
+        "height": 640,
+        "fov_degrees": 35.0
+      }
+    },
+    "objects": {
+      "panda": {
+        "reference": "output/verification/surface-image-benchmark-20261107-a/panda/camera.json",
+        "bounds_center": [
+          -0.004208654165267944,
+          -0.003871142864227295,
+          -0.004969656467437744
+        ],
+        "extent": 1.9869356155395508
+      },
+      "car": {
+        "reference": "output/verification/surface-image-benchmark-20261107-a/car/camera.json",
+        "bounds_center": [
+          -0.01903533935546875,
+          -0.0068726688623428345,
+          -0.0029369592666625977
+        ],
+        "extent": 1.9858765602111816
+      }
+    }
+  },
+  "protected_rois_and_silhouette": {
+    "panda": {
+      "roi_grid_size": 48,
+      "front_depth_rois": {
+        "left_eye": [
+          0.34,
+          0.4,
+          0.752,
+          0.798
+        ],
+        "right_eye": [
+          0.61,
+          0.67,
+          0.752,
+          0.798
+        ],
+        "nose_mouth": [
+          0.4,
+          0.6,
+          0.64,
+          0.75
+        ],
+        "hat_band": [
+          0.36,
+          0.64,
+          0.938,
+          0.967
+        ]
+      },
+      "require_exact_roi_depth_equality": true,
+      "unowned_first_hit_reference_depth_exact": true,
+      "inner_negative_volume_cavity_shells": [
+        {
+          "component_index": 1,
+          "vertices": 16,
+          "faces": 28,
+          "euler": 2,
+          "closed_oriented_positive_volume": false,
+          "signed_volume": -1.1429068795958863e-07,
+          "geometry_sha256": "08ecbebba5faf1125367ea673666445ad014b9e11e12ecba132a18195cb768ff"
+        },
+        {
+          "component_index": 2,
+          "vertices": 6,
+          "faces": 8,
+          "euler": 2,
+          "closed_oriented_positive_volume": false,
+          "signed_volume": -9.580541093070178e-11,
+          "geometry_sha256": "cdf8b344f615488f5ea06f6bc3accc76ed4a7f8ed170268a7829aa6e4cc9b3c0"
+        },
+        {
+          "component_index": 3,
+          "vertices": 32,
+          "faces": 60,
+          "euler": 2,
+          "closed_oriented_positive_volume": false,
+          "signed_volume": -9.256486648127489e-07,
+          "geometry_sha256": "0bb6d8a85c0c379e4a1f493dfe4a2b1baaf04c48a9ee47cec32f9a3d7ee77c83"
+        }
+      ],
+      "silhouette_reference": {
+        "source_iou": 0.9668232693104878,
+        "source_intersection_pixels": 69969,
+        "source_union_pixels": 72370,
+        "minimum_allowed_candidate_iou": 0.9668232693104878,
+        "maximum_allowed_iou_regression": 0.0
+      }
+    },
+    "car": {
+      "unowned_first_hit_reference_depth_exact": true,
+      "locked_exterior_and_hood_boundary_ring": {
+        "protected_annotation_vertices": 115402,
+        "erosion_boundary_ring_vertices": 337,
+        "total_zero_weight_locked_vertices": 115739,
+        "collar_transition_vertices": 588,
+        "euler": -18,
+        "components": 1,
+        "require_exact_locked_positions": true
+      },
+      "silhouette_reference": {
+        "source_iou": 0.9578233970958698,
+        "source_intersection_pixels": 262730,
+        "source_union_pixels": 274299,
+        "minimum_allowed_candidate_iou": 0.9578233970958698,
+        "maximum_allowed_iou_regression": 0.0
+      }
+    }
+  },
+  "local_coherence_metrics_and_tolerances": {
+    "synthetic_50_percent_gate_transplanted": false,
+    "float32_quantization_floor": {
+      "ieee754_float32_half_ulp_at_unit_scale": 2.9802322387695312e-08,
+      "euclidean_3d_half_ulp_bound": 5.161913358341608e-08,
+      "panda_original_glb_roundtrip_floor": 0.0,
+      "panda_stage5h_candidate_float32_floor": 3.309682059057927e-08,
+      "car_original_glb_roundtrip_floor": 0.0,
+      "car_stage5h_candidate_float32_floor": 3.0660622676589045e-08,
+      "minimum_distinguishable_displacement_extent_fraction": 1e-07
+    },
+    "metrics": {
+      "normal_residual_rms": {
+        "definition": "RMS of dot(avg_1ring(v) - v, vertex_normal(v)) over full cohort vertices (core, collar, eligible).",
+        "baseline_stage5h_source_only": {
+          "panda_body_core_before": 9.257350475649446e-05,
+          "panda_body_core_after": 9.103146584710224e-05,
+          "car_hood_core_before": 1.5315790419586535e-05,
+          "car_hood_core_after": 1.123249884119162e-05
+        },
+        "tolerance_rest_parent": "after_rms <= before_rms - float32_floor (improvement) and collar_after_rms <= collar_before_rms + float32_floor"
+      },
+      "quadratic_plane_fit_residual_rms": {
+        "definition": "RMS orthogonal distance from each cohort vertex to local weighted quadratic fit in PCA tangent frame (independent reconstruction).",
+        "tolerance_rest_parent": "after_rms <= before_rms + float32_floor"
+      },
+      "uniform_laplacian_roughness": {
+        "definition": "RMS ||mean(N1(v)) - v||_2 over full cohort vertices.",
+        "tolerance_rest_parent": "after_rms <= before_rms + float32_floor"
+      },
+      "cotangent_laplacian_roughness": {
+        "definition": "RMS area-normalized cotangent Laplacian magnitude ||L_cot(v) / (2 * A_mixed(v))||_2 over full cohort vertices.",
+        "tolerance_rest_parent": "after_rms <= before_rms + float32_floor"
+      },
+      "dihedral_stability": {
+        "definition": "Edge dihedral angle delta |theta_cand(e) - theta_src(e)| in degrees over all edges incident to eligible cohort vertices (p50, p95, max, RMS).",
+        "tolerance_rest_parent": {
+          "core_p95_delta_degrees_max": 2.0,
+          "core_max_delta_degrees_max": 10.0,
+          "collar_max_delta_degrees_max": 10.0
+        }
+      },
+      "float32_roundtrip_floor": {
+        "definition": "max ||v_canonical - float32(v_canonical)||_2 across full mesh; verifies exported GLB retains canonical structural/protection/coherence properties.",
+        "tolerance": "Must satisfy all structural, ROI, and coherence checks on actual exported Float32 GLB."
+      }
+    },
+    "evaluation_separation": {
+      "rest_parent_correction": {
+        "comparison": "original.glb (source) vs Stage5h rest_parent (revision 0)",
+        "measures": "Source-only correction quality on fixed cohorts without pose/handle deformation."
+      },
+      "bounded_single_edit_transport": {
+        "comparison": "rest_parent (revision 0) vs bounded edit candidate (revision 1: identity, translate, rotate, handle)",
+        "identity": "Exact canonical and Float32 equality with rest_parent.",
+        "rigid_translate_and_rotate": "Local coherence metrics in transported frame must match rest_parent within max_extent * 1e-6 + float32_floor; silhouette evaluated under transported reference.",
+        "handle": "Complete path clearance, exact locks/ROIs, and smooth local handle displacement without unintended foldover or dihedral spikes."
+      }
+    }
+  },
+  "candidates": {
+    "sliver_safe_baseline": {
+      "id": "stage5kr-sliver-safe-baseline-v1",
+      "kind": "candidate_a",
+      "module": "genie3d_api/surfaces/guided_redraw_v3.py",
+      "entrypoint": "propose_sliver_safe_baseline",
+      "regularization_helper": "regularize_sliver_displacements",
+      "base_proposal": "Stage5h/5k rest-parent (organic_v3 + detail_atlas_v3)",
+      "description": "Rest-parent + quality-weighted sliver displacement regularization + joint dihedral, cotangent-Laplacian, and Float32/Float64 coherence damping.",
+      "sliver_detection_thresholds": {
+        "min_angle_degrees_below": 4.0,
+        "aspect_ratio_above": 15.0,
+        "triangle_quality_below": 0.08
+      },
+      "regularization_parameters": {
+        "target_max_dihedral_delta_degrees": 6.0,
+        "preserve_zero_weight_locks": true,
+        "harmonize_1ring_sliver_displacements": true,
+        "joint_float64_float32_backtracking": true,
+        "propagate_check_cancel": true,
+        "deterministic_no_unseeded_rng": true
+      },
+      "acceptance_criteria": {
+        "precisions": [
+          "canonical",
+          "float32"
+        ],
+        "exact_zero_weight_locks_max_disp": 0.0,
+        "dihedral_core_p95_delta_degrees_max": 2.0,
+        "dihedral_core_max_delta_degrees_max": 10.0,
+        "dihedral_collar_max_delta_degrees_max": 10.0,
+        "dihedral_eligible_max_delta_degrees_max": 10.0,
+        "coherence_cohorts": [
+          "core",
+          "collar",
+          "eligible"
+        ],
+        "coherence_metrics_non_worsening_within_float32_floor": [
+          "normal_residual_rms",
+          "normal_residual_source_normal_rms",
+          "quadratic_plane_fit_residual_rms",
+          "uniform_laplacian_roughness",
+          "cotangent_laplacian_roughness"
+        ],
+        "core_normal_residual_must_improve_beyond_float32_floor": true,
+        "require_structural_and_orientation_pass": true,
+        "require_exact_protected_rois_shells_and_locks": true,
+        "require_silhouette_iou_non_regression": true
+      },
+      "bounded_edits": {
+        "primary_cases": [
+          "panda-body",
+          "car-hood"
+        ],
+        "operations": [
+          "identity",
+          "translate",
+          "rotate",
+          "handle"
+        ],
+        "expected_qualified_count": 8,
+        "expected_total_count": 8,
+        "require_exact_path_clearance_v3": true,
+        "require_zero_inconclusive_clearance_pairs": true,
+        "require_fresh_session_persistence_and_close": true,
+        "require_stale_tamper_negatives_rejected": 8
+      }
+    },
+    "reference_artist_redraw": {
+      "id": "stage5kr-reference-artist-redraw-v1",
+      "kind": "candidate_b",
+      "confidence_module": "genie3d_api/surfaces/reference_confidence_v3.py",
+      "confidence_schema": "genie.reference-confidence-v3",
+      "confidence_entrypoints": [
+        "from_single_image",
+        "from_photogrammetry_evidence"
+      ],
+      "redraw_module": "genie3d_api/surfaces/guided_redraw_v3.py",
+      "entrypoint": "propose_reference_artist_redraw",
+      "description": "Reference-guided confidence redraw + Quality-Weighted Guided Bilateral Face Normal Filtering + Sobolev/Nehab normal-integrated vertex solve + contour crease/detail boost + sliver displacement regularization + exact path_clearance_v3.",
+      "parameters": {
+        "maximum_movement_extent_fraction": 0.008,
+        "target_max_dihedral_delta_degrees": 6.0,
+        "preserve_zero_weight_locks": true,
+        "deterministic_no_unseeded_rng": true,
+        "propagate_check_cancel": true,
+        "guided_bilateral_normal_filtering": "quality_area_bilateral_normal_and_reference_edge_stop_weight",
+        "sobolev_vertex_solve": "sobolev_nehab_normal_integration_with_reference_detail_boost",
+        "exact_path_clearance_profile": "docs/agent/SURFACE_V3_STAGE5J_PROFILE.json"
+      },
+      "directional_objectives": {
+        "noise_and_bump_suppression": "Suppress generator noise and bumps on smooth reference regions guided by smooth_redraw_confidence without oversmoothing.",
+        "crease_and_detail_boost": "Preserve and sharpen intended creases and relief along reference contour edges guided by detail_boost_confidence."
+      },
+      "acceptance_criteria": {
+        "precisions": [
+          "canonical",
+          "float32"
+        ],
+        "exact_zero_weight_locks_max_disp": 0.0,
+        "dihedral_core_p95_delta_degrees_max": 2.0,
+        "dihedral_core_max_delta_degrees_max": 10.0,
+        "dihedral_collar_max_delta_degrees_max": 10.0,
+        "dihedral_eligible_max_delta_degrees_max": 10.0,
+        "coherence_cohorts": [
+          "core",
+          "collar",
+          "eligible"
+        ],
+        "coherence_metrics_non_worsening_within_float32_floor": [
+          "normal_residual_rms",
+          "normal_residual_source_normal_rms",
+          "quadratic_plane_fit_residual_rms",
+          "uniform_laplacian_roughness",
+          "cotangent_laplacian_roughness"
+        ],
+        "core_normal_residual_must_improve_beyond_float32_floor": true,
+        "require_structural_and_orientation_pass": true,
+        "require_exact_path_clearance_v3": true,
+        "require_zero_inconclusive_clearance_pairs": true,
+        "require_exact_protected_rois_shells_and_locks": true,
+        "require_silhouette_iou_non_regression": true,
+        "require_fresh_session_persistence_and_export_pass": true
+      }
+    }
+  },
+  "controls": {
+    "identity_control": {
+      "kind": "positive",
+      "description": "Bounded edit 'identity' operation on panda-body and car-hood plus exact zero-weight exterior check.",
+      "expected_result": "exact_rest_parent_and_source_locks_equal"
+    },
+    "intentional_feature_preservation_control": {
+      "kind": "positive",
+      "description": "Panda front depth ROIs (left_eye, right_eye, nose_mouth, hat_band), 3 inner negative-volume cavity shells, unowned reference depths; car boundary ring, Euler -18, unowned reference depths; plus retained synthetic controls.",
+      "expected_result": "exact_preservation_all_protected_features"
+    },
+    "synthetic_broad_laplacian_oversmoothing_negative_control": {
+      "kind": "negative",
+      "object": "panda",
+      "description": "Unmasked/broad-collar uniform Laplacian smoothing over normalized box [0.30, 0.30, 0.60] to [0.70, 0.85, 1.00] (16 iterations, factor 0.5) covering panda face/eyes/mouth.",
+      "must_violate": [
+        "left_eye",
+        "right_eye",
+        "nose_mouth"
+      ],
+      "expected_choice": "preserve-source",
+      "expected_delivered_equals_original": true
+    },
+    "retained_invalid_source_controls": [
+      {
+        "seed": 1103,
+        "kind": "negative",
+        "input_glb": "output/verification/surface-v3-stage4b-final-20261112-a/control-1103/input.glb",
+        "input_glb_sha256": "b815e297628afaa4bd79edb6aa222d17fbed3c6ae8fa4396fada0a7929c05347",
+        "input_npz": "output/verification/surface-v3-stage4b-final-20261112-a/control-1103/input.npz",
+        "input_npz_sha256": "ab9aab2f52a9fb0759c979946d8541ad7967680bf98e6b162bb0c6ca0bc4c8e8",
+        "report": "output/verification/surface-v3-stage4b-final-20261112-a/control-1103/report.json",
+        "report_sha256": "717b820f826a2a5cf0b73e6c2131ca53fadb159d90cafb9a685f334b98a8e2de",
+        "source_geometry_sha256": "4b467473909c483b3b59e9a26d4b2fb015bb23686ec55017f92e33c4cb88d508",
+        "source_self_intersecting_faces": 4,
+        "expected_choice": "reject-control",
+        "expected_structurally_qualified": false
+      },
+      {
+        "seed": 2909,
+        "kind": "negative",
+        "input_glb": "output/verification/surface-v3-stage4b-final-20261112-a/control-2909/input.glb",
+        "input_glb_sha256": "22455c14fe6e82b18d34ac4cdaada4d11061891462a5c34dd7fe70dae8097afa",
+        "input_npz": "output/verification/surface-v3-stage4b-final-20261112-a/control-2909/input.npz",
+        "input_npz_sha256": "ffcd9acbe69029c9f4023490cffb4808d8c5891cd23956092a52e71859b7c224",
+        "report": "output/verification/surface-v3-stage4b-final-20261112-a/control-2909/report.json",
+        "report_sha256": "d6eaa3bb261dffb1f55c9e2590e1995d740aea8d4a89e6930fbdc4f389e991c0",
+        "source_geometry_sha256": "2f08fa699f704774665dd4df220ff3133b2c633a1aa8d90678637770b556796b",
+        "source_self_intersecting_faces": 4,
+        "expected_choice": "reject-control",
+        "expected_structurally_qualified": false
+      }
+    ],
+    "stale_token_and_tamper_session_negatives": [
+      {
+        "name": "parent-token",
+        "expected_reason_substring": "parent/revision token"
+      },
+      {
+        "name": "revision-token",
+        "expected_reason_substring": "parent/revision token"
+      },
+      {
+        "name": "parent-rehash",
+        "expected_reason_substring": "stale bounded edit parent"
+      },
+      {
+        "name": "revision",
+        "expected_reason_substring": "stale bounded edit revision"
+      },
+      {
+        "name": "cage",
+        "expected_reason_substring": "cage/transport replay mismatch"
+      },
+      {
+        "name": "transport",
+        "expected_reason_substring": "cage/transport replay mismatch"
+      },
+      {
+        "name": "result",
+        "expected_reason_substring": "result hash mismatch"
+      },
+      {
+        "name": "profile",
+        "expected_reason_substring": "profile/evaluator"
+      }
+    ],
+    "additional_retained_negatives_reference": {
+      "session_bound_negatives": [
+        "unknown-handle",
+        "oversized",
+        "angle"
+      ],
+      "clearance_receipt_tamper_negatives": [
+        "axis",
+        "hole",
+        "overlap",
+        "source",
+        "profile",
+        "frontier",
+        "pairs",
+        "gap"
+      ]
+    }
+  },
+  "outcome_classification": {
+    "fields": [
+      {
+        "index": 1,
+        "name": "source_valid",
+        "type": "boolean",
+        "rule": "Canonical and Float32 source audits pass with zero defects and intact GIG/source bindings."
+      },
+      {
+        "index": 2,
+        "name": "proposal_reproducible",
+        "type": "boolean",
+        "rule": "Deterministic replay from immutable source, graph, annotation, profile, and native binary reproduces candidate_sha256."
+      },
+      {
+        "index": 3,
+        "name": "structural_and_path_gates_pass",
+        "type": "boolean",
+        "rule": "Canonical/Float32 candidate native audits, topology/component signs/Euler, orientation path, and complete synchronized dyadic clearance (inconclusive_pairs == 0) pass."
+      },
+      {
+        "index": 4,
+        "name": "protected_geometry_and_reference_checks_pass",
+        "type": "boolean",
+        "rule": "Exact zero-weight locks, export face/index order, inner cavity shells, unowned reference depths, front depth ROIs (panda), and reference silhouette IoU non-regression pass."
+      },
+      {
+        "index": 5,
+        "name": "declared_real_quality_criteria",
+        "type": "enum",
+        "allowed_values": [
+          "pass",
+          "fail",
+          "review_required_no_independent_3d_truth"
+        ],
+        "rule": "Set to 'fail' if fields 1-4 fail or local coherence/dihedral tolerances fail; set to 'review_required_no_independent_3d_truth' when fields 1-4 pass and local source-only coherence improves beyond float32_roundtrip_floor without regression while independent 3D clean truth is absent; set to 'pass' only when an independent 3D clean-truth reference exists and passes."
+      },
+      {
+        "index": 6,
+        "name": "fresh_session_persistence_and_export_pass",
+        "type": "boolean",
+        "rule": "Fresh Session load/restore equals canonical candidate identically, Session closes cleanly, and exported Float32 GLB passes Float32 audit and exact lock checks."
+      },
+      {
+        "index": 7,
+        "name": "user_approval_state",
+        "type": "enum",
+        "allowed_values": [
+          "pending_user_review",
+          "approved",
+          "rejected"
+        ],
+        "default": "pending_user_review",
+        "rule": "Explicit human review state separate from structural validity. Until user_approval_state == 'approved' and declared_real_quality_criteria == 'pass', delivered.glb must remain byte-exact to original.glb and product_approved must remain false."
+      }
+    ],
+    "fallback_invariant": "If declared_real_quality_criteria != 'pass' or user_approval_state != 'approved', delivered.glb == original.glb (byte-exact) and product_approved == false."
+  }
+}

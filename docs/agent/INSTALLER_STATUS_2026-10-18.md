@@ -1,5 +1,19 @@
 # Installer experiment status — October 18, 2026
 
+## October 21 user acceptance feedback — future installer requirements
+
+User reached the editor after installation, but observed existing projects, media
+and recently deleted items. Their origin is unverified; this is not proof that
+private data was packaged. Future qualification must check backend ownership and
+data/profile isolation. A fresh install should be empty unless the user explicitly
+imports existing data, while preserving all existing user files.
+
+For 2.0, user requests a polished branded installer (Arc Browser as a visual
+reference), with runtime/model dependency downloads completed during installation,
+clear progress and storage/retry controls, before opening the Genie editor.
+These requirements are recorded, not implemented. See the
+[feedback task](tasks/2026-10-21-installer-feedback.md).
+
 **Built and partly qualified; not ready to call a finished shareable installer.**
 Source of evidence: [October 17 release task](tasks/2026-10-17-two-mode-release.md)
 and [build procedure](../../scripts/distribution/README.md). This report separates

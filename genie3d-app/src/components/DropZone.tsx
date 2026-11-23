@@ -1,27 +1,56 @@
+import { fileToPngBlob } from './imageClipboard';
+import { DOCUMENT_DRAG_TYPE } from '../features/documents/core';
+import { documentImageFile } from '../features/documents/registry';
+import { companionWorkspace } from '../features/phone/workspaceDesktop';
+import { useCompanionWorkspace } from '../features/phone/useCompanionWorkspace';
 import React, { useCallback, useState, useRef, useEffect } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useDropzone } from 'react-dropzone';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ModelPicker } from './ModelPicker';
+import { ModelPicker, VIEW_OPTIONS } from './ModelPicker';
 import { ConnectionIcon } from './ConnectionIcon';
-import { appendMultiImageFiles, createBoundedPreview, imageIntakeRoute, identifyImageFiles } from './multiImageFiles';
+import { appendMultiImageFiles, createBoundedPreview, imageIntakeRoute, identifyImageFiles, MAX_IMAGES } from './multiImageFiles';
+import { stageBatchImages } from '../features/batch/batchReviewModel';
+import { BatchPromptEditor } from '../features/batch/BatchPromptEditor';
+import { BatchIterationsDialog } from '../features/batch/BatchIterationsDialog';
+import { AutoBatchPromptEditor } from '../features/batch/AutoBatchPromptEditor';
+import { createAutoBatchDraft, type AutoBatchDraft } from '../features/batch/autoBatchPlan';
+import { autoBatchIterations, validAutoBatchIterations } from '../features/batch/autoBatchIterations';
+import { cutterImageFile } from '../features/cookie-cutter/intake';
+import type { CutterInput } from '../features/cookie-cutter/intake';
 import { GenieLinkPanel, type GenieLinkPanelHandle } from './GenieLinkPanel';
 import { useMediaLibraryStore } from '../store/useMediaLibraryStore';
 import { useProjectStore } from '../store/useProjectStore';
+import { useDevStore } from '../store/useDevStore';
 import { MEDIA_LIBRARY_DRAG_TYPE, parseMediaDragIds, listenForMediaDragReset } from './mediaLibraryInteractions';
 
 interface DropZoneProps {
-  onImageDropped: (file: File, previewUrl: string) => void;
-  onMultipleImages: (files: File[], modelId?: string) => void;
-  onPromptSubmit?: (prompt: string, modelId?: string, viewMode?: string, enableViewOptimizer?: boolean) => void;
+  initialPrompt?: string;
+  onPromptDraftChange?: (prompt: string) => void;
+  onImageDropped: (file: File, previewUrl: string) => void | boolean | Promise<boolean | void>;
+  onMultipleImages: (files: File[], modelId?: string) => void | boolean | Promise<boolean | void>;
+  onPromptSubmit?: (prompt: string, modelId?: string, viewMode?: string, enableViewOptimizer?: boolean) => void | Promise<void>;
   isGeneratingConcept?: boolean;
   isIntro?: boolean;
   selectedModelId?: string;
   initialStagedFiles?: File[];
+  initialBatchFiles?: File[];
+  onBatchFilesChange?: (files: File[]) => void;
   onStagedFilesChange?: (files: File[]) => void;
   batchSelected?: boolean;
-  onOpenBatch?: () => void;
+  onOpenBatch?: (files?: File[]) => void;
+  onCustomBatchPromptsSubmit?: (prompts: string[]) => void;
+  onSelectBatch?: () => void;
   onClearBatch?: () => void;
+  photogrammetrySelected?: boolean;
+  onSelectPhotogrammetry?: () => void;
+  onClearPhotogrammetry?: () => void;
+  cookieCutterSelected?: boolean;
+  initialCookieCutterFiles?: File[];
+  onCookieCutterFilesChange?: (files: File[]) => void;
+  onSelectCookieCutter?: () => void;
+  onClearCookieCutter?: () => void;
+  onOpenCookieCutter?: (input?: CutterInput) => void;
 }
 
 const ACCEPTED_TYPES = { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] };
@@ -39,26 +68,6 @@ const PROMPT_IDEAS = [
   "Cozy mossy treehouse with tiny glowing lanterns, detailed diorama",
 ];
 
-async function fileToPngBlob(file: File): Promise<Blob> {
-  if (file.type === 'image/png') return file;
-  if (typeof createImageBitmap === 'function' && typeof document !== 'undefined') {
-    try {
-      const bitmap = await createImageBitmap(file);
-      const canvas = document.createElement('canvas');
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const ctx = canvas.getContext('2d');
-      ctx?.drawImage(bitmap, 0, 0);
-      return await new Promise<Blob>(resolve => {
-        canvas.toBlob(blob => resolve(blob || file), 'image/png');
-      });
-    } catch {
-      return file;
-    }
-  }
-  return file;
-}
-
 export const DropZone: React.FC<DropZoneProps> = ({
   onImageDropped,
   onMultipleImages,
@@ -67,27 +76,78 @@ export const DropZone: React.FC<DropZoneProps> = ({
   isIntro = false,
   selectedModelId: propModelId,
   initialStagedFiles,
+  initialBatchFiles,
+  onBatchFilesChange,
   onStagedFilesChange,
   batchSelected = false,
   onOpenBatch,
+  onCustomBatchPromptsSubmit,
+  onSelectBatch,
   onClearBatch,
+  photogrammetrySelected = false,
+  onSelectPhotogrammetry,
+  onClearPhotogrammetry,
+  onOpenCookieCutter,
+  cookieCutterSelected = false,
+  initialCookieCutterFiles,
+  onCookieCutterFilesChange,
+  onSelectCookieCutter,
+  onClearCookieCutter,
+  initialPrompt = '',
+  onPromptDraftChange,
 }) => {
-  const [prompt, setPrompt] = useState('');
-  const [activeActionMenu, setActiveActionMenu] = useState<'add' | 'plug' | null>(null);
+  const selectedTool = cookieCutterSelected ? 'cutter' : batchSelected ? 'batch' : photogrammetrySelected ? 'photogrammetry' : null;
+  const [prompt, setPrompt] = useState(initialPrompt);
+  useEffect(() => { onPromptDraftChange?.(prompt); }, [prompt, onPromptDraftChange]);
+  const [activeActionMenu, setActiveActionMenu] = useState<'add' | 'plug' | 'batch-prompt' | null>(null);
+  const [batchPromptMode, setBatchPromptMode] = useState<'randomized' | 'custom' | null>(null);
+  const [customPrompts, setCustomPrompts] = useState<{ source: string; prompts: string[] }>({ source: '', prompts: [] });
+  const [customPromptsOpen, setCustomPromptsOpen] = useState(false);
+  const [iterationsOpen, setIterationsOpen] = useState(false);
+  const [iterationsDraft, setIterationsDraft] = useState({ source: '', value: '' });
+  const [autoDraft, setAutoDraft] = useState<AutoBatchDraft | null>(null);
+  const [autoPromptsOpen, setAutoPromptsOpen] = useState(false);
+  const openAutoPrompts = (count: number) => {
+    setAutoDraft(current => current?.source === prompt ? current : createAutoBatchDraft(prompt, count));
+    setIterationsOpen(false);
+    setAutoPromptsOpen(true);
+  };
   const phonePanelRef = useRef<GenieLinkPanelHandle>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
   const connectionsButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!activeActionMenu) return;
     const dismiss = (event: PointerEvent) => { if (!addMenuRef.current?.contains(event.target as Node)) setActiveActionMenu(null); };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setActiveActionMenu(null); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (activeActionMenu === 'batch-prompt') proceedRef.current?.focus();
+      else addMenuRef.current?.querySelector<HTMLButtonElement>('.omnibox-action-trigger[aria-expanded="true"]')?.focus();
+      setActiveActionMenu(null);
+    };
     document.addEventListener('pointerdown', dismiss); document.addEventListener('keydown', escape);
     return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape); };
   }, [activeActionMenu]);
 
   useEffect(() => {
+    setBatchPromptMode(null);
+    setActiveActionMenu(current => current === 'batch-prompt' ? null : current);
+    setCustomPromptsOpen(false);
+    setIterationsOpen(false);
+    setAutoPromptsOpen(false);
+  }, [batchSelected, prompt]);
+
+  useEffect(() => {
+    if (activeActionMenu !== 'batch-prompt') return;
+    const menu = addMenuRef.current;
+    (menu?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"]')
+      || menu?.querySelector<HTMLButtonElement>('[role="menuitemradio"]'))?.focus();
+  }, [activeActionMenu]);
+
+  useEffect(() => {
+    if (batchSelected || cookieCutterSelected || photogrammetrySelected) return;
     const store = useProjectStore.getState();
-    if (!store.projectFilePath && !store.isCustomName) {
+    if (!store.projectFilePath && !store.isCustomName && !store.sourceAsset && !store.multiFiles?.length
+      && !store.conceptIterations?.length && !store.meshVersions?.length) {
       const trimmed = prompt.trim();
       if (trimmed) {
         const safeName = trimmed.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').slice(0, 60).replace(/[ .]+$/, '');
@@ -99,9 +159,14 @@ export const DropZone: React.FC<DropZoneProps> = ({
         store.setProjectName('Untitled project', false);
       }
     }
-  }, [prompt]);
+  }, [prompt, batchSelected, cookieCutterSelected, photogrammetrySelected]);
 
   const [selectedModelId, setSelectedModelId] = useState<string>(() => propModelId || (typeof localStorage !== 'undefined' ? localStorage.getItem('genie3d:selected_model') : null) || 'flux2-klein-4b');
+  const legacyGeneration = useDevStore(state => state.legacyGeneration);
+  const [companionModels, setCompanionModels] = useState<{ id: string; label: string }[]>([]);
+  const updateCompanionModels = useCallback((models: { id: string; label: string }[]) => {
+    setCompanionModels(current => JSON.stringify(current) === JSON.stringify(models) ? current : models);
+  }, []);
   const [enable3DOptimizer, setEnable3DOptimizer] = useState<boolean>(() => {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('genie3d:reconstruction_view_optimizer') : null;
     return saved !== null ? saved === 'true' : true;
@@ -148,20 +213,59 @@ export const DropZone: React.FC<DropZoneProps> = ({
   const [ideaIndex, setIdeaIndex] = useState(0);
   const [isHovering, setIsHovering] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [stagedFiles, setStagedFiles] = useState<File[]>(() => initialStagedFiles || []);
+  const [singleStagedFiles, setSingleStagedFiles] = useState<File[]>(() => initialStagedFiles || []);
+  const [batchStagedFiles, setBatchStagedFiles] = useState<File[]>(() => initialBatchFiles || []);
+  const [cookieCutterFiles, setCookieCutterFiles] = useState<File[]>(() => initialCookieCutterFiles || []);
+  const [unassignedFolder, setUnassignedFolder] = useState(false);
+  const stagedFiles = cookieCutterSelected ? cookieCutterFiles : batchSelected ? batchStagedFiles : singleStagedFiles;
+  const setStagedFiles = cookieCutterSelected ? setCookieCutterFiles : batchSelected ? setBatchStagedFiles : setSingleStagedFiles;
+  const proceedRef = useRef<HTMLButtonElement>(null);
   const stagedFilesRef = useRef(stagedFiles);
   stagedFilesRef.current = stagedFiles;
+  const needsToolChoice = !selectedTool && (singleStagedFiles.length > 1 || (unassignedFolder && singleStagedFiles.length > 0));
+  useEffect(() => {
+    if (needsToolChoice) setActiveActionMenu('plug');
+  }, [needsToolChoice, singleStagedFiles.length]);
+
+  const selectTool = (tool: 'batch' | 'photogrammetry' | 'cutter') => {
+    if (pendingIntake || isGeneratingConcept) return;
+    if (tool === 'photogrammetry' && singleStagedFiles.length > MAX_IMAGES) {
+      setIntakeError(`Advanced photogrammetry supports up to ${MAX_IMAGES} photos. Remove photos or choose Batch processing.`);
+      return;
+    }
+    if (tool === 'batch') {
+      if (!selectedTool && singleStagedFiles.length) {
+        const intake = stageBatchImages(batchStagedFiles, singleStagedFiles);
+        if (intake.error) { setIntakeError(intake.error); return; }
+        setBatchStagedFiles(intake.files);
+        onBatchFilesChange?.(intake.files);
+        setSingleStagedFiles([]);
+        onStagedFilesChange?.([]);
+      }
+      onSelectBatch?.();
+    } else if (tool === 'photogrammetry') onSelectPhotogrammetry?.();
+    else onSelectCookieCutter?.();
+    setIntakeError('');
+    setUnassignedFolder(false);
+    setActiveActionMenu(null);
+    connectionsButtonRef.current?.focus();
+  };
 
   useEffect(() => {
+    if (batchSelected || cookieCutterSelected) return;
     if (initialStagedFiles && initialStagedFiles !== stagedFilesRef.current) {
       const isSame = initialStagedFiles.length === stagedFilesRef.current.length &&
         initialStagedFiles.every((f, i) => f === stagedFilesRef.current[i]);
       if (!isSame) {
-        setStagedFiles(initialStagedFiles);
+        setSingleStagedFiles(initialStagedFiles);
       }
     }
-  }, [initialStagedFiles]);
+  }, [initialStagedFiles, batchSelected, cookieCutterSelected]);
+  useEffect(() => { if (initialBatchFiles) setBatchStagedFiles(initialBatchFiles); }, [initialBatchFiles]);
+  useEffect(() => { if (batchSelected && stagedFiles.length) proceedRef.current?.focus(); }, [batchSelected, stagedFiles.length]);
 
   const isInitialMount = useRef(true);
   const lastNotifiedFiles = useRef<File[] | undefined>(initialStagedFiles);
@@ -173,11 +277,16 @@ export const DropZone: React.FC<DropZoneProps> = ({
     }
     if (lastNotifiedFiles.current === stagedFiles) return;
     lastNotifiedFiles.current = stagedFiles;
-    onStagedFilesChange?.(stagedFiles);
-  }, [stagedFiles, onStagedFilesChange]);
+    if (cookieCutterSelected) onCookieCutterFilesChange?.(stagedFiles);
+    else if (batchSelected) onBatchFilesChange?.(stagedFiles);
+    else onStagedFilesChange?.(stagedFiles);
+  }, [stagedFiles, batchSelected, cookieCutterSelected, onBatchFilesChange, onCookieCutterFilesChange, onStagedFilesChange]);
   const [stagedPreviews, setStagedPreviews] = useState<string[]>([]);
   const [selectedImageIndices, setSelectedImageIndices] = useState<number[]>([]);
   const [pendingIntake, setPendingIntake] = useState(0);
+  useEffect(() => {
+    if (!singleStagedFiles.length && !pendingIntake) setUnassignedFolder(false);
+  }, [singleStagedFiles.length, pendingIntake]);
   const [intakeError, setIntakeError] = useState('');
   const [pasteMenu, setPasteMenu] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
@@ -194,7 +303,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
 
   // Typewriter animation: types out suggestion letter by letter, holds, then backspaces in reverse
   useEffect(() => {
-    if (batchSelected || !isFocused || prompt.trim().length > 0 || isGeneratingConcept) {
+    if (batchSelected || cookieCutterSelected || photogrammetrySelected || !isFocused || prompt.trim().length > 0 || isGeneratingConcept) {
       setTypedText('');
       setIsDeleting(false);
       return;
@@ -229,27 +338,37 @@ export const DropZone: React.FC<DropZoneProps> = ({
     }
 
     return () => clearTimeout(timer);
-  }, [batchSelected, isFocused, prompt, typedText, isDeleting, ideaIndex, isGeneratingConcept]);
+  }, [batchSelected, cookieCutterSelected, photogrammetrySelected, isFocused, prompt, typedText, isDeleting, ideaIndex, isGeneratingConcept]);
 
   const handleProcessFile = useCallback(
-    (file: File) => {
+    async (file: File) => {
       const url = URL.createObjectURL(file);
-      setTimeout(() => {
-        onImageDropped(file, url);
-      }, 50);
+      try {
+        const accepted = await onImageDropped(file, url);
+        if (accepted === false) URL.revokeObjectURL(url);
+        return accepted !== false;
+      } catch (error) { URL.revokeObjectURL(url); throw error; }
     },
     [onImageDropped]
   );
 
   const stageImages = useCallback(async (incoming: File[]) => {
     if (!incoming.length || isGeneratingConcept) return;
+    if (batchSelected) {
+      const intake = stageBatchImages([], incoming);
+      setIntakeError(intake.error);
+      setStagedFiles(current => stageBatchImages(current, intake.files).files);
+      return;
+    }
     // A dropped file is one camera view. Disconnected subject parts are not
     // evidence of additional views; never silently split a user's picture.
     setPendingIntake(count => count + 1);
     setIntakeError('');
     try {
       const identified = await identifyImageFiles(incoming);
-      setStagedFiles(current => appendMultiImageFiles(current, identified).files);
+      if (cookieCutterSelected) setCookieCutterFiles([cutterImageFile(identified)]);
+      // Keep unassigned folder contents intact until the user chooses their route.
+      else setStagedFiles(current => appendMultiImageFiles(current, identified, 100000).files);
       // Staging is temporary. App's explicit Continue handlers retain the
       // chosen files; removing a staged mistake must not create library media.
     } catch (error) {
@@ -257,7 +376,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     } finally {
       setPendingIntake(count => count - 1);
     }
-  }, [isGeneratingConcept]);
+  }, [isGeneratingConcept, batchSelected, cookieCutterSelected, setStagedFiles]);
 
   useEffect(() => {
     const handleLoadMedia = (e: Event) => {
@@ -468,7 +587,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     let urls: string[] = [];
     void (async () => {
       const next: string[] = [];
-      for (const file of stagedFiles) {
+      for (const file of stagedFiles.slice(0, 48)) {
         if (disposed) break;
         try { next.push(await createBoundedPreview(file, 160)); }
         catch { next.push(''); }
@@ -495,19 +614,45 @@ export const DropZone: React.FC<DropZoneProps> = ({
     return () => window.removeEventListener('paste', handlePaste);
   }, [stageImages]);
 
-  const handleContinueImages = useCallback(() => {
+  const continuePendingRef = useRef(false);
+  const handleContinueImages = useCallback(async () => {
     if (pendingIntake) return;
-    const route = imageIntakeRoute(stagedFiles.length);
-    if (route === 'single') {
-      const file = stagedFiles[0];
-      setStagedFiles([]);
-      setStagedPreviews([]);
-      setSelectedImageIndices([]);
-      handleProcessFile(file);
-    } else if (route === 'multiview') {
-      onMultipleImages(stagedFiles, multiViewModelId);
+    if (needsToolChoice) {
+      setActiveActionMenu('plug');
+      requestAnimationFrame(() => addMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')?.focus());
+      return;
     }
-  }, [handleProcessFile, onMultipleImages, stagedFiles, pendingIntake, multiViewModelId]);
+    if (photogrammetrySelected && (stagedFiles.length < 2 || stagedFiles.length > MAX_IMAGES)) {
+      setIntakeError(`Add 2–${MAX_IMAGES} photos of the same object for Advanced photogrammetry.`);
+      return;
+    }
+    if (continuePendingRef.current) return;
+    continuePendingRef.current = true;
+    setPendingIntake(count => count + 1);
+    try {
+      if (cookieCutterSelected) {
+        onOpenCookieCutter?.({ kind: 'image', file: cutterImageFile(stagedFiles) });
+        return;
+      }
+      if (batchSelected) {
+        if (stagedFiles.length) { await useMediaLibraryStore.getState().importFiles(stagedFiles); onOpenBatch?.(stagedFiles); }
+        return;
+      }
+      const route = imageIntakeRoute(stagedFiles.length);
+      if (route === 'single') {
+        const file = stagedFiles[0];
+        if (await handleProcessFile(file)) {
+          setStagedFiles([]);
+          setStagedPreviews([]);
+          setSelectedImageIndices([]);
+        } else if (useProjectStore.getState().saveError) throw new Error(useProjectStore.getState().saveError!);
+      } else if (route === 'multiview') {
+        const accepted = await onMultipleImages(stagedFiles, multiViewModelId);
+        if (accepted === false && useProjectStore.getState().saveError) throw new Error(useProjectStore.getState().saveError!);
+      }
+    } catch (error) { setIntakeError(`Could not retain images: ${String(error)}. Try Continue again.`); }
+    finally { continuePendingRef.current = false; setPendingIntake(count => Math.max(0, count - 1)); }
+  }, [handleProcessFile, onMultipleImages, stagedFiles, pendingIntake, multiViewModelId, batchSelected, cookieCutterSelected, photogrammetrySelected, needsToolChoice, onOpenCookieCutter, onOpenBatch, setStagedFiles]);
 
   const onDrop = useCallback(
     (accepted: File[]) => {
@@ -518,11 +663,17 @@ export const DropZone: React.FC<DropZoneProps> = ({
 
   const handleMediaLibraryDrop = useCallback((event: React.DragEvent<HTMLElement>) => {
     const encodedIds = event.dataTransfer.getData(MEDIA_LIBRARY_DRAG_TYPE);
-    if (!encodedIds) return;
+    const documentId = event.dataTransfer.getData(DOCUMENT_DRAG_TYPE);
+    if (!encodedIds && !documentId) return;
     event.preventDefault();
     event.stopPropagation();
     setIsLibraryDragActive(false);
     if (isGeneratingConcept) return;
+    if (documentId) {
+      void documentImageFile(documentId).then(file => stageImages([file]))
+        .catch(error => setIntakeError(error instanceof Error ? error.message : String(error)));
+      return;
+    }
     const ids = parseMediaDragIds(encodedIds);
     if (!ids.length) return;
     void useMediaLibraryStore.getState().filesForIds(ids)
@@ -531,11 +682,24 @@ export const DropZone: React.FC<DropZoneProps> = ({
   }, [stageImages, isGeneratingConcept]);
 
   const [isLibraryDragActive, setIsLibraryDragActive] = useState(false);
+  useEffect(() => {
+    const hover = (event: Event) => setIsLibraryDragActive(Boolean((event as CustomEvent<boolean>).detail) && !isGeneratingConcept);
+    const drop = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      setIsLibraryDragActive(false);
+      if (!id || isGeneratingConcept) return;
+      void documentImageFile(id).then(file => stageImages([file]))
+        .catch(error => setIntakeError(error instanceof Error ? error.message : String(error)));
+    };
+    window.addEventListener('genie:document-pointer-hover', hover);
+    window.addEventListener('genie:document-pointer-drop', drop);
+    return () => { window.removeEventListener('genie:document-pointer-hover', hover); window.removeEventListener('genie:document-pointer-drop', drop); };
+  }, [stageImages, isGeneratingConcept]);
   const mediaSelectionResetVersion = useMediaLibraryStore(state => state.selectionResetVersion);
   useEffect(() => { setIsLibraryDragActive(false); }, [mediaSelectionResetVersion]);
   useEffect(() => listenForMediaDragReset(window, () => setIsLibraryDragActive(false)), []);
   const handleLibraryDragOver = (event: React.DragEvent<HTMLElement>) => {
-    if (!Array.from(event.dataTransfer.types).includes(MEDIA_LIBRARY_DRAG_TYPE)) return;
+    if (!Array.from(event.dataTransfer.types).some(type => type === MEDIA_LIBRARY_DRAG_TYPE || type === DOCUMENT_DRAG_TYPE)) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = isGeneratingConcept ? 'none' : 'copy';
@@ -558,17 +722,57 @@ export const DropZone: React.FC<DropZoneProps> = ({
     }
   };
 
-  const handleSubmitPrompt = useCallback(() => {
+  const handleSubmitPrompt = useCallback(async () => {
+    if (photogrammetrySelected) return;
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt || isGeneratingConcept) return;
-    onPromptSubmit?.(cleanPrompt, selectedModelId, viewMode, enable3DOptimizer);
-  }, [prompt, onPromptSubmit, isGeneratingConcept, selectedModelId, viewMode, enable3DOptimizer]);
+    if (cookieCutterSelected) { onOpenCookieCutter?.({ kind: 'prompt', prompt: cleanPrompt, modelId: selectedModelId }); return; }
+    if (batchSelected) { setActiveActionMenu('batch-prompt'); return; }
+    await onPromptSubmit?.(cleanPrompt, selectedModelId, viewMode, enable3DOptimizer);
+  }, [prompt, onPromptSubmit, batchSelected, cookieCutterSelected, photogrammetrySelected, onOpenCookieCutter, isGeneratingConcept, selectedModelId, viewMode, enable3DOptimizer]);
+
+  const workspaceProject = useProjectStore(store => store.projectName);
+  useEffect(() => companionWorkspace.setIntake(file => stageImages([file])), [stageImages]);
+  useCompanionWorkspace({
+    screen: 'drop', priority: 10,
+    authority: stagedFiles,
+    view: { project: workspaceProject, mode: cookieCutterSelected ? 'Cookie cutter' : batchSelected ? 'Batch processing' : photogrammetrySelected ? 'Advanced photogrammetry' : stagedFiles.length ? 'Image to 3D' : 'Text to 3D', stage: 'Input', prompt: photogrammetrySelected ? '' : prompt,
+      inputs: stagedFiles.slice(0, 48).map((file, order) => ({ id: companionWorkspace.fileId(file), name: file.name, order, selected: true, role: 'staged' as const,
+        preview: companionWorkspace.preview(companionWorkspace.fileId(file), file) })),
+      fields: [{ id: 'model', label: 'Model', readOnly: (!legacyGeneration && !cookieCutterSelected) || companionModels.length === 0 || (cookieCutterSelected && stagedFiles.length > 0),
+        value: cookieCutterSelected ? stagedFiles.length ? 'Image outline' : selectedModelId : legacyGeneration ? (photogrammetrySelected ? multiViewModelId : selectedModelId) : photogrammetrySelected ? 'Fusion 2.5 · Advanced photogrammetry' : 'Hunyuan3D 2.1 · Single image',
+        ...((legacyGeneration || cookieCutterSelected) && companionModels.length ? { options: companionModels } : {}) },
+        ...(onSelectBatch && onClearBatch ? [{ id: 'batch_mode', label: 'Batch processing', value: batchSelected }] : []),
+        ...(onSelectPhotogrammetry && onClearPhotogrammetry ? [{ id: 'photogrammetry_mode', label: 'Advanced photogrammetry', value: photogrammetrySelected }] : []),
+        ...(!stagedFiles.length && !cookieCutterSelected && !photogrammetrySelected ? [{ id: 'view_mode', label: 'View', value: viewMode, options: VIEW_OPTIONS.map(option => ({ id: option.id, label: option.label })) }] : [])],
+      actions: [{ id: 'continue', label: cookieCutterSelected ? 'Create cookie cutter' : batchSelected ? 'Review batch' : stagedFiles.length ? 'Review input' : 'Generate image proposals',
+        enabled: !isGeneratingConcept && !pendingIntake && !needsToolChoice && (photogrammetrySelected ? stagedFiles.length >= 2 && stagedFiles.length <= MAX_IMAGES : stagedFiles.length > 0 || Boolean(prompt.trim())),
+        reason: pendingIntake ? 'Wait for input preparation.' : needsToolChoice ? 'Choose Batch processing or Advanced photogrammetry.' : photogrammetrySelected ? `Add 2–${MAX_IMAGES} photos of the same object.` : 'Add an image or enter a prompt.' },
+        ...stagedFiles.slice(0, 48).map(file => ({ id: `remove:${companionWorkspace.fileId(file)}`, label: 'Remove', enabled: !isGeneratingConcept && !pendingIntake }))],
+      notice: stagedFiles.length > 48 ? 'Showing the first 48 staged inputs. Review the full collection on desktop.' : intakeError || (batchSelected ? 'Batch images are individual jobs.' : '') },
+    edit: (field, value) => {
+      if (field === 'prompt' && !photogrammetrySelected) setPrompt(String(value));
+      else if (field === 'view_mode') handleSelectViewMode(String(value));
+      else if (field === 'batch_mode') { if (value) selectTool('batch'); else onClearBatch?.(); }
+      else if (field === 'photogrammetry_mode') { if (value) selectTool('photogrammetry'); else onClearPhotogrammetry?.(); }
+      else if (field === 'model' && (legacyGeneration || cookieCutterSelected) && companionModels.some(model => model.id === value)) {
+        if (photogrammetrySelected) handleSelectMultiViewModel(String(value)); else handleSelectModel(String(value));
+      } else throw new Error('Choose an available desktop option.');
+    },
+    act: async action => {
+      if (action.startsWith('remove:')) {
+        setStagedPreviews([]); setSelectedImageIndices([]);
+        setStagedFiles(current => current.filter(file => companionWorkspace.fileId(file) !== action.slice(7)));
+      } else if (action === 'continue') { if (stagedFiles.length) await handleContinueImages(); else await handleSubmitPrompt(); }
+      else throw new Error('This action is unavailable.');
+    },
+  });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmitPrompt();
-    } else if (e.key === 'Tab' && !prompt.trim() && !batchSelected) {
+    } else if (e.key === 'Tab' && !prompt.trim() && !selectedTool) {
       e.preventDefault();
       setPrompt(PROMPT_IDEAS[ideaIndex]);
     }
@@ -593,7 +797,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
     }
   }, []);
 
-  const hasText = prompt.trim().length > 0;
+  const hasText = !photogrammetrySelected && prompt.trim().length > 0;
   const hasStagedImages = stagedFiles.length > 0;
   const hasImageIntake = hasStagedImages;
   const hasAction = hasText || hasStagedImages || isGeneratingConcept;
@@ -601,6 +805,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
   return (
     <div
       ref={containerRef}
+      data-genie-omnibox
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       onDragEnter={handleLibraryDragOver}
@@ -658,6 +863,28 @@ export const DropZone: React.FC<DropZoneProps> = ({
         onChange={handleManualFileSelect}
       />
 
+      {/* Folder intake uses the same staging and tool choice as drop/paste. */}
+      <input
+        ref={node => {
+          folderInputRef.current = node;
+          node?.setAttribute('webkitdirectory', '');
+          node?.setAttribute('directory', '');
+        }}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp"
+        multiple
+        style={{ display: 'none' }}
+        onChange={e => {
+          const raw = Array.from(e.target.files || []);
+          e.target.value = '';
+          const chosen = raw.filter(file => /\.(png|jpe?g|webp)$/i.test(file.name));
+          if (chosen.length > 0) {
+            if (!selectedTool) setUnassignedFolder(true);
+            void stageImages(chosen);
+          }
+        }}
+      />
+
       {/* App title: starts dead-center during intro and glides up with fluid motion */}
       <motion.div
         initial={isIntro ? { y: 115 } : { y: 0 }}
@@ -695,6 +922,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
       {/* ── Modern Omnibox ── */}
       <motion.div
         {...(getRootProps() as any)}
+        data-genie-document-drop-target
         onDragEnterCapture={handleLibraryDragOver}
         onDragOverCapture={handleLibraryDragOver}
         onDragLeaveCapture={event => {
@@ -870,11 +1098,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
 
         {hasImageIntake && (
           <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2, position: 'relative', zIndex: 2 }}>
-              {stagedFiles.map((file, index) => {
+              {stagedFiles.slice(0, 48).map((file, index) => {
                 const isSelected = selectedImageIndices.includes(index);
                 return (
                   <div
-                    key={`${file.name}-${file.size}-${file.lastModified}`}
+                    key={`${file.webkitRelativePath || file.name}-${file.size}-${file.lastModified}`}
                     onClick={() => {
                       setSelectedImageIndices(prev =>
                         prev.includes(index) ? prev.filter(i => i !== index) : [...prev, index]
@@ -928,13 +1156,16 @@ export const DropZone: React.FC<DropZoneProps> = ({
               })}
           </div>
         )}
+        {batchSelected && stagedFiles.length > 0 && <div style={{ fontSize: 11, color: 'var(--text-muted)', margin: '7px 0 12px' }}>{stagedFiles.length.toLocaleString()} images staged{stagedFiles.length > 48 ? ' · showing the first 48' : ''} · Press Enter or click the arrow to review</div>}
 
         {/* Textarea Input Area - Vertically Centered */}
         <div style={{ flex: 1, display: hasImageIntake ? 'none' : 'flex', flexDirection: 'column', justifyContent: 'center', minHeight: 48 }}>
           <div style={{ position: 'relative', width: '100%' }}>
             <textarea
               ref={textareaRef}
-              value={prompt}
+              value={photogrammetrySelected ? '' : prompt}
+              aria-label={photogrammetrySelected ? 'Advanced photogrammetry photos' : 'Describe your idea'}
+              readOnly={photogrammetrySelected}
               onChange={e => setPrompt(e.target.value)}
               onFocus={() => setIsFocused(true)}
               onBlur={() => setIsFocused(false)}
@@ -942,12 +1173,16 @@ export const DropZone: React.FC<DropZoneProps> = ({
               disabled={isGeneratingConcept}
               placeholder={
                 isGeneratingConcept
-                  ? "Synthesizing isolated 2D concept with diffusion…"
+                  ? "Synthesizing isolated 2D concept with diffusion"
+                  : cookieCutterSelected
+                  ? 'Drop an image or describe your cookie cutter'
                   : batchSelected
-                  ? "One picture, one model.\nChoose images or a folder in Batch processing…"
+                  ? 'Drop images or describe the models you want to create'
+                  : photogrammetrySelected
+                  ? 'Drop photos of the same object from different angles'
                   : isFocused
                   ? ""
-                  : "Drop a photo or type a prompt to create a 3D mesh…"
+                  : "Drop an image or describe your 3D model"
               }
               rows={2}
               style={{
@@ -960,6 +1195,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                 fontFamily: 'inherit',
                 fontSize: 15,
                 lineHeight: 1.45,
+                minHeight: 44,
                 resize: 'none',
                 padding: 0,
                 margin: 0,
@@ -970,7 +1206,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
             />
 
             {/* Typewriter Animated Suggestion with Tab Key Badge */}
-            {!batchSelected && isFocused && !hasText && !isGeneratingConcept && (
+            {!selectedTool && isFocused && !hasText && !isGeneratingConcept && (
               <div
                 style={{
                   position: 'absolute',
@@ -1030,6 +1266,8 @@ export const DropZone: React.FC<DropZoneProps> = ({
                 )}
               </div>
             )}
+
+
           </div>
         </div>
 
@@ -1038,80 +1276,113 @@ export const DropZone: React.FC<DropZoneProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
           marginTop: 'auto',
           position: 'relative',
           zIndex: 50, // Higher than the SVG gradient border (zIndex: 15) so tooltips render completely on top
         }}>
           {/* Shared appearance and motion keep the composer actions consistent. */}
-          <div ref={addMenuRef} style={{ display: 'flex', alignItems: 'center', gap: 4, position: 'relative' }}>
+          <div ref={addMenuRef} style={{ display: 'flex', alignItems: 'center', gap: 4, position: 'relative', minWidth: 0, maxWidth: '100%' }}>
             {(['add', 'plug'] as const).map(action => {
-              const isOpen = activeActionMenu === action;
-              const isBatchPill = action === 'plug' && batchSelected;
-              const label = action === 'add' ? 'Add images' : 'Connections';
-              const options: { label: string; multiple?: boolean; phone?: boolean; batch?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = action === 'add'
+              const isBatchPromptChoice = action === 'plug' && activeActionMenu === 'batch-prompt';
+              const isOpen = activeActionMenu === action || isBatchPromptChoice;
+              const isToolPill = action === 'plug' && Boolean(selectedTool);
+              const selectedToolLabel = cookieCutterSelected ? 'Cookie cutter' : photogrammetrySelected ? 'Advanced photogrammetry' : 'Batch processing';
+              const label = action === 'add' ? 'Add images' : isBatchPromptChoice ? 'Batch prompt options' : 'Tools';
+              const options: { label: string; description?: string; promptMode?: 'randomized' | 'custom'; multiple?: boolean; folder?: boolean; phone?: boolean; editor?: boolean; batch?: boolean; cutter?: boolean; photo?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = isBatchPromptChoice
+                ? [
+                    { label: 'Auto', description: 'Create a varied list from your idea', promptMode: 'randomized', icon: 'layers' },
+                    { label: 'Manual', description: 'Write or edit every prompt yourself', promptMode: 'custom', icon: 'layers' },
+                  ]
+                : action === 'add'
                 ? [
                     { label: 'Pick an image', multiple: false, icon: 'image' },
+                    ...(!cookieCutterSelected ? [
+                      { label: 'Pick multiple images', multiple: true, icon: 'images' as const },
+                      { label: 'Choose a folder', folder: true, icon: 'images' as const },
+                    ] : []),
+                    ...(cookieCutterSelected && onOpenCookieCutter ? [{ label: 'Open editor', editor: true, icon: 'cutter' as const }] : []),
                     { label: 'Send from phone', phone: true, icon: 'phone' },
                   ]
                 : [
-                    { label: 'Batch processing', batch: true, icon: 'batch' },
-                    { label: 'Multiple image generation', multiple: true, icon: 'images' },
-                    { label: 'Placeholder 3', icon: 'layers' },
+                    { label: 'Batch processing', description: needsToolChoice ? 'Separate models from independent images' : undefined, batch: true, icon: 'batch' },
+                    { label: 'Advanced photogrammetry', description: needsToolChoice ? `One object from multiple angles · up to ${MAX_IMAGES} photos` : undefined, photo: true, icon: 'images' },
+                    ...(onOpenCookieCutter && !needsToolChoice ? [{ label: 'Cookie cutter', cutter: true, icon: 'cutter' as const }] : []),
                   ];
               return (
                 <div key={action} style={{
                   position: 'relative',
                   display: 'flex',
                   alignItems: 'center',
-                  flexShrink: 0,
+                  flexShrink: isToolPill ? 1 : 0,
+                  minWidth: 0,
+                  maxWidth: isToolPill ? 'calc(100% - 40px)' : undefined,
                   borderRadius: 999,
-                  background: isBatchPill ? 'rgba(59, 130, 246, 0.12)' : undefined,
-                  boxShadow: isBatchPill ? 'inset 0 0 0 1px rgba(96, 165, 250, 0.35)' : undefined,
+                  background: isToolPill ? 'rgba(59, 130, 246, 0.12)' : undefined,
+                  boxShadow: isToolPill ? 'inset 0 0 0 1px rgba(96, 165, 250, 0.35)' : undefined,
                 }}>
                   {isOpen && (
                     <div
                       role="menu"
                       aria-label={label}
+                      onKeyDown={event => {
+                        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                        event.preventDefault();
+                        const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled)'));
+                        const current = items.indexOf(document.activeElement as HTMLButtonElement);
+                        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : event.key === 'ArrowDown' ? (current + 1) % items.length : (current - 1 + items.length) % items.length;
+                        items[next]?.focus();
+                      }}
+                      className={`popup-glass-surface omnibox-popup${isBatchPromptChoice || (action === 'plug' && needsToolChoice) ? ' omnibox-tool-choice' : ''}`}
                       style={{
                         position: 'absolute',
-                        left: 0,
+                        left: isBatchPromptChoice ? -40 : 0,
                         bottom: 44,
-                        minWidth: 210,
-                        padding: 4,
-                        borderRadius: 8,
-                        background: 'var(--popup-glass-background)',
-                        backdropFilter: 'var(--popup-glass-filter)',
-                        WebkitBackdropFilter: 'var(--popup-glass-filter)',
-                        border: 'var(--popup-glass-border)',
-                        boxShadow: 'var(--popup-glass-shadow)',
+                        minWidth: `min(${action === 'add' ? 232 : needsToolChoice || isBatchPromptChoice ? 300 : 272}px, calc(100vw - 96px))`,
+                        maxWidth: 'calc(100vw - 96px)',
+                        padding: 6,
+                        borderRadius: 16,
                         zIndex: 1000,
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 2,
                       }}
                     >
-                      {options.map((option) => (
+                      {isBatchPromptChoice && <div className="omnibox-tool-choice-heading">
+                        <strong>What would you like to do next?</strong>
+                        <span>Choose how to build your batch prompts</span>
+                      </div>}
+                      {action === 'plug' && needsToolChoice && <div className="omnibox-tool-choice-heading" role="status">
+                        <strong>Choose a tool for your images</strong>
+                        <span>{stagedFiles.length.toLocaleString()} images ready · choose how to use them</span>
+                      </div>}
+                      {options.map((option) => {
+                        const optionSelected = option.promptMode ? batchPromptMode === option.promptMode : Boolean((option.batch && batchSelected) || (option.cutter && cookieCutterSelected) || (option.photo && photogrammetrySelected));
+                        return (
                         <button
                           key={option.label}
                           type="button"
-                          role={option.batch ? 'menuitemcheckbox' : 'menuitem'}
-                          aria-checked={option.batch ? batchSelected : undefined}
+                          role={option.promptMode ? 'menuitemradio' : option.batch || option.cutter || option.photo ? 'menuitemcheckbox' : 'menuitem'}
+                          aria-checked={option.promptMode || option.cutter || option.batch || option.photo ? optionSelected : undefined}
+                          disabled={pendingIntake > 0 || isGeneratingConcept || (option.photo && singleStagedFiles.length > MAX_IMAGES)}
+                          className="omnibox-popup-row"
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: 9,
+                            gap: 11,
                             width: '100%',
-                            height: 32,
-                            padding: '0 12px',
-                            background: option.batch && batchSelected ? 'rgba(59, 130, 246, 0.12)' : 'transparent',
+                            minHeight: 44,
+                            padding: '6px 10px',
+                            background: optionSelected ? 'rgba(59, 130, 246, 0.12)' : 'transparent',
                             border: 'none',
-                            borderRadius: 5,
+                            borderRadius: 11,
                             color: 'var(--text-primary)',
-                            fontSize: 13,
+                            fontSize: 14,
                             fontWeight: 500,
                             cursor: 'pointer',
                             textAlign: 'left',
-                            whiteSpace: 'nowrap',
+                            whiteSpace: 'normal',
                             outline: 'none',
                             transition: 'background 0.12s ease, color 0.12s ease',
                             boxSizing: 'border-box',
@@ -1121,82 +1392,109 @@ export const DropZone: React.FC<DropZoneProps> = ({
                             e.currentTarget.style.color = '#FFFFFF';
                           }}
                           onMouseLeave={(e) => {
-                            e.currentTarget.style.background = option.batch && batchSelected ? 'rgba(59, 130, 246, 0.12)' : 'transparent';
+                            e.currentTarget.style.background = optionSelected ? 'rgba(59, 130, 246, 0.12)' : 'transparent';
                             e.currentTarget.style.color = 'var(--text-primary)';
                           }}
                           onClick={() => {
-                            setActiveActionMenu(null);
-                            if (option.batch) {
-                              // The menu item unmounts; give the dialog a lasting focus return target.
-                              connectionsButtonRef.current?.focus();
-                              onOpenBatch?.();
+                            if (option.promptMode) {
+                              setBatchPromptMode(option.promptMode);
+                              if (option.promptMode === 'custom') {
+                                if (customPrompts.source !== prompt) setCustomPrompts({ source: prompt, prompts: prompt.split(/\r?\n/).map(line => line.trim()).filter(Boolean) });
+                                setActiveActionMenu(null);
+                                setCustomPromptsOpen(true);
+                              } else {
+                                setActiveActionMenu(null);
+                                const count = autoBatchIterations(prompt);
+                                if (count !== null && validAutoBatchIterations(String(count)) !== null) {
+                                  openAutoPrompts(count);
+                                } else if (autoDraft?.source === prompt && autoDraft.plan) {
+                                  openAutoPrompts(autoDraft.count);
+                                } else {
+                                  if (iterationsDraft.source !== prompt) setIterationsDraft({ source: prompt, value: count === null ? '' : String(count) });
+                                  setIterationsOpen(true);
+                                }
+                              }
                               return;
                             }
+                            setActiveActionMenu(null);
+                            if (option.cutter || option.batch || option.photo) { selectTool(option.cutter ? 'cutter' : option.batch ? 'batch' : 'photogrammetry'); return; }
                             if (action === 'plug' && option.multiple === undefined) return;
                             if (option.phone) {
                               phonePanelRef.current?.open();
+                            } else if (option.editor) {
+                              onOpenCookieCutter?.();
+                            } else if (option.folder) {
+                              folderInputRef.current?.click();
                             } else if (fileInputRef.current) {
                               fileInputRef.current.multiple = Boolean(option.multiple);
                               fileInputRef.current.click();
                             }
                           }}
                         >
-                          <ConnectionIcon variant={option.icon} />
-                          {option.label}
-                          {option.batch && batchSelected && <span aria-hidden="true" style={{ marginLeft: 'auto', paddingLeft: 16, color: '#93C5FD' }}>✓</span>}
+                          <span className="omnibox-popup-icon" aria-hidden="true">{option.promptMode ?
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              {option.promptMode === 'randomized' ? <><path d="m17 3 4 4-4 4M3 17h3c5 0 7-10 12-10h3M17 13l4 4-4 4M3 7h3c1.5 0 2.8.9 4 2.3M14 14.7c1.2 1.4 2.5 2.3 4 2.3h3" /></> : <><path d="m14 5 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z" /><path d="M12 20h8" /></>}
+                            </svg> : <ConnectionIcon variant={option.icon} />}</span>
+                          <span className="omnibox-tool-option-text"><span>{option.label}</span>{option.description && <small>{option.description}</small>}</span>
+                          {optionSelected && <span aria-hidden="true" style={{ marginLeft: 'auto', paddingLeft: 16, color: '#93C5FD' }}>✓</span>}
                         </button>
-                      ))}
+                      );})}
                     </div>
                   )}
                   <button
                     ref={action === 'plug' ? connectionsButtonRef : undefined}
                     type="button"
-                    aria-label={isBatchPill ? 'Open Batch processing' : label}
-                    aria-haspopup={isBatchPill ? 'dialog' : 'menu'}
-                    aria-expanded={isBatchPill ? undefined : isOpen}
+                    className="omnibox-action-trigger"
+                    disabled={pendingIntake > 0 || isGeneratingConcept}
+                    aria-label={isToolPill ? selectedToolLabel : label}
+                    aria-haspopup="menu"
+                    aria-expanded={isOpen}
                     onClick={() => {
-                      if (isBatchPill) {
-                        setActiveActionMenu(null);
-                        onOpenBatch?.();
-                      } else {
-                        setActiveActionMenu(previous => previous === action ? null : action);
-                      }
+                      setActiveActionMenu(previous => previous === action ? null : action);
                     }}
-                    data-tooltip={isBatchPill ? 'Open Batch processing' : action === 'add' ? 'Choose image' : 'Connections'}
+                    onKeyDown={event => {
+                      if (event.key !== 'ArrowDown') return;
+                      event.preventDefault();
+                      setActiveActionMenu(action);
+                      requestAnimationFrame(() => addMenuRef.current?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled)')?.focus());
+                    }}
+                    data-tooltip={isToolPill ? selectedToolLabel : action === 'add' ? 'Choose image' : 'Tools'}
                     data-tooltip-align="left"
                     style={{
                       position: 'relative',
                       zIndex: 60,
-                      width: isBatchPill ? 'auto' : 36,
+                      width: isToolPill ? 'auto' : 36,
+                      minWidth: 0,
                       height: 36,
-                      borderRadius: isBatchPill ? 0 : '50%',
-                      background: !isBatchPill && isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
-                      border: isBatchPill ? 'none' : `1px solid ${isOpen ? 'rgba(148, 163, 184, 0.28)' : 'transparent'}`,
+                      borderRadius: isToolPill ? 0 : '50%',
+                      background: !isToolPill && isOpen ? 'rgba(100, 116, 139, 0.25)' : 'transparent',
+                      border: isToolPill ? 'none' : `1px solid ${isOpen ? 'rgba(148, 163, 184, 0.28)' : 'transparent'}`,
                       outline: 'none',
-                      boxShadow: !isBatchPill && isOpen ? '0 0 10px rgba(59, 130, 246, 0.15)' : 'none',
-                      color: isOpen || isBatchPill ? '#93C5FD' : 'var(--text-muted)',
+                      boxShadow: !isToolPill && isOpen ? '0 0 10px rgba(59, 130, 246, 0.15)' : 'none',
+                      color: isOpen || isToolPill ? '#93C5FD' : 'var(--text-muted)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       cursor: 'pointer',
-                      transition: isBatchPill ? 'none' : 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                      transform: isBatchPill ? 'none' : undefined,
-                      padding: isBatchPill ? '0 5px 0 10px' : 0,
+                      // Border/shape changes must be immediate when clearing a tool pill.
+                      transition: isToolPill ? 'none' : 'background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                      transform: isToolPill ? 'none' : undefined,
+                      padding: isToolPill ? '0 5px 0 10px' : 0,
                       gap: 7,
                       whiteSpace: 'nowrap',
                       fontSize: 13,
                       fontWeight: 500,
                     }}
-                    onMouseEnter={isBatchPill ? undefined : e => {
+                    onMouseEnter={isToolPill ? undefined : e => {
                       e.currentTarget.style.color = '#93C5FD';
                       e.currentTarget.style.background = 'rgba(100, 116, 139, 0.22)';
                       e.currentTarget.style.borderColor = 'rgba(148, 163, 184, 0.28)';
                       e.currentTarget.style.boxShadow = '0 0 10px rgba(59, 130, 246, 0.15)';
                       e.currentTarget.style.transform = 'scale(1.05)';
                     }}
-                    onMouseLeave={isBatchPill ? undefined : e => {
+                    onMouseLeave={isToolPill ? undefined : e => {
                       if (!isOpen) {
-                        e.currentTarget.style.color = isBatchPill ? '#93C5FD' : 'var(--text-muted)';
+                        e.currentTarget.style.color = isToolPill ? '#93C5FD' : 'var(--text-muted)';
                         e.currentTarget.style.background = 'transparent';
                         e.currentTarget.style.borderColor = 'transparent';
                         e.currentTarget.style.boxShadow = 'none';
@@ -1209,22 +1507,24 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         <line x1="12" y1="5" x2="12" y2="19" />
                         <line x1="5" y1="12" x2="19" y2="12" />
                       </svg>
-                    ) : isBatchPill ? <ConnectionIcon variant="batch" /> : (
+                    ) : isToolPill ? <ConnectionIcon variant={cookieCutterSelected ? 'cutter' : photogrammetrySelected ? 'images' : 'batch'} /> : (
                       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4" />
                       </svg>
                     )}
-                    {isBatchPill && <span>Batch processing</span>}
+                    {isToolPill && <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{selectedToolLabel}</span>}
                   </button>
-                  {isBatchPill && (
+                  {isToolPill && (
                     <button
-                      key="batch-clear-selection"
+                      key="tool-clear-selection"
                       type="button"
-                      aria-label="Clear Batch processing selection"
+                      className="omnibox-tool-clear"
+                      disabled={pendingIntake > 0 || isGeneratingConcept}
+                      aria-label={`Clear ${selectedToolLabel} selection`}
                       onClick={() => {
                         setActiveActionMenu(null);
                         connectionsButtonRef.current?.focus();
-                        onClearBatch?.();
+                        if (cookieCutterSelected) onClearCookieCutter?.(); else if (photogrammetrySelected) onClearPhotogrammetry?.(); else onClearBatch?.();
                       }}
                       style={{
                         height: 36,
@@ -1250,23 +1550,38 @@ export const DropZone: React.FC<DropZoneProps> = ({
           </div>
 
           {/* Right: Consolidated Model Selector (with Instructions > View) + Circular CTA button */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative', zIndex: 60 }}>
-            <ModelPicker
-              intakeMode={stagedFiles.length >= 2 ? 'multi' : 'single'}
-              selectedModelId={stagedFiles.length >= 2 ? multiViewModelId : selectedModelId}
-              onSelectModel={stagedFiles.length >= 2 ? handleSelectMultiViewModel : handleSelectModel}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative', zIndex: 60, marginLeft: 'auto' }}>
+            {(!cookieCutterSelected || !hasImageIntake) && <ModelPicker
+              onAvailableModels={updateCompanionModels}
+              intakeMode={cookieCutterSelected ? 'cutter' : photogrammetrySelected ? 'multi' : 'single'}
+              selectedModelId={photogrammetrySelected ? multiViewModelId : selectedModelId}
+              onSelectModel={photogrammetrySelected ? handleSelectMultiViewModel : handleSelectModel}
               viewMode={viewMode}
               onSelectViewMode={handleSelectViewMode}
               disabled={isGeneratingConcept}
-            />
+            />}
 
             <button
+              ref={proceedRef}
               type="button"
               onClick={hasImageIntake ? handleContinueImages : handleSubmitPrompt}
-              disabled={!hasAction || isGeneratingConcept || pendingIntake > 0}
+              aria-label={needsToolChoice ? 'Choose a tool to continue' : photogrammetrySelected ? 'Continue to Advanced photogrammetry' : cookieCutterSelected ? hasImageIntake ? 'Create cookie cutter from image' : 'Generate cookie cutter from prompt' : batchSelected ? hasImageIntake ? 'Proceed to batch review' : 'Choose batch prompt options' : undefined}
+              aria-haspopup={batchSelected && !hasImageIntake ? 'menu' : undefined}
+              aria-expanded={batchSelected && !hasImageIntake ? activeActionMenu === 'batch-prompt' : undefined}
+              disabled={!hasAction || isGeneratingConcept || pendingIntake > 0 || (photogrammetrySelected && stagedFiles.length < 2)}
               data-tooltip={
                 isGeneratingConcept
                   ? "Generating concept…"
+                  : needsToolChoice
+                  ? 'Choose a tool for these images'
+                  : photogrammetrySelected
+                  ? stagedFiles.length < 2 ? 'Add at least two photos of the same object' : 'Continue to photo review (Enter)'
+                  : cookieCutterSelected
+                  ? hasImageIntake ? 'Create cookie cutter (Enter)' : 'Generate cutter image (Enter)'
+                  : batchSelected && hasImageIntake
+                  ? 'Proceed to subject review (Enter)'
+                  : batchSelected
+                  ? 'Choose batch prompt options (Enter)'
                   : stagedFiles.length === 1
                   ? "Continue with standard Hunyuan"
                   : stagedFiles.length > 1
@@ -1336,6 +1651,36 @@ export const DropZone: React.FC<DropZoneProps> = ({
           onImagesReceived={stageImages}
         />
       </div>
+      {iterationsOpen && <BatchIterationsDialog value={iterationsDraft.value}
+        onChange={value => setIterationsDraft({ source: prompt, value })}
+        onProceed={count => {
+          openAutoPrompts(count);
+        }}
+        onClose={() => {
+          setIterationsOpen(false);
+          requestAnimationFrame(() => proceedRef.current?.focus());
+        }} />}
+      {autoPromptsOpen && autoDraft && <AutoBatchPromptEditor draft={autoDraft}
+        onChange={update => setAutoDraft(current => current ? update(current) : current)}
+        onProceed={prompts => {
+          onCustomBatchPromptsSubmit?.(prompts);
+          setAutoPromptsOpen(false);
+        }}
+        onClose={() => {
+          setAutoPromptsOpen(false);
+          requestAnimationFrame(() => proceedRef.current?.focus());
+        }} />}
+      {customPromptsOpen && <BatchPromptEditor prompts={customPrompts.prompts}
+        onChange={prompts => setCustomPrompts(current => ({ ...current, prompts }))}
+        onProceed={prompts => {
+          onCustomBatchPromptsSubmit?.(prompts);
+          setCustomPromptsOpen(false);
+        }}
+        onClose={() => {
+          setCustomPromptsOpen(false);
+          requestAnimationFrame(() => proceedRef.current?.focus());
+        }} />}
+
       {pasteMenu && (
         <div
           role="menu"

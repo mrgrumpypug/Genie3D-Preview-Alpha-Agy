@@ -1,3 +1,5 @@
+import { companionWorkspace, workspaceHistory } from '../features/phone/workspaceDesktop';
+import { useCompanionWorkspace } from '../features/phone/useCompanionWorkspace';
 import { ViewportZoomControl } from './ViewportZoomControl';
 import { GenerationSettingsControls } from './GenerationSettingsControls';
 import { useGenerationSettings } from './useGenerationSettings';
@@ -5,12 +7,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion';
 import { useDevStore } from '../store/useDevStore';
 import { useProjectStore } from '../store/useProjectStore';
+import { generationQueue, projectSessions } from '../features/projects/projectSessions';
+import { QueuedGenerationCancelled } from '../features/projects/generationQueue';
+import { runProjectNavigation, useProjectExplorer, useProjectNavigationGuard } from '../store/useProjectExplorer';
+import { ProjectExplorerToggle } from './ProjectExplorer';
 import { useTieredSegmentation } from '../features/segmentation/useTieredSegmentation';
 import { InteractiveBoundingBox } from '../features/segmentation/InteractiveBoundingBox';
 import { useToolStore } from '../store/useToolStore';
 import { ToolRail, ToolOptionsBar } from './ToolRail';
 import { GenerationHistoryRail, type HistoryPreview } from './GenerationHistoryRail';
 import { ReferenceGenerationVisualizer } from './ReferenceGenerationVisualizer';
+import { useReferenceProgress } from './useReferenceProgress';
 import { ModelPicker } from './ModelPicker';
 import { postReferenceGeneration } from './referenceGenerationRequest';
 import { LassoIcon, SmartBrushIcon, BrushAddIcon, EraserIcon, SparklesIcon, PlusIcon, MinusIcon, XIcon } from './icons/ToolIcons';
@@ -168,16 +175,14 @@ interface SegmentViewProps {
   prompt?: string;
   modelId?: string;
   isGeneratingConcept?: boolean;
-  onConfirm: (segmentedBlob: Blob, generateTexture: boolean, params: { steps: number; guidance: number; octree_res: number; bas_relief: boolean; bas_relief_scale: number; enhancement_mode: string; integration_method: string; wk_lambda: number; wk_mu: number; mesh_upscale: boolean; mesh_upscale_level: number; auto_displacement: boolean; cadfit?: boolean; model_version?: string }) => void | Promise<void>;
-  onBack?: () => void;
-  onForward?: () => void;
+  referenceProgressId?: string;
+  onConfirm: (segmentedBlob: Blob, generateTexture: boolean, params: { steps: number; guidance: number; octree_res: number; bas_relief: boolean; bas_relief_scale: number; enhancement_mode: string; integration_method: string; wk_lambda: number; wk_mu: number; mesh_upscale: boolean; mesh_upscale_level: number; auto_displacement: boolean; cadfit?: boolean; advanced_pbr?: boolean; semantic_materials?: boolean; model_version?: string }) => void | Promise<void>;
 }
 
 type ToolMode = 'smart-brush' | 'brush-add' | 'brush-remove' | 'lasso';
 
-export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGeneratingConcept = false, onConfirm, onBack: _onBack, onForward }) => {
-  const { conceptIterations, meshVersions, activeConceptId, setActiveConceptId, updateConceptMask } = useProjectStore();
-  const hasMesh = meshVersions.length > 0;
+export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGeneratingConcept = false, referenceProgressId, onConfirm }) => {
+  const { conceptIterations, activeConceptId, setActiveConceptId, updateConceptMask } = useProjectStore();
   const activeConcept = conceptIterations.find(c => c.id === activeConceptId);
   const imageUrl = activeConcept?.url || '';
   const isConceptLoading = Boolean(isGeneratingConcept || (!imageUrl && !activeConcept?.blob));
@@ -200,7 +205,10 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
 
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [selectedRailId, setSelectedRailId] = useState<string | null>(null);
-  const [rerollProgress, setRerollProgress] = useState(0);
+  const [rerollProgressId, setRerollProgressId] = useState<string>();
+  const referenceProgress = useReferenceProgress(API,
+    isRegenerating ? rerollProgressId : isGeneratingConcept ? referenceProgressId : undefined);
+  const rerollProgress = referenceProgress.percent ?? undefined;
 
   const effectiveSelectedId = selectedRailId ?? activeConceptId;
   const isDraftingSelected = Boolean(isConceptLoading || (isRegenerating && effectiveSelectedId === 'pending-reroll'));
@@ -243,30 +251,19 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
   }, [rerollPickerOpen]);
 
   const handleSelectThumbnail = useCallback((id: string) => {
-    setSelectedRailId(id);
-    if (id !== 'pending-reroll') {
-      setActiveConceptId(id);
-    }
+    if (id === 'pending-reroll') { setSelectedRailId(id); return; }
+    void runProjectNavigation(() => { setSelectedRailId(id); setActiveConceptId(id); }).then(success => {
+      if (!success) setRerollError(useProjectExplorer.getState().error);
+    });
   }, [setActiveConceptId]);
 
   useEffect(() => {
     if (!isRegenerating) {
-      setRerollProgress(0);
       setSelectedRailId(null);
       return;
     }
     setSelectedRailId('pending-reroll');
-    setRerollProgress(4);
-    const startTime = Date.now();
-    const targetDurationMs = 12000;
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const progressFraction = elapsed / targetDurationMs;
-      const simulated = Math.min(95, Math.round((1 - Math.exp(-2.2 * progressFraction)) * 97));
-      setRerollProgress(prev => Math.max(prev, simulated));
-    }, 100);
-    return () => clearInterval(interval);
-  }, [isRegenerating]);
+  }, [isRegenerating, activeConceptId]);
 
   const railArtifacts = useMemo((): HistoryPreview[] => {
     const items: HistoryPreview[] = conceptIterations.map((concept, index) => ({
@@ -326,15 +323,42 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
 
   // ── Mask Snapshot History for Undo/Redo ─────────────────────
   const maskHistoryRef = useRef<ImageData[]>([]);
+  const maskPixelsRef = useRef<{ id: string | null; width: number; height: number; pixels: Uint8ClampedArray } | null>(null);
+  const maskWriteRef = useRef(0);
+  const maskReadyRef = useRef(false);
+  const pendingMaskRef = useRef<Promise<void>>(Promise.resolve());
+  const preserveMask = useCallback((edited: boolean) => {
+    const canvas = maskCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || !activeConceptId || !canvas.width || !canvas.height || !maskReadyRef.current) return pendingMaskRef.current;
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const previous = maskPixelsRef.current;
+    let changed = !previous || previous.id !== activeConceptId || previous.width !== canvas.width || previous.height !== canvas.height;
+    if (!changed && previous) for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] !== previous.pixels[i]) { changed = true; break; }
+    }
+    if (!changed) return pendingMaskRef.current;
+    maskPixelsRef.current = { id: activeConceptId, width: canvas.width, height: canvas.height, pixels };
+    if (edited) useProjectStore.getState().incrementRevision();
+    const write = ++maskWriteRef.current;
+    const sourceId = activeConceptId;
+    pendingMaskRef.current = new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png')).then(blob => {
+      if (write !== maskWriteRef.current) return;
+      if (!blob) { maskPixelsRef.current = null; throw new Error('The current mask could not be preserved.'); }
+      updateConceptMask(sourceId, blob, URL.createObjectURL(blob), undefined, false);
+    });
+    return pendingMaskRef.current;
+  }, [activeConceptId, updateConceptMask]);
   const maskHistoryIndexRef = useRef<number>(-1);
   const [canUndoMask, setCanUndoMask] = useState(false);
   const [canRedoMask, setCanRedoMask] = useState(false);
 
-  const pushMaskSnapshot = useCallback(() => {
+  const pushMaskSnapshot = useCallback((edited = true) => {
     const mc = maskCanvasRef.current;
     if (!mc || mc.width === 0 || mc.height === 0) return;
     const ctx = mc.getContext('2d');
     if (!ctx) return;
+    maskReadyRef.current = true;
     try {
       const data = ctx.getImageData(0, 0, mc.width, mc.height);
       const nextStack = maskHistoryRef.current.slice(0, maskHistoryIndexRef.current + 1);
@@ -346,10 +370,11 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       maskHistoryIndexRef.current = nextStack.length - 1;
       setCanUndoMask(maskHistoryIndexRef.current > 0);
       setCanRedoMask(false);
+      void preserveMask(edited).catch(error => setRerollError(String(error)));
     } catch {
       // ignore
     }
-  }, []);
+  }, [preserveMask]);
 
   const undoMask = useCallback(() => {
     if (maskHistoryIndexRef.current <= 0) return;
@@ -363,9 +388,10 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
         drawCompositeRef.current?.();
         setCanUndoMask(maskHistoryIndexRef.current > 0);
         setCanRedoMask(maskHistoryIndexRef.current < maskHistoryRef.current.length - 1);
+        void preserveMask(true).catch(error => setRerollError(String(error)));
       }
     }
-  }, []);
+  }, [preserveMask]);
 
   const redoMask = useCallback(() => {
     if (maskHistoryIndexRef.current >= maskHistoryRef.current.length - 1) return;
@@ -379,9 +405,10 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
         drawCompositeRef.current?.();
         setCanUndoMask(maskHistoryIndexRef.current > 0);
         setCanRedoMask(maskHistoryIndexRef.current < maskHistoryRef.current.length - 1);
+        void preserveMask(true).catch(error => setRerollError(String(error)));
       }
     }
-  }, []);
+  }, [preserveMask]);
 
   // ── Contextual Viewport Toast with Auto-Fade & Hover-Pause ───
   const [toastVisible, setToastVisible] = useState(false);
@@ -429,42 +456,18 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
   }, []);
 
   // ── Mask Ownership & Switching ──────────────────────────────
-  const prevConceptIdRef = useRef<string | null>(activeConceptId);
   const smartRequestRef = useRef(0);
   const tierPaintRef = useRef(0);
-  const navigateWithMask = async (navigate: () => void) => {
-    const canvas = maskCanvasRef.current;
-    const id = useProjectStore.getState().activeConceptId;
-    if (canvas && id) {
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-      if (blob) updateConceptMask(id, blob, URL.createObjectURL(blob));
-    }
-    navigate();
-  };
-  useEffect(() => {
-    if (prevConceptIdRef.current !== activeConceptId) {
-      const pId = prevConceptIdRef.current;
-      
-      // 1) Save current mask to previous concept asynchronously
-      if (pId && maskCanvasRef.current) {
-        const mc = maskCanvasRef.current;
-        // Check if there is actual drawn mask content by checking pixels?
-        // For simplicity, always save.
-        mc.toBlob((blob) => {
-          if (blob) {
-            const url = URL.createObjectURL(blob);
-            updateConceptMask(pId, blob, url);
-          }
-        }, 'image/png');
-      }
+  const tierManualRef = useRef(false);
 
-      prevConceptIdRef.current = activeConceptId;
-    }
-  }, [activeConceptId, activeConcept, updateConceptMask]);
   const [isSegmenting, setIsSegmenting] = useState(false);
   const [segmentDone, setSegmentDone] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
+  useProjectNavigationGuard(async () => {
+    if (isRegenerating || isGeneratingConcept || isSegmenting || isSubmittingRef.current || tieredSeg.isProcessing) throw new Error('Wait for the image operation to finish.');
+    await preserveMask(isPainting.current);
+  }, isRegenerating || isGeneratingConcept || isSegmenting || isSubmitting ? 'Wait for the image operation to finish.' : '');
 
   const [showMultiPrompt, setShowMultiPrompt] = useState(false);
   const [isPromptFading, setIsPromptFading] = useState(false);
@@ -492,7 +495,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
   }, []);
 
   const generationSettings = useGenerationSettings();
-  const { cadfit, generateTexture, modelVersion, hwTier, genSettings, basRelief, setBasRelief, basReliefScale, enhancementMode, integrationMethod, wkLambda, wkMu, meshUpscale, setMeshUpscale, meshUpscaleLevel, autoDisplacement } = generationSettings;
+  const { cadfit, advancedPbr, semanticMaterials, generateTexture, modelVersion, hwTier, genSettings, basRelief, setBasRelief, basReliefScale, enhancementMode, integrationMethod, wkLambda, wkMu, meshUpscale, setMeshUpscale, meshUpscaleLevel, autoDisplacement } = generationSettings;
 
   // Universal scroll tracking and auto-fit helpers
   const [canScrollDown, setCanScrollDown] = useState(false);
@@ -788,6 +791,8 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
             mctx.drawImage(img, 0, 0);
             setSegmentDone(true);
             drawCompositeRef.current?.();
+            maskReadyRef.current = true;
+            if (!tierManualRef.current) pushMaskSnapshot(false);
           }
         };
         img.src = previewUrl;
@@ -801,6 +806,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
         applyMaskFromBase64(rgbaB64, mc, false, () => {
           setSegmentDone(true);
           drawCompositeRef.current?.();
+          pushMaskSnapshot(tierManualRef.current);
         }, () => isCurrent() && paintId === tierPaintRef.current);
       }
     },
@@ -1242,7 +1248,14 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
   const handleRegeneratePrompt = useCallback(async (customPrompt?: string, customModelId?: string, customViewMode?: string) => {
     const targetPrompt = (customPrompt ?? currentPrompt ?? prompt ?? '').trim();
     if (!targetPrompt || isRegenerating || isSegmenting) return;
+    companionWorkspace.assertReviewed();
+    const origin = projectSessions.active();
+    if (origin && origin.status !== 'idle') return;
+    const project = origin?.project ?? useProjectStore;
     setIsRegenerating(true);
+    const progressId = crypto.randomUUID();
+    setRerollProgressId(progressId);
+    if (origin) projectSessions.setWorkspace(origin.id, previous => ({ ...previous, isGeneratingConcept: true, referenceProgressId: progressId }));
     setRerollError(null);
     setSelectedRailId('pending-reroll');
     try {
@@ -1251,14 +1264,18 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       const viewMode = customViewMode || selectedViewMode || localStorage.getItem('genie3d:reconstruction_view_mode') || 'auto';
       const fd = new FormData();
       fd.append('prompt', targetPrompt);
+      fd.append('progress_id', progressId);
       fd.append('model_id', activeModelId);
       fd.append('view_mode', viewMode);
       fd.append('enable_view_optimizer', String(enable3DOpt));
       // Keep a supervised-restart retry deterministic rather than asking the
       // restarted backend to choose a different concept seed.
       fd.append('seed', String(Math.floor(100000 + Math.random() * 999899999)));
+      if (origin) await projectSessions.acquire(origin.id);
+      companionWorkspace.beginSubmission();
       const res = await postReferenceGeneration(API, fd);
       if (!res.ok) {
+        if (res.status >= 400 && res.status < 500) companionWorkspace.confirmSubmission();
         let message = `Re-roll error: ${res.statusText}`;
         try {
           const payload = await res.json();
@@ -1268,6 +1285,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       }
       const data = await res.json();
       if (!data.image_b64) throw new Error('No concept image received');
+      companionWorkspace.confirmSubmission();
 
       const byteChars = atob(data.image_b64);
       const byteNums = new Array(byteChars.length);
@@ -1278,15 +1296,21 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       const blob = new Blob([byteArray], { type: 'image/png' });
       const newUrl = URL.createObjectURL(blob);
 
-      setRerollProgress(100);
-      await new Promise(r => setTimeout(r, 120));
       bgImgRef.current = null;
-      useProjectStore.getState().recordConceptIteration(blob, newUrl, targetPrompt, data.view_plan, 'generated');
+      project.getState().recordConceptIteration(blob, newUrl, targetPrompt, data.view_plan, 'generated');
+      if (origin) projectSessions.setWorkspace(origin.id, previous => ({ ...previous, prompt: targetPrompt, imageUrl: newUrl,
+        imageFile: new File([blob], 'concept.png', { type: 'image/png' }) }));
     } catch (err) {
+      if (err instanceof QueuedGenerationCancelled) return;
+      if (origin) projectSessions.setWorkspace(origin.id, previous => ({ ...previous, error: err instanceof Error ? err.message : String(err) }));
       console.error('Re-roll concept failed:', err);
       setRerollError(err instanceof Error ? err.message : String(err));
       setRerollPickerOpen(true);
     } finally {
+      if (origin) {
+        projectSessions.setWorkspace(origin.id, previous => ({ ...previous, isGeneratingConcept: false }));
+        projectSessions.finish(origin.id);
+      }
       setSelectedRailId(null);
       setIsRegenerating(false);
     }
@@ -1302,10 +1326,19 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
 
 
 
+  const resetToolState = useCallback(() => {
+    isPainting.current = false; lastPos.current = null;
+    smartStrokePointsRef.current = [];
+    lassoPointsRef.current = [];
+    const oc = overlayCanvasRef.current;
+    if (oc) oc.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
+  }, []);
+
   // ── Auto-segment ─────────────────────────────────────────────
   const runAutoSegment = useCallback(async (isInitial = false) => {
     if (!imageFile) return;
     const jobConceptId = activeConceptId;
+    const jobRequest = smartRequestRef.current;
     setIsSegmenting(true); setSegmentDone(false);
     try {
       const bgImg = await loadBgImage();
@@ -1330,7 +1363,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
           setSegmentDone(true);
           drawCompositeRef.current?.();
           setIsSegmenting(false);
-          pushMaskSnapshot();
+          pushMaskSnapshot(!isInitial);
           return;
         }
       }
@@ -1361,6 +1394,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
         const res = await fetch(`${API}/segment_sam2`, { method: 'POST', body: fd });
         if (!res.ok) throw new Error(`API error: ${res.statusText}`);
         const data = await res.json();
+        if (jobRequest !== smartRequestRef.current) return;
         const mc = maskCanvasRef.current;
 
         // If this was the initial pass right after drop AND multiple objects were detected:
@@ -1385,15 +1419,15 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
             applyMaskFromBase64(data.rgba_b64, mc, false, () => {
               setSegmentDone(true);
               drawCompositeRef.current?.();
-              pushMaskSnapshot();
-            });
+              pushMaskSnapshot(!isInitial);
+            }, () => jobRequest === smartRequestRef.current);
           } else if (jobConceptId) {
             const targetCanvas = document.createElement('canvas');
             targetCanvas.width = bgImg.naturalWidth;
             targetCanvas.height = bgImg.naturalHeight;
             applyMaskFromBase64(data.rgba_b64, targetCanvas, false, () => {
               targetCanvas.toBlob((b) => {
-                if (b) updateConceptMask(jobConceptId, b, URL.createObjectURL(b));
+                if (b) updateConceptMask(jobConceptId, b, URL.createObjectURL(b), undefined, !isInitial);
               }, 'image/png');
             });
           }
@@ -1403,12 +1437,13 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       }
     } catch (err) { console.error('Segmentation failed:', err); }
     finally { setIsSegmenting(false); }
-  }, [imageFile, imageUrl, activeConceptId, updateConceptMask]);
+  }, [imageFile, activeConceptId, updateConceptMask, resetToolState, setActiveTool, loadBgImage, pushMaskSnapshot]);
 
   // ── Circle-to-Search Lasso Segmentation ──────────────────────
   const runLassoSegment = useCallback(async (points: { x: number; y: number }[], box: [number, number, number, number]) => {
     if (points.length < 3 || !imageFile) return;
     const jobConceptId = activeConceptId;
+    const jobRequest = smartRequestRef.current;
     setIsSegmenting(true);
     try {
       const {
@@ -1439,6 +1474,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       const res = await fetch(`${API}/segment_sam2`, { method: 'POST', body: fd });
       if (!res.ok) throw new Error(`Lasso API error: ${res.statusText}`);
       const data = await res.json();
+      if (jobRequest !== smartRequestRef.current) return;
       const mc = maskCanvasRef.current;
       if (data.rgba_b64) {
         const op = isCtrlRef.current ? 'subtract' : 'replace';
@@ -1446,7 +1482,8 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
           applyMaskFromBase64(data.rgba_b64, mc, op, () => {
             setSegmentDone(true);
             drawCompositeRef.current?.();
-          });
+            pushMaskSnapshot();
+          }, () => jobRequest === smartRequestRef.current);
         } else if (jobConceptId && activeConcept) {
           const targetCanvas = document.createElement('canvas');
           targetCanvas.width = imgNaturalW || 1024;
@@ -1467,40 +1504,75 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       const oc = overlayCanvasRef.current;
       if (oc) oc.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
     }
-  }, [imageFile, activeConceptId, updateConceptMask, activeConcept, imgNaturalW, imgNaturalH]);
+  }, [imageFile, activeConceptId, updateConceptMask, activeConcept, imgNaturalW, imgNaturalH, pushMaskSnapshot]);
 
   useEffect(() => {
     let cancelled = false;
+    const preparationSession = projectSessions.active();
+    const preparationAbort = new AbortController();
+    let preparationQueued = false;
     smartRequestRef.current++;
+    const loadRequest = smartRequestRef.current;
+    maskReadyRef.current = false;
+    maskWriteRef.current++;
+    tierManualRef.current = false;
+    maskPixelsRef.current = null;
+    pendingMaskRef.current = Promise.resolve();
+    maskHistoryRef.current = []; maskHistoryIndexRef.current = -1;
+    setCanUndoMask(false); setCanRedoMask(false);
     setIsSegmenting(false);
     bgImgRef.current = null;
     setSegmentDone(false);
     dismissPrompt(true);
     if (!imageUrl) return;
     loadBgImage().then(async (bgImg) => {
-      if (cancelled) return;
+      if (cancelled || loadRequest !== smartRequestRef.current) return;
       drawCompositeRef.current?.();
       const canvas = maskCanvasRef.current;
       if (canvas) {
         canvas.width = bgImg.naturalWidth;
         canvas.height = bgImg.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (ctx) maskPixelsRef.current = { id: activeConceptId, width: canvas.width, height: canvas.height,
+          pixels: ctx.getImageData(0, 0, canvas.width, canvas.height).data };
       }
       const savedMask = useProjectStore.getState().conceptIterations.find(c => c.id === activeConceptId)?.maskUrl;
       if (savedMask && canvas) {
         const mask = new Image();
         mask.onload = () => {
-          if (cancelled) return;
-          canvas.getContext('2d')?.drawImage(mask, 0, 0);
+          if (cancelled || loadRequest !== smartRequestRef.current) return;
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(mask, 0, 0);
+          if (ctx) maskPixelsRef.current = { id: activeConceptId, width: canvas.width, height: canvas.height,
+            pixels: ctx.getImageData(0, 0, canvas.width, canvas.height).data };
           setSegmentDone(true);
+          pushMaskSnapshot(false);
         };
         mask.src = savedMask;
-      } else if (enableTieredSegmentation && imageFile) {
-        await tieredSeg.startIngestion(imageFile, bgImg);
       } else {
-        await runAutoSegment(true);
+        const origin = preparationSession;
+        let admitted = false;
+        try {
+          if (origin) {
+            await projectSessions.waitUntilIdle(origin.id, preparationAbort.signal);
+            preparationAbort.signal.throwIfAborted();
+            preparationQueued = true;
+            await projectSessions.acquire(origin.id);
+            preparationQueued = false; admitted = true;
+          }
+          if (cancelled || loadRequest !== smartRequestRef.current) return;
+          if (enableTieredSegmentation && imageFile) await tieredSeg.startIngestion(imageFile, bgImg);
+          else await runAutoSegment(true);
+        } catch (error) {
+          if (!(error instanceof QueuedGenerationCancelled) && !preparationAbort.signal.aborted) throw error;
+        } finally { if (origin && admitted) projectSessions.finish(origin.id); }
       }
     }).catch(error => { if (!cancelled) console.error('Image loading failed:', error); });
-    return () => { cancelled = true; smartRequestRef.current++; tieredSeg.cancel(); };
+    return () => {
+      cancelled = true; preparationAbort.abort();
+      if (preparationQueued && preparationSession) generationQueue.cancel(preparationSession.id);
+      smartRequestRef.current++; tieredSeg.cancel();
+    };
     // Only a changed source starts ingestion; mask and tool edits preserve it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imageUrl, imageFile, activeConceptId, enableTieredSegmentation]);
@@ -1513,14 +1585,6 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
     const rect = canvas.getBoundingClientRect();
     return { x: (e.clientX - rect.left) * (canvas.width / rect.width), y: (e.clientY - rect.top) * (canvas.height / rect.height) };
   };
-
-  const resetToolState = useCallback(() => {
-    isPainting.current = false; lastPos.current = null;
-    smartStrokePointsRef.current = [];
-    lassoPointsRef.current = [];
-    const oc = overlayCanvasRef.current;
-    if (oc) oc.getContext('2d')?.clearRect(0, 0, oc.width, oc.height);
-  }, []);
 
   const handleWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
@@ -1572,6 +1636,8 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
   const startPaint = (e: React.MouseEvent) => {
     const mode = toolModeRef.current;
     if (!mode) return;
+    maskReadyRef.current = true;
+    if (maskHistoryIndexRef.current < 0) pushMaskSnapshot(false);
     tieredSeg.cancel();
     smartRequestRef.current++;
     setIsSegmenting(false);
@@ -1869,8 +1935,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
 
       const blob = await new Promise<Blob | null>((resolve) => exp.toBlob(resolve, 'image/png'));
       if (blob) {
-        const sourceId = useProjectStore.getState().activeConceptId;
-        if (sourceId) useProjectStore.getState().updateConceptMask(sourceId, blob, URL.createObjectURL(blob));
+        await preserveMask(false);
         await onConfirm(blob, generateTexture, {
           steps: genSettings.steps,
           guidance: genSettings.guidance,
@@ -1885,6 +1950,8 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
           mesh_upscale_level: meshUpscaleLevel,
           auto_displacement: autoDisplacement,
           cadfit,
+          advanced_pbr: advancedPbr,
+          semantic_materials: semanticMaterials,
           model_version: modelVersion,
         });
       }
@@ -1894,7 +1961,62 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [segmentDone, imgNaturalW, imgNaturalH, generateTexture, genSettings, basRelief, basReliefScale, enhancementMode, integrationMethod, wkLambda, wkMu, meshUpscale, meshUpscaleLevel, autoDisplacement, cadfit, modelVersion, onConfirm]);
+  }, [segmentDone, imgNaturalW, imgNaturalH, generateTexture, genSettings, basRelief, basReliefScale, enhancementMode, integrationMethod, wkLambda, wkMu, meshUpscale, meshUpscaleLevel, autoDisplacement, cadfit, advancedPbr, semanticMaterials, modelVersion, onConfirm, preserveMask]);
+
+  const workspaceProject = useProjectStore(store => store.projectName);
+  const workspaceConcepts = useProjectStore(store => store.conceptIterations);
+  const workspaceBusy = isGeneratingConcept || isRegenerating || isSegmenting || isSubmitting || tieredSeg.isProcessing;
+  useCompanionWorkspace({
+    screen: 'segment', priority: 10,
+    authority: workspaceConcepts,
+    view: { project: workspaceProject, mode: prompt ? 'Text to 3D' : 'Image to 3D', stage: isGeneratingConcept || isRegenerating ? 'Generating image proposals' : 'Mask review', prompt: currentPrompt || '',
+      inputs: workspaceHistory(workspaceConcepts, activeConceptId).map((concept, order) => ({ id: concept.id, name: concept.sourceKind === 'imported' ? 'Imported image' : `Image proposal ${order + 1}`,
+        order, selected: concept.id === activeConceptId, role: 'proposal' as const,
+        preview: companionWorkspace.preview(`${concept.id}:${concept.maskRevision ?? 0}:${concept.maskUrl ?? ''}`, concept.maskBlob || concept.maskUrl || concept.blob || concept.url) })),
+      fields: [{ id: 'proposal_prompt', label: 'Image prompt', value: editablePrompt }, { id: 'model', label: 'Model', value: `Hunyuan3D ${modelVersion}`, readOnly: true },
+        { id: 'steps', label: 'Inference steps', value: genSettings.steps, min: 10, max: 75, step: 1 },
+        { id: 'guidance', label: 'Guidance scale', value: genSettings.guidance, min: 1, max: 10, step: 0.5 },
+        { id: 'octree', label: 'Octree resolution', value: genSettings.octree, min: 128, max: 512, step: 64 },
+        { id: 'texture', label: 'UV Textures', value: generateTexture },
+        { id: 'cadfit', label: 'CADFit', value: cadfit },
+        { id: 'advanced_pbr', label: 'Advanced PBR', value: advancedPbr },
+        { id: 'semantic_materials', label: 'Semantic Materials (Experimental)', value: semanticMaterials }],
+      actions: [{ id: 'generate', label: 'Generate 3D', enabled: !workspaceBusy && segmentDone && Boolean(activeConceptId), reason: workspaceBusy ? 'Wait for the desktop image operation.' : 'Wait for the mask to be ready and review it before generating.' },
+        { id: 'mask_stroke', label: 'Refine mask', enabled: !workspaceBusy && segmentDone },
+        { id: 'reroll', label: 'Generate another image proposal', enabled: !workspaceBusy && Boolean(editablePrompt.trim()), reason: 'Enter an image prompt in Settings first.' },
+        ...workspaceConcepts.filter(concept => concept.id !== activeConceptId).slice(-40).map(concept => ({ id: `select:${concept.id}`, label: 'Select image proposal', enabled: !workspaceBusy }))],
+      notice: rerollError || (workspaceBusy ? 'Desktop is preparing the image.' : 'Review the mask. Brush edits update the existing desktop mask and history.') },
+    edit: (field, value) => {
+      if (workspaceBusy) throw new Error('Wait for the desktop image operation.');
+      if (field === 'proposal_prompt') setEditablePrompt(String(value));
+      else if (field === 'steps' || field === 'guidance' || field === 'octree') generationSettings.handleSliderChange(field, Number(value));
+      else if (field === 'texture') generationSettings.setGenerateTex(Boolean(value));
+      else if (field === 'cadfit') generationSettings.setCadfit(Boolean(value));
+      else if (field === 'advanced_pbr') generationSettings.setAdvancedPbr(Boolean(value));
+      else if (field === 'semantic_materials') generationSettings.setSemanticMaterials(Boolean(value));
+      else throw new Error('This setting cannot be edited in mask review.');
+    },
+    act: async (action, value) => {
+      if (action === 'generate') { await handleConfirm(); return; }
+      if (action === 'reroll') { await preserveMask(false); await handleRerollSubmit(); return; }
+      if (action.startsWith('select:')) { if (!await runProjectNavigation(() => useProjectStore.getState().setActiveConceptId(action.slice(7)))) throw new Error(useProjectExplorer.getState().error || 'Desktop could not select that proposal.'); return; }
+      if (action === 'mask_stroke') {
+        const stroke = value as { points?: { x: number; y: number }[]; erase?: boolean; radius?: number };
+        if (!stroke || !Array.isArray(stroke.points) || !stroke.points.length || stroke.points.length > 128 || !Number.isFinite(stroke.radius) || stroke.radius! < 0.002 || stroke.radius! > 0.2 || stroke.points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y) || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1)) throw new Error('Invalid mask stroke.');
+        const canvas = maskCanvasRef.current, image = bgImgRef.current, context = canvas?.getContext('2d');
+        if (!canvas || !image || !context) throw new Error('Desktop mask is not ready.');
+        context.save(); context.beginPath();
+        const points = stroke.points;
+        context.moveTo(points[0].x * canvas.width, points[0].y * canvas.height);
+        for (const point of points) context.lineTo(point.x * canvas.width, point.y * canvas.height);
+        context.lineTo(points.at(-1)!.x * canvas.width + 0.01, points.at(-1)!.y * canvas.height + 0.01);
+        context.lineWidth = stroke.radius! * 2 * Math.min(canvas.width, canvas.height); context.lineCap = 'round'; context.lineJoin = 'round';
+        context.globalCompositeOperation = stroke.erase ? 'destination-out' : 'source-over';
+        context.strokeStyle = stroke.erase ? '#000' : context.createPattern(image, 'no-repeat') || '#000'; context.stroke(); context.restore();
+        drawComposite(); pushMaskSnapshot(true); await preserveMask(true);
+      }
+    },
+  });
 
   const canvasCursor = isSpacePressed
     ? (isPanningRef.current ? 'grabbing' : 'grab')
@@ -1905,16 +2027,17 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
 
   // ── Render ──────────────────────────────────────────────────
   return (
-    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#050508' }}>
+    <div className="history-workspace" style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'visible', background: '#050508' }}>
 
       {/* ── Top Horizontal Toolbar (matches Viewport3D, zIndex 150 elevated above ToolRail & Zoom) ── */}
-      <div style={{
+      <div className="project-workflow-toolbar" style={{
         display: 'flex', alignItems: 'center', gap: 8, padding: '0 16px',
         height: 48, boxSizing: 'border-box',
         background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)',
         flexShrink: 0, position: 'relative', zIndex: 150, userSelect: 'none',
       }}>
 
+        <ProjectExplorerToggle />
         {/* In-Canvas Re-roll Split Button matching Viewport3D */}
         {isGeneratedImage && (
           <div
@@ -2188,7 +2311,9 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
             className="btn btn-primary"
             onClick={() => {
               dismissPrompt(true);
+              smartRequestRef.current++;
               if (enableTieredSegmentation && bgImgRef.current && imageFile) {
+                tierManualRef.current = true;
                 tieredSeg.startIngestion(imageFile, bgImgRef.current);
               } else {
                 runAutoSegment(false);
@@ -2271,31 +2396,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
           <span>Deselect</span>
         </button>
 
-        {/* Spacer to push Forward button to the right */}
         <div style={{ flex: 1 }} />
-
-        {/* Forward button (if mesh exists) */}
-        {hasMesh && onForward && (
-          <button
-            className="btn btn-ghost"
-            onClick={() => void navigateWithMask(onForward)}
-            data-tooltip="Open 3D Mesh"
-            style={{
-              height: 32,
-              padding: '0 12px',
-              fontSize: 12,
-              fontWeight: 500,
-              borderRadius: 6,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              flexShrink: 0,
-              boxSizing: 'border-box',
-            }}
-          >
-            Forward →
-          </button>
-        )}
       </div>
 
       {/* ── Main content area: Left Panel + Center Column (ToolOptionsBar + Viewport) + Right Panel ── */}
@@ -2477,6 +2578,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
                 }}
               >
                 <ReferenceGenerationVisualizer
+                  progress={referenceProgress}
                   model={modelId || localStorage.getItem('genie3d:selected_model') || 'flux2-klein-4b'}
                   label={isRegenerating ? `Regenerating draft${modelId ? ` · ${modelId}` : ''}…` : undefined}
                 />
@@ -2610,7 +2712,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
             artifacts={railArtifacts}
             selectedId={effectiveSelectedId} onSelect={handleSelectThumbnail}
             style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
-              zIndex: 50, maxWidth: 'calc(100% - 240px)' }} />
+              zIndex: 50, maxWidth: 'calc(100% - 32px)' }} />
 
           {/* Contextual tool explanation toast (guaranteed centered horizontally, auto-fading, pause on hover) */}
           <div style={{
@@ -2820,14 +2922,13 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
             </svg>
           </button>
 
-          {/* ── Locked Bottom Action Footer with Thin Horizontal Divider ── */}
+          {/* Locked bottom action footer */}
           <div
             ref={footerRef}
             style={{
               flexShrink: 0,
               padding: '14px 16px 16px',
               background: 'var(--bg-panel)',
-              borderTop: '1px solid var(--border)',
               display: 'flex',
               flexDirection: 'column',
               gap: 8,

@@ -105,7 +105,7 @@ class IsolatedWorkerTests(unittest.TestCase):
         self.assertTrue(processes)
         self.assertTrue(all(process.poll() is not None for process in processes))
 
-    def test_memory_reserve_stops_fusion_worker(self):
+    def test_injected_resource_error_stops_owned_fusion_worker(self):
         from types import SimpleNamespace
         with patch('psutil.virtual_memory', return_value=SimpleNamespace(available=128*1024**2)), \
              patch('genie3d_api.isolated_worker._wait_for_memory'), \
@@ -113,22 +113,22 @@ class IsolatedWorkerTests(unittest.TestCase):
             with self.assertRaisesRegex(ReconstructionResourceError, 'sustained memory pressure'):
                 run_isolated('genie3d_api.fusion_pipeline:run_hybrid_reconstruction',args=[[], 'unused.glb'])
 
-    def test_memory_wait_recovers_without_starting_under_pressure(self):
+    def test_memory_telemetry_never_waits_for_pressure_to_recover(self):
         from types import SimpleNamespace
         logs = []
         with patch('psutil.virtual_memory', side_effect=[SimpleNamespace(available=n*1024**2) for n in (500, 800, 2000)]), \
              patch('genie3d_api.isolated_worker.time.sleep') as sleep:
             _wait_for_memory(logs.append, lambda: None)
-        self.assertEqual(sleep.call_count, 2)
-        self.assertIn('Waiting for memory release', logs[0])
-        self.assertIn('Memory ready', logs[-1])
+        sleep.assert_not_called()
+        self.assertEqual(len(logs), 1)
+        self.assertIn('OS paging manages allocations', logs[0])
 
     def test_memory_wait_timeout_and_cancellation(self):
         from types import SimpleNamespace
         logs = []
         with patch('psutil.virtual_memory', return_value=SimpleNamespace(available=500*1024**2)):
             _wait_for_memory(logs.append, lambda: None, timeout_s=0)
-            self.assertTrue(any('Proceeding under low memory' in l for l in logs))
+            self.assertTrue(any('OS paging manages allocations' in l for l in logs))
             with self.assertRaisesRegex(RuntimeError, 'cancelled'):
                 _wait_for_memory(lambda _: None, lambda: (_ for _ in ()).throw(RuntimeError('cancelled')))
 

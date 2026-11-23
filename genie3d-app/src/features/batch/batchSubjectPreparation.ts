@@ -1,5 +1,6 @@
 import { autoSelectSubject, reselectSubject } from '../../components/multiImageSubjectSelection';
 import type { ReviewImage } from './batchReviewModel';
+import { cropSheet, validateSheetSubject } from './batchSheets';
 
 /** One selection at a time; small reviews retain bounded Files, large sets spill to OPFS. */
 export class BatchSubjectPreparation {
@@ -37,7 +38,8 @@ export class BatchSubjectPreparation {
       const writable = await handle.createWritable();
       try { await writable.write(file); await writable.close(); }
       catch (error) { await writable.abort().catch(() => {}); throw error; }
-      return handle.getFile();
+      const stored = await handle.getFile();
+      return new File([stored], file.name, { type: file.type, lastModified: file.lastModified });
     });
   }
   sync(images: ReviewImage[], enabled: boolean) {
@@ -73,13 +75,22 @@ export class BatchSubjectPreparation {
       this.finished.add(image.id);
       this.update(image.id, { selectionStatus: 'selecting', selectionError: undefined });
       try {
+        let source = image.file;
+        if (image.sheet && (image.bounds || image.sheet.normalize) && !image.cropped) {
+          source = await this.save(`${image.id}-source`, await cropSheet(image.sheet, image.bounds ?? [0, 0, image.sheet.width, image.sheet.height], this.controller.signal));
+          if (!this.disposed) this.update(image.id, { file: source, cropped: true });
+        }
         const lasso = this.lassos.get(image.id);
         this.lassos.delete(image.id);
         const force = this.forced.delete(image.id);
         const selected = lasso
-          ? await reselectSubject(image.file, lasso.polygon, lasso.box, this.controller.signal)
-          : await this.select(image.file, this.controller.signal, force);
+          ? await reselectSubject(source, lasso.polygon, lasso.box, this.controller.signal)
+          : await this.select(source, this.controller.signal, force);
         this.controller.signal.throwIfAborted();
+        if (image.sheet) {
+          const box = image.bounds ?? [0, 0, image.sheet.width, image.sheet.height];
+          await validateSheetSubject(selected, box[2]-box[0], box[3]-box[1], this.controller.signal);
+        }
         const preparedFile = await this.save(image.id, selected);
         if (!this.disposed) this.update(image.id, { preparedFile, selectionStatus: 'ready' });
       } catch (error) {

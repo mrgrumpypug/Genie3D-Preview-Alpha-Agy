@@ -11,6 +11,7 @@ test('new photos in per-image mode emit inference-only profiles', () => {
     compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX},
   }).outputText, {exports, require: name => name === 'react/jsx-runtime' ? {jsx, jsxs: jsx} : {
     InferenceSettingsControls: 'inference', ResolutionSettingsControls: 'resolution', settingsSelectStyle: {},
+    useMaterialCapabilities: () => ({ capabilities: {}, failed: false }),
   }});
   let profile;
   const tree = exports.FusionSettingsControls({

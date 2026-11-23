@@ -25,6 +25,8 @@ htmlcov/
 **/dist/
 **/dist-ssr/
 **/target/
+/tools/*/target/
+/tools/*/build/
 /bin/
 *.local
 
@@ -62,6 +64,8 @@ htmlcov/
 /*.png
 
 # Logs, temporary files, and backups
+# Downloaded, hash-pinned local text runtime (source installer remains tracked).
+/runtimes/prompt-planner/
 /logs/
 /backups/
 /.task-backups/

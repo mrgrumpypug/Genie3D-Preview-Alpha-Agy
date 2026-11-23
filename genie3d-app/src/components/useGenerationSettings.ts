@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useDevStore } from '../store/useDevStore';
+import { DEFAULT_SURFACE_OPTIONS } from '../features/surfaces/types';
+import type { SurfaceOptions } from '../features/surfaces/types';
 
 export type HardwareTier = 'High' | 'Medium' | 'Low' | 'Unknown';
 export type StandardPresetTier = 'Low' | 'Medium' | 'High' | 'Ultra';
@@ -23,7 +25,7 @@ export const PHOTO_SETTINGS = {
   storageKey: 'genie3d.photo-geometry-settings.v1',
 };
 
-export function useGenerationSettings(initial?: { steps: number; guidance: number; octree_res: number; generate_texture: boolean; cadfit?: boolean },
+export function useGenerationSettings(initial?: { steps: number; guidance: number; octree_res: number; generate_texture: boolean; cadfit?: boolean; surface_finish?: boolean; surface_finish_options?: SurfaceOptions; advanced_pbr?: boolean; semantic_materials?: boolean },
   options: { defaultSettings?: GenSettingsState; storageKey?: string } = {}) {
   const geometryStorageKey = options.storageKey ?? 'genie3d.geometry-settings.v1';
   const legacyGeneration = useDevStore(state => state.legacyGeneration);
@@ -41,7 +43,24 @@ export function useGenerationSettings(initial?: { steps: number; guidance: numbe
     try { return localStorage.getItem('rememberSettings') === 'true'; } catch { return false; }
   });
   const [generateTexture, setGenerateTex] = useState(() => initial?.generate_texture ?? getSaved('generateTexture', false));
-  const [cadfit, setCadfit] = useState(() => initial?.cadfit ?? getSaved('cadfit', false));
+  const [cadfit, setCadfitValue] = useState(() => initial?.cadfit ?? getSaved('cadfit', false));
+  const [surfaceFinish, setSurfaceFinishValue] = useState(() => !cadfit && (initial?.surface_finish ?? getSaved('surfaceFinish', false)));
+  const [surfaceOptions, setSurfaceOptions] = useState<SurfaceOptions>(() => {
+    if (initial?.surface_finish_options) return initial.surface_finish_options;
+    try {
+      const saved = JSON.parse(localStorage.getItem('surfaceOptions') || 'null');
+      if (localStorage.getItem('rememberSettings') === 'true' && saved?.version === 1 &&
+        Number.isFinite(saved.strength) && saved.strength >= 0 && saved.strength <= 1 &&
+        Number.isFinite(saved.detail) && saved.detail >= 0 && saved.detail <= 1) return saved;
+    } catch { /* Keep explicit defaults. */ }
+    return { ...DEFAULT_SURFACE_OPTIONS };
+  });
+  const setCadfit: typeof setCadfitValue = value => {
+    const next = typeof value === 'function' ? value(cadfit) : value; setCadfitValue(next); if (next) setSurfaceFinishValue(false);
+  };
+  const setSurfaceFinish = (value: boolean) => { setSurfaceFinishValue(value); if (value) setCadfitValue(false); };
+  const [advancedPbr, setAdvancedPbr] = useState(() => initial?.advanced_pbr ?? getSaved('advancedPbr', false));
+  const [semanticMaterials, setSemanticMaterials] = useState(() => initial?.semantic_materials ?? getSaved('semanticMaterials', false));
   const [modelVersion, setModelVersion] = useState<'2.1' | '2.0'>(() => {
     try {
       if (localStorage.getItem('rememberSettings') === 'true') {
@@ -108,18 +127,26 @@ export function useGenerationSettings(initial?: { steps: number; guidance: numbe
       if (rememberSettings) {
         localStorage.setItem('generateTexture', String(generateTexture));
         localStorage.setItem('cadfit', String(cadfit));
+        localStorage.setItem('surfaceFinish', String(surfaceFinish));
+        localStorage.setItem('surfaceOptions', JSON.stringify(surfaceOptions));
+        localStorage.setItem('advancedPbr', String(advancedPbr));
+        localStorage.setItem('semanticMaterials', String(semanticMaterials));
         localStorage.setItem('meshUpscale', String(meshUpscale));
         localStorage.setItem('basRelief', String(basRelief));
         localStorage.setItem('modelVersion', modelVersion);
       } else {
         localStorage.removeItem('generateTexture');
         localStorage.removeItem('cadfit');
+        localStorage.removeItem('surfaceFinish');
+        localStorage.removeItem('surfaceOptions');
+        localStorage.removeItem('advancedPbr');
+        localStorage.removeItem('semanticMaterials');
         localStorage.removeItem('meshUpscale');
         localStorage.removeItem('basRelief');
         localStorage.removeItem('modelVersion');
       }
     } catch { }
-  }, [rememberSettings, generateTexture, cadfit, meshUpscale, basRelief, modelVersion]);
+  }, [rememberSettings, generateTexture, cadfit, surfaceFinish, surfaceOptions, advancedPbr, semanticMaterials, meshUpscale, basRelief, modelVersion]);
 
   // Fetch Hardware Defaults with Reconnection Listener
   const fetchHardware = useCallback(() => {
@@ -143,13 +170,15 @@ export function useGenerationSettings(initial?: { steps: number; guidance: numbe
     return () => window.removeEventListener('genie3d:api-reconnected', handleReconnected);
   }, [fetchHardware]);
 
-  return { cadfit, setCadfit, rememberSettings, setRememberSettings, generateTexture, setGenerateTex, modelVersion: legacyGeneration ? modelVersion : '2.1' as const, setModelVersion, hwTier, setHwTier, genSettings, setGenSettings, activePreset, setActivePreset, handleSelectPreset, handleSliderChange, basRelief, setBasRelief, basReliefScale, setBasReliefScale, enhancementMode, setEnhancementMode, integrationMethod, setIntegrationMethod, wkLambda, setWkLambda, wkMu, setWkMu, meshUpscale, setMeshUpscale, meshUpscaleLevel, setMeshUpscaleLevel, autoDisplacement, setAutoDisplacement };
+  return { cadfit, setCadfit, surfaceFinish, setSurfaceFinish, surfaceOptions, setSurfaceOptions, advancedPbr, setAdvancedPbr, semanticMaterials, setSemanticMaterials, rememberSettings, setRememberSettings, generateTexture, setGenerateTex, modelVersion: legacyGeneration ? modelVersion : '2.1' as const, setModelVersion, hwTier, setHwTier, genSettings, setGenSettings, activePreset, setActivePreset, handleSelectPreset, handleSliderChange, basRelief, setBasRelief, basReliefScale, setBasReliefScale, enhancementMode, setEnhancementMode, integrationMethod, setIntegrationMethod, wkLambda, setWkLambda, wkMu, setWkMu, meshUpscale, setMeshUpscale, meshUpscaleLevel, setMeshUpscaleLevel, autoDisplacement, setAutoDisplacement };
 }
 
 export function generationParameters(settings: ReturnType<typeof useGenerationSettings>) {
   return {
     steps: settings.genSettings.steps, guidance: settings.genSettings.guidance,
     octree_res: settings.genSettings.octree, generate_texture: settings.generateTexture, cadfit: settings.cadfit,
+    surface_finish: settings.surfaceFinish, surface_finish_options: settings.surfaceOptions,
+    advanced_pbr: settings.advancedPbr, semantic_materials: settings.semanticMaterials,
     bas_relief: settings.basRelief, bas_relief_scale: settings.basReliefScale,
     enhancement_mode: settings.enhancementMode, integration_method: settings.integrationMethod,
     wk_lambda: settings.wkLambda, wk_mu: settings.wkMu,

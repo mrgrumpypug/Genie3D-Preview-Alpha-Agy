@@ -57,8 +57,6 @@ def finish_mesh(mesh, output_dir, *, log=lambda m: None, check_cancel=lambda: No
         requested=True, executed=False, worker_dispatch_attempted=False, execution='not_started')
     def guard():
         check_cancel()
-        if psutil.virtual_memory().available < 2 * 1024**3:
-            raise RuntimeError('CADFit needs a 2 GiB free RAM reserve; original retained')
     try:
         check_cancel()
         source = ROOT / 'output/experiments/cadfit-source'

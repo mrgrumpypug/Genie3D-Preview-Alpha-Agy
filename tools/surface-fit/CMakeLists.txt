@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.25)
+project(genie_surface_fit LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+if(NOT DEFINED SURFACE_SOURCES)
+  message(FATAL_ERROR "Set SURFACE_SOURCES to the verified upstream source directory")
+endif()
+set(GEOM "${SURFACE_SOURCES}/libgeom")
+set(FIT "${SURFACE_SOURCES}/quadfit")
+add_executable(genie-surface-fit main.cpp
+  "${GEOM}/vector.cc" "${GEOM}/matrix2x2.cc" "${GEOM}/matrix3x3.cc" "${GEOM}/bspline.cc" "${GEOM}/trimesh.cc"
+  "${FIT}/bspline-fit.cc" "${FIT}/closest-point.cc")
+target_include_directories(genie-surface-fit PRIVATE "${GEOM}" "${FIT}" "${SURFACE_SOURCES}/eigen")
+if(MSVC)
+  target_compile_options(genie-surface-fit PRIVATE /EHsc /O2)
+endif()

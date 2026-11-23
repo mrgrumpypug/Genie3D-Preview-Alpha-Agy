@@ -1,5 +1,6 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { SaveExportDialog } from './SaveExportDialog';
+import { saveExportNavItemStyle as navItemStyle } from './saveExportStyles';
 import { useProjectStore, type HubNav } from '../../store/useProjectStore';
 import { SaveProjectPane } from './panes/SaveProjectPane';
 import { ExportConfigPane } from './panes/ExportConfigPane';
@@ -45,60 +46,7 @@ export const SaveExportHub: React.FC<{
   const is3DExportNav = ['glb', 'stl', 'obj', '3mf', 'fbx', 'ply'].includes(hubNav);
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 900, pointerEvents: 'auto' }}>
-      {/* Click-away backdrop without blur */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2 }}
-        onClick={closeHub}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'transparent',
-        }}
-      />
-
-      {/* Centered / Right-docked Hub Container */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.97, x: 20 }}
-        animate={{ opacity: 1, scale: 1, x: 0 }}
-        exit={{ opacity: 0, scale: 0.97, x: 20 }}
-        transition={{ duration: 0.25, ease: 'easeOut' }}
-        style={{
-          position: 'absolute',
-          top: 50,
-          right: 32,
-          bottom: 32,
-          width: 'min(780px, calc(100vw - 64px))',
-          maxHeight: 'calc(100vh - 82px)',
-          background: 'var(--popup-glass-background)',
-          backdropFilter: 'var(--popup-glass-filter)',
-          WebkitBackdropFilter: 'var(--popup-glass-filter)',
-          borderRadius: 16,
-          border: '1px solid rgba(59, 130, 246, 0.22)',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.8), 0 0 35px rgba(37, 99, 235, 0.15)',
-          display: 'flex',
-          overflow: 'hidden',
-          zIndex: 910,
-        }}
-      >
-        {/* Left Navigation Sidebar */}
-        <div
-          style={{
-            width: 215,
-            borderRight: '1px solid rgba(51, 65, 85, 0.5)',
-            background: 'rgba(13, 19, 36, 0.7)',
-            padding: '24px 12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 22,
-            flexShrink: 0,
-            userSelect: 'none',
-            overflowY: 'auto',
-          }}
-        >
+    <SaveExportDialog onClose={closeHub} navigation={<>
           {/* Group 1: RECENT */}
           <div>
             <div
@@ -276,10 +224,7 @@ export const SaveExportHub: React.FC<{
               </button>
             </div>
           </div>
-        </div>
-
-        {/* Right Content Pane */}
-        <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
+    </>}>
           {exportError && <div role="alert" style={{ position: 'absolute', top: 8, left: 16, right: 16, zIndex: 10, padding: 12, borderRadius: 8, background: '#38171e', color: '#fca5a5', border: '1px solid #7f3345' }}>{exportError}</div>}
           {hubNav === 'save_project' || hubNav === 'save_project_as' ? (
             <SaveProjectPane onClose={closeHub} />
@@ -296,30 +241,6 @@ export const SaveExportHub: React.FC<{
           ) : hubNav === 'send_to_printer' ? (
             <SendToPrinterPane onClose={closeHub} />
           ) : null}
-        </div>
-      </motion.div>
-    </div>
+    </SaveExportDialog>
   );
 };
-
-function navItemStyle(isActive: boolean): React.CSSProperties {
-  return {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    padding: '8px 12px',
-    borderRadius: 8,
-    background: isActive
-      ? 'linear-gradient(90deg, rgba(37, 99, 235, 0.35) 0%, rgba(99, 102, 241, 0.4) 100%)'
-      : 'transparent',
-    border: isActive ? '1px solid rgba(96, 165, 250, 0.4)' : '1px solid transparent',
-    color: isActive ? '#FFFFFF' : '#94A3B8',
-    fontSize: 12,
-    fontWeight: isActive ? 600 : 500,
-    cursor: 'pointer',
-    textAlign: 'left',
-    transition: 'all 0.15s ease-out',
-    boxShadow: isActive ? '0 2px 10px rgba(37, 99, 235, 0.3)' : 'none',
-  };
-}
-

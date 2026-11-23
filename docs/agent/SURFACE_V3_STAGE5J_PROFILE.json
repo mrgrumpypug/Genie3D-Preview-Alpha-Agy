@@ -1,0 +1,18 @@
+{
+  "schema": "genie.synchronized-clearance-profile",
+  "version": 1,
+  "id": "stage5j-exact-temporal-separation-v1",
+  "method": "co-moving-dyadic-hull-exact-rational-axis-witness",
+  "anchor": "first-vertex-of-first-face-linear-trajectory",
+  "minimum_separation_extent_fraction": 1e-10,
+  "maximum_depth": 16,
+  "maximum_nodes_per_pair": 4095,
+  "maximum_witnesses_per_pair": 4096,
+  "legacy": "unchanged-source-distance-and-swept-axis-first",
+  "precisions": [
+    "canonical",
+    "float32"
+  ],
+  "uncertain": "preserve-source",
+  "host_ram_reserve_bytes": 0
+}

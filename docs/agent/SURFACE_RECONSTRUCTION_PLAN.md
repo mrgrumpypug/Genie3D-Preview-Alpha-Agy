@@ -1,6 +1,6 @@
 # Surface finish: generation toggle, editable controls and upstream reuse
 
-Updated 2026-11-06. Owner: Codex. Status: researched implementation proposal; no new production toggle or engine shipped. [Owned task](tasks/2026-11-06-surface-reuse-plan.md). Supersedes the entry-point and build-from-scratch assumptions in the earlier chat plan; [initial investigation](CADFIT_ALTERNATIVES.md) remains supporting evidence.
+Historical v1 plan, updated 2026-11-06. Owner: Codex. **Architectural direction superseded by the [November7 feature reconstruction and surface wireframe plan](SURFACE_VECTOR_REBUILD_PLAN.md)** after both real-object fits failed and the user clarified the representation. An experimental v1 implementation exists: see [actual behavior/evidence/limitations](SURFACE_FINISH.md) and [implementation task](tasks/2026-11-06-surface-implementation.md). The [research task](tasks/2026-11-06-surface-reuse-plan.md) and source audit below remain historical evidence, not proof of real-object quality. V2 is proposed, not implemented.
 
 ## Product contract
 

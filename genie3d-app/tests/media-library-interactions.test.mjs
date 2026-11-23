@@ -69,23 +69,24 @@ test('media cards and omnibox expose the internal drag contract and phone menu a
   assert.match(dropZone, /phonePanelRef\.current\?\.open\(\)/);
 });
 
-test('library hover accepts copy-only drags, rejects busy intake, and leaves file drags alone', () => {
+test('library and document hover accept copy-only drags, reject busy intake, and leave file drags alone', () => {
   const dropZone = readFileSync(new URL('../src/components/DropZone.tsx', import.meta.url), 'utf8');
   const handler = dropZone.match(/const handleLibraryDragOver = ([\s\S]*?);\r?\n\s*\r?\n/)[1];
   const compiled = ts.transpileModule(`exports.hover = ${handler};`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  for (const busy of [false, true]) {
+  for (const dragType of [exports.MEDIA_LIBRARY_DRAG_TYPE, 'application/x-genie3d-document']) for (const busy of [false, true]) {
     let active;
     const handlers = {};
     vm.runInNewContext(compiled, {
       exports: handlers, MEDIA_LIBRARY_DRAG_TYPE: exports.MEDIA_LIBRARY_DRAG_TYPE,
+      DOCUMENT_DRAG_TYPE: 'application/x-genie3d-document',
       isGeneratingConcept: busy, setIsLibraryDragActive: value => { active = value; },
     });
     let prevented = false;
     let stopped = false;
     const event = {
-      dataTransfer: { types: [exports.MEDIA_LIBRARY_DRAG_TYPE], dropEffect: 'none' },
+      dataTransfer: { types: [dragType], dropEffect: 'none' },
       preventDefault() { prevented = true; }, stopPropagation() { stopped = true; },
     };
     handlers.hover(event);

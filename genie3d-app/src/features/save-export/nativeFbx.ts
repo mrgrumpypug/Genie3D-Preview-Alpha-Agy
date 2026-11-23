@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { disposeScene } from '../../components/disposeScene';
+import { calibrationMeters, surfaceDocumentOf } from '../surfaces/portability';
 
 export interface FbxMesh {
   name: string;
+  materialName?: string;
   positions: number[];
   normals: number[];
   uvs: number[];
@@ -12,6 +14,8 @@ export interface FbxMesh {
   indices: number[];
   color: number[];
   opacity: number;
+  roughness?: number;
+  metalness?: number;
   texture?: string;
   wrapS: number;
   wrapT: number;
@@ -32,6 +36,7 @@ function texturePng(texture: THREE.Texture): string {
 /** Bake static scene placement and split material groups without modifying the live editor. */
 export function collectFbxMeshes(scene: THREE.Object3D, encodeTexture = texturePng): FbxMesh[] {
   scene.updateMatrixWorld(true);
+  const physicalScale = calibrationMeters(surfaceDocumentOf(scene));
   const meshes: FbxMesh[] = [];
   const textureCache = new Map<THREE.Texture, string>();
   scene.traverseVisible(object => {
@@ -43,6 +48,7 @@ export function collectFbxMeshes(scene: THREE.Object3D, encodeTexture = textureP
     try {
       if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
       geometry.applyMatrix4(object.matrixWorld);
+      if (physicalScale !== 1) geometry.scale(physicalScale, physicalScale, physicalScale);
       const position = geometry.getAttribute('position');
       const normal = geometry.getAttribute('normal');
       if (!position) throw new Error('The mesh has no positions to export.');
@@ -63,9 +69,15 @@ export function collectFbxMeshes(scene: THREE.Object3D, encodeTexture = textureP
         if (map && (!uv || (map.channel ?? 0) !== 0)) throw new Error('FBX base-color textures require the first UV channel.');
         if (map && (map.wrapS === THREE.MirroredRepeatWrapping || map.wrapT === THREE.MirroredRepeatWrapping)) throw new Error('FBX export does not support mirrored texture wrapping.');
         if (map) map.updateMatrix();
-        const mesh: FbxMesh = { name: object.name || `Mesh_${meshes.length + 1}`, positions: [], normals: [], uvs: [], colors: [], indices: [],
+        const mesh: FbxMesh = {
+          name: object.name || material.name || `Mesh_${meshes.length + 1}`,
+          ...(material.name ? { materialName: material.name } : {}),
+          positions: [], normals: [], uvs: [], colors: [], indices: [],
           color: material.color ? material.color.toArray() : [1, 1, 1], opacity: material.opacity,
-          wrapS: map?.wrapS === THREE.ClampToEdgeWrapping ? 1 : 0, wrapT: map?.wrapT === THREE.ClampToEdgeWrapping ? 1 : 0 };
+          ...(typeof material.roughness === 'number' && Number.isFinite(material.roughness) ? { roughness: material.roughness } : {}),
+          ...(typeof material.metalness === 'number' && Number.isFinite(material.metalness) ? { metalness: material.metalness } : {}),
+          wrapS: map?.wrapS === THREE.ClampToEdgeWrapping ? 1 : 0, wrapT: map?.wrapT === THREE.ClampToEdgeWrapping ? 1 : 0,
+        };
         const remap = new Map<number, number>();
         const coord = new THREE.Vector2();
         for (let i = start; i < end; i++) {

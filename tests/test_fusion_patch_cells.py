@@ -16,10 +16,11 @@ from genie3d_api.error_formatter import ReconstructionResourceError
 
 
 class DirectCutsTests(unittest.TestCase):
-    def test_low_memory_is_not_a_geometry_quality_fallback(self):
+    def test_low_reported_memory_does_not_block_geometry(self):
         with patch('psutil.virtual_memory', return_value=SimpleNamespace(available=512*1024**2)):
-            with self.assertRaisesRegex(ReconstructionResourceError, 'RAM reserve'):
-                self.assemble(1.)
+            mesh, report = self.assemble(1.)
+            self.assertTrue(mesh.is_watertight)
+            self.assertTrue(report['accepted'])
 
     def assemble(self, second_scale):
         # Repo-local fixture directory with inherited permissions: system

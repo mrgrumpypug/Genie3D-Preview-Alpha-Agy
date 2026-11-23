@@ -42,7 +42,7 @@ export function LibraryViewControls({ label, sort, onSort, view, onView, expande
       setPosition(position ? null : { top: Math.min(rect.bottom + 4, window.innerHeight - 155), left: Math.max(8, Math.min(rect.right - 160, window.innerWidth - 168)) });
     }}>{icon('sort')}</button>
     {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className={`view-control-btn ${view === mode ? 'is-active' : ''}`} aria-label={`${mode === 'list' ? 'List' : 'Grid'} view`} title={`${mode === 'list' ? 'List' : 'Grid'} view`} aria-pressed={view === mode} onClick={() => onView(mode)}>{icon(mode)}</button>)}
-    <button ref={expandRef} type="button" className={`view-control-btn ${expanded ? 'is-active' : ''}`} aria-label={`${expanded ? 'Close expanded' : 'Expand'} ${label.toLowerCase()}`} title={`${expanded ? 'Close expanded' : 'Expand'} ${label.toLowerCase()}`} onClick={onExpand}><ExpandViewIcon size={14} expanded={expanded} /></button>
+    {!expanded && <button ref={expandRef} type="button" className="view-control-btn" aria-label={`Expand ${label.toLowerCase()}`} title={`Expand ${label.toLowerCase()}`} onClick={onExpand}><ExpandViewIcon size={14} /></button>}
     {position && createPortal(<div ref={menuRef} className="sort-dropdown-menu library-sort-menu" role="menu" aria-label={`Sort ${label.toLowerCase()}`} style={{ position: 'fixed', ...position, right: 'auto', zIndex: 12000 }} onKeyDown={event => {
       if (event.key === 'Escape') { event.stopPropagation(); setPosition(null); sortRef.current?.focus(); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -75,27 +75,28 @@ export function ExpandedViewToolbar({ label, query, onQueryChange, actions, cont
   </div>;
 }
 
-export function ExpandedLibraryDialog({ label, onClose, dialogRef, returnFocusRef, children, ...events }: {
+export function ExpandedLibraryDialog({ label, onClose, dialogRef, returnFocusRef, children, headerContent, allowStageNavigation = false, ...events }: {
   label: string; onClose: () => void; dialogRef: RefObject<HTMLDivElement | null>;
-  returnFocusRef: RefObject<HTMLElement | null>; children: ReactNode;
+  returnFocusRef: RefObject<HTMLElement | null>; children: ReactNode; headerContent?: ReactNode; allowStageNavigation?: boolean;
 } & Pick<HTMLAttributes<HTMLDivElement>, 'onPointerDown' | 'onClickCapture' | 'onLostPointerCapture'>) {
   useExpandedView();
   useEffect(() => {
+    const returnFocus = returnFocusRef.current;
     dialogRef.current?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
-      if (event.key !== 'Tab' || !dialogRef.current) return;
+      if (event.key !== 'Tab' || !dialogRef.current || allowStageNavigation) return;
       const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex="0"]')].filter(element => element.getClientRects().length > 0 && !element.matches(':disabled') && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[inert]'));
       const first = focusable[0], last = focusable[focusable.length - 1];
       if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialogRef.current)) { event.preventDefault(); first?.focus(); }
     };
     window.addEventListener('keydown', keydown);
-    return () => { window.removeEventListener('keydown', keydown); returnFocusRef.current?.focus(); };
-  }, [dialogRef, returnFocusRef, onClose]);
-  return createPortal(<div className="media-library-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div ref={dialogRef} className="media-library-dialog" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} {...events}>
-      <header><h2>{label}</h2><button type="button" aria-label={`Close ${label.toLowerCase()}`} onClick={onClose}>×</button></header>
+    return () => { window.removeEventListener('keydown', keydown); returnFocus?.focus(); };
+  }, [dialogRef, returnFocusRef, onClose, allowStageNavigation]);
+  return createPortal(<div className={`media-library-backdrop${allowStageNavigation ? ' allows-stage-navigation' : ''}`} onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div ref={dialogRef} className="media-library-dialog" role="dialog" aria-modal={!allowStageNavigation} aria-label={label} tabIndex={-1} {...events}>
+      <header className={headerContent ? 'library-search-header' : undefined}>{headerContent ?? <h2>{label}</h2>}<button type="button" className="library-dialog-close" aria-label={`Close ${label.toLowerCase()}`} onClick={onClose}>×</button></header>
       {children}
     </div>
   </div>, document.body);

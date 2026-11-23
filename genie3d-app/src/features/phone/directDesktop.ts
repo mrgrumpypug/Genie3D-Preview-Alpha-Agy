@@ -3,10 +3,21 @@ import type { DesktopTrust, PairRequest } from './remoteDesktop.ts';
 import { createIdentity, safetyNumber } from './remoteClient.ts';
 import { directAddress, DIRECT_PREFIX } from './directProtocol.ts';
 
+export type DirectConnectionState =
+  | 'off'
+  | 'checking'
+  | 'ready_to_pair'
+  | 'awaiting_approval'
+  | 'connecting'
+  | 'connected'
+  | 'retrying'
+  | 'unavailable';
+
 type Pending = PairRequest & { token: string; status: 'pending' | 'approved' | 'declined'; epoch: number };
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export class DirectDesktop extends RemoteDesktop {
   private pending = new Map<string, Pending>();
+  private verifiedDevices = new Set<string>();
   private currentCode = '';
   private expires = 0;
   private epoch = 0;
@@ -14,18 +25,63 @@ export class DirectDesktop extends RemoteDesktop {
   private windowStart = 0;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private approval = false;
+  private state: DirectConnectionState = 'off';
+  private onState?: (state: DirectConnectionState) => void;
+
+  constructor(
+    trust: DesktopTrust,
+    save: (value: DesktopTrust) => Promise<void>,
+    onFile: (file: File, device: string, transfer: string) => Promise<void>,
+    onRequests: (requests: PairRequest[]) => void,
+    onError: (error: string) => void,
+    onStartGeneration?: (params: any, device: string) => Promise<any>,
+    onJobStatus?: (jobId: string, device: string) => Promise<any>,
+    onState?: (state: DirectConnectionState) => void,
+  ) {
+    super(trust, save, onFile, onRequests, onError, onStartGeneration, onJobStatus);
+    this.onState = onState;
+  }
+
+  get connectionState(): DirectConnectionState {
+    return this.state;
+  }
+
+  private setState(next: DirectConnectionState): void {
+    if (this.state !== next) {
+      this.state = next;
+      this.onState?.(next);
+    }
+  }
+
   static async register(address: string): Promise<DesktopTrust> {
     return { service: DIRECT_PREFIX + directAddress(address), desktopId: crypto.randomUUID(), desktopToken: '', identity: await createIdentity(), devices: {} };
   }
-  override start(): void { this.stopped = false; }
-  override stop(): void { this.epoch++; this.currentCode = ''; this.pending.clear(); clearTimeout(this.expiryTimer); super.stop(); }
+  override start(): void {
+    this.stopped = false;
+    this.setState('ready_to_pair');
+  }
+  override stop(): void {
+    this.epoch++;
+    this.currentCode = '';
+    this.pending.clear();
+    this.verifiedDevices.clear();
+    clearTimeout(this.expiryTimer);
+    super.stop();
+    this.setState('off');
+  }
   override async code(): Promise<{ code: string; expiresAt: number }> {
     if (this.stopped) throw new Error('Desktop connection is closed.');
     this.epoch++; this.pending.clear(); this.onRequests([]);
+    this.setState(this.verifiedDevices.size > 0 ? 'connected' : 'ready_to_pair');
     this.currentCode = Array.from(crypto.getRandomValues(new Uint8Array(8)), n => alphabet[n & 31]).join('');
     this.expires = Date.now() + 300000;
     clearTimeout(this.expiryTimer);
-    this.expiryTimer = setTimeout(() => { this.currentCode = ''; this.pending.clear(); this.onRequests([]); }, 300000);
+    this.expiryTimer = setTimeout(() => {
+      this.currentCode = '';
+      this.pending.clear();
+      this.onRequests([]);
+      if (!this.stopped) this.setState(this.verifiedDevices.size > 0 ? 'connected' : 'ready_to_pair');
+    }, 300000);
     return { code: this.currentCode.slice(0, 4) + '-' + this.currentCode.slice(4), expiresAt: this.expires };
   }
   override async decide(request: PairRequest, approved: boolean): Promise<void> {
@@ -43,8 +99,23 @@ export class DirectDesktop extends RemoteDesktop {
         this.currentCode = '';
         for (const other of this.pending.values()) if (other.id !== item.id) other.status = 'declined';
       }
-      item.status = approved ? 'approved' : 'declined'; this.publish();
+      item.status = approved ? 'approved' : 'declined';
+      this.publish();
+      if (approved) {
+        this.setState('connecting');
+      } else if (![...this.pending.values()].some(p => p.status === 'pending')) {
+        this.setState(this.verifiedDevices.size > 0 ? 'connected' : 'ready_to_pair');
+      }
     } finally { this.approval = false; }
+  }
+  override async revoke(id: string): Promise<void> {
+    this.verifiedDevices.delete(id);
+    await super.revoke(id);
+    if (!this.stopped) {
+      if ([...this.pending.values()].some(p => p.status === 'pending')) this.setState('awaiting_approval');
+      else if (this.verifiedDevices.size > 0) this.setState('connected');
+      else this.setState('ready_to_pair');
+    }
   }
   private publish(): void { this.onRequests([...this.pending.values()].filter(item => item.status === 'pending').map(({ token: _token, status: _status, epoch: _epoch, ...request }) => request)); }
   async dispatch(value: any): Promise<unknown> {
@@ -62,17 +133,31 @@ export class DirectDesktop extends RemoteDesktop {
       if (this.stopped || epoch !== this.epoch || !this.currentCode || this.pending.size >= 4) throw new Error('Invitation changed. Try again.');
       const item: Pending = { id, publicKey: value.publicKey, name: value.name.trim(), number, expiresAt: Math.min(this.expires, Date.now() + 120000), token: crypto.randomUUID(), status: 'pending', epoch };
       this.pending.set(id, item); this.publish();
+      this.setState('awaiting_approval');
       return { requestId: id, token: item.token, publicKey: this.trust.identity.publicKey, expiresAt: item.expiresAt };
     }
     if (value.op === 'status' || value.op === 'cancel') {
       const item = this.pending.get(value.id);
       if (!item || item.token !== value.token || item.expiresAt < Date.now()) throw new Error('Pairing request expired.');
-      if (value.op === 'cancel') { if (item.status === 'pending') this.pending.delete(item.id); this.publish(); return {}; }
+      if (value.op === 'cancel') {
+        if (item.status === 'pending') this.pending.delete(item.id);
+        this.publish();
+        if (![...this.pending.values()].some(p => p.status === 'pending')) {
+          this.setState(this.verifiedDevices.size > 0 ? 'connected' : 'ready_to_pair');
+        }
+        return {};
+      }
       return { status: item.status === 'approved' && !this.trust.devices[item.id] ? 'declined' : item.status };
     }
     if (value.op === 'command') {
       // Reject negotiation here: this mode uses only the addressed HTTPS connection.
-      const payload = await this.handle(value.device, value.id, value.payload);
+      const payload = await this.handle(value.device, value.id, value.payload, true);
+      if (this.trust.devices[value.device]) {
+        this.verifiedDevices.add(value.device);
+        if (![...this.pending.values()].some(p => p.status === 'pending')) {
+          this.setState('connected');
+        }
+      }
       return { payload };
     }
     throw new Error('Unsupported Companion operation.');

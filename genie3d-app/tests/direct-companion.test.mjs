@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DirectDesktop } from '../src/features/phone/directDesktop.ts';
-import { directInvitation, directAddress } from '../src/features/phone/directProtocol.ts';
+import { directInvitation, directAddress, formatDirectInvitation } from '../src/features/phone/directProtocol.ts';
 import { requestPairing, remoteCommand, uploadRemote, createIdentity, encrypt, decrypt, safetyNumber, getDeviceRoute } from '../src/features/phone/remoteClient.ts';
 
 test('direct invitation requires an address, keeps key pin, rejects URL credentials/plaintext/path/query', () => {
@@ -105,4 +105,76 @@ test('default client refuses code-only and saved relay records before opening a 
     const desktop = name === 'client.ts' ? 'remoteClient.ts' : name;
     assert.equal(await readFile(new URL(`../src/features/phone/${desktop}`, import.meta.url), 'utf8'), await readFile(new URL(`../../Genie3D-Companion/packages/pairing-client/${name}`, import.meta.url), 'utf8'));
   }
+});
+
+test('versioned QR invitation pins TLS certificate, native pinned HTTPS bridge re-pairs known computer by code, and DirectDesktop tracks connection states', async t => {
+  const originalFetch = globalThis.fetch, originalNative = globalThis.genieNativeHttps;
+  t.after(() => { globalThis.fetch = originalFetch; globalThis.genieNativeHttps = originalNative; });
+  const tlsPin = '09'.repeat(32);
+  const states = [];
+  const trust = await DirectDesktop.register('https://198.51.100.7:5393');
+  let pending = [];
+  const engine = new DirectDesktop(
+    trust,
+    async () => {},
+    async () => {},
+    items => { pending = items; },
+    () => {},
+    undefined,
+    undefined,
+    state => states.push(state)
+  );
+  t.after(() => engine.stop());
+  engine.start();
+  const { code } = await engine.code();
+  const qr = formatDirectInvitation('https://pair.genie3d.local/', {
+    address: trust.service,
+    code,
+    publicKey: trust.identity.publicKey,
+    tlsPin,
+  });
+  const parsed = directInvitation(qr);
+  assert.equal(parsed.service, 'direct:https://198.51.100.7:5393');
+  assert.equal(parsed.publicKey, trust.identity.publicKey);
+  assert.equal(parsed.tlsPin, tlsPin);
+
+  // Without native pinned HTTPS bridge, browser rejects a self-signed TLS pin requirement honestly
+  delete globalThis.genieNativeHttps;
+  await assert.rejects(requestPairing('', qr, 'Phone', () => {}), /native certificate verification/);
+
+  // With native pinned HTTPS bridge, TLS pin is enforced on every request and code-only re-pairing works for known computer
+  const seenPins = [];
+  globalThis.fetch = () => assert.fail('Pinned TLS must use genieNativeHttps bridge, not unpinned fetch');
+  globalThis.genieNativeHttps = async (url, pin, body) => {
+    assert.equal(url, 'https://198.51.100.7:5393/companion/v1');
+    seenPins.push(pin);
+    if (pin !== tlsPin) throw new Error('Desktop TLS certificate pin did not match.');
+    return await engine.dispatch(body);
+  };
+
+  let firstSas = '';
+  const firstPair = requestPairing('', qr, 'iPhone', n => { firstSas = n; });
+  while (!pending.length || !firstSas) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(engine.connectionState, 'awaiting_approval');
+  await engine.decide(pending[0], true);
+  const record1 = await firstPair;
+  assert.equal(record1.tlsPin, tlsPin);
+  assert.equal(engine.connectionState, 'connected');
+  assert.ok(seenPins.length >= 3 && seenPins.every(p => p === tlsPin));
+
+  // Code-only re-pairing on a known computer without re-scanning QR or typing IP address
+  const secondCode = (await engine.code()).code;
+  const known = { service: record1.service, desktopPublicKey: record1.desktopPublicKey, tlsPin: record1.tlsPin };
+  let secondSas = '';
+  const secondPair = requestPairing('', secondCode, 'iPhone', n => { secondSas = n; }, undefined, known);
+  while (!pending.length || !secondSas) await new Promise(resolve => setTimeout(resolve, 5));
+  await engine.decide(pending[0], true);
+  const record2 = await secondPair;
+  assert.equal(record2.service, 'direct:https://198.51.100.7:5393');
+  assert.equal(record2.tlsPin, tlsPin);
+
+  assert.ok(states.includes('ready_to_pair'));
+  assert.ok(states.includes('awaiting_approval'));
+  assert.ok(states.includes('connecting'));
+  assert.ok(states.includes('connected'));
 });

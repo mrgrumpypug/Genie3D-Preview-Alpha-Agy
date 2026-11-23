@@ -2,6 +2,10 @@
 
 These rules override all ordinary development instructions.
 
+## User-directed RAM policy
+
+Follow [RAM_POLICY.md](docs/agent/RAM_POLICY.md). No arbitrary system-RAM free-memory/commit floors that block, delay, abort, disable features or lower quality. A reservation is allowed only for a specific known workload with an explicit reason, justified amount, owner and lifetime. Old instructions to preserve guessed RAM reserves are superseded. Keep actual allocation-error handling, proper memory ownership and unrelated correctness constraints.
+
 ## Git Safety Rules
 
 Never execute any destructive Git operation directly.

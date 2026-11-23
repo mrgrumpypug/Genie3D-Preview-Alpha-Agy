@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if __package__ in (None,''):sys.path.insert(0,str(ROOT))
 STAGE = ROOT / 'distribution' / 'stage'
 PYTHON_URL = 'https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip'
 PYTHON_SHA256 = 'df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c'
@@ -33,6 +34,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, default=STAGE)
     parser.add_argument('--bootstrap-from', type=Path, help='Reuse an inventory-verified embedded bootstrap from a prior stage.')
+    parser.add_argument('--surface-runtime', type=Path, help='Include a qualified four-worker surface runtime staged by stage_surfaces.py.')
     args = parser.parse_args()
     STAGE = args.output.resolve()
     if not STAGE.is_relative_to((ROOT / 'distribution').resolve()):
@@ -42,6 +44,9 @@ def main():
         raise SystemExit(f'Staging already exists: {STAGE}. Use a new clean checkout for a rebuild.')
     payload = STAGE / 'payload'
     payload.mkdir(parents=True)
+    if args.surface_runtime:
+        from scripts.distribution.stage_surfaces import copy_staged
+        copy_staged(args.surface_runtime,payload/'runtime'/'surfaces')
     copy_source(ROOT / 'genie3d_api', payload / 'genie3d_api', exclude=('models',))
     # API model caches are explicitly excluded, even if they contain remote Python code.
     if (payload / 'genie3d_api' / 'models').exists():

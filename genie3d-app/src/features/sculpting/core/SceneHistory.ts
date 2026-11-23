@@ -12,6 +12,22 @@ export class SceneHistory {
   get canUndo() { return this.index > 0; }
   get canRedo() { return this.index < this.states.length - 1; }
   record(root: THREE.Object3D) {
+    const previous = this.states[this.index];
+    if (previous) {
+      const meshes: THREE.Mesh[] = [];
+      root.traverse(o => { if (o instanceof THREE.Mesh && o.parent) meshes.push(o); });
+      const equal = (a: ArrayLike<number> | undefined, b: ArrayLike<number> | undefined) =>
+        a === b || Boolean(a && b && a.length === b.length && Array.prototype.every.call(a, (n: number, i: number) => n === b[i]));
+      if (meshes.length === previous.length && meshes.every((mesh, i) => {
+        const entry = previous[i];
+        mesh.updateMatrix();
+        return mesh === entry.mesh && mesh.parent === entry.parent && mesh.visible === entry.visible
+          && mesh.matrix.equals(entry.matrix)
+          && equal(mesh.geometry.getAttribute('position')?.array, entry.geometry.getAttribute('position')?.array)
+          && equal(mesh.geometry.index?.array, entry.geometry.index?.array)
+          && JSON.stringify(mesh.geometry.groups) === JSON.stringify(entry.geometry.groups);
+      })) return false;
+    }
     this.states.splice(this.index + 1).forEach(state => this.free(state));
     const state: MeshState[] = [];
     root.traverse(object => {
@@ -29,9 +45,10 @@ export class SceneHistory {
     while (this.states.length > 2 && (this.states.length > 33 || bytes() > 128 * 1024 * 1024)) {
       this.free(this.states.splice(1, 1)[0]); this.index--;
     }
+    return true;
   }
-  undo(root: THREE.Object3D) { if (this.canUndo) this.restore(root, --this.index); }
-  redo(root: THREE.Object3D) { if (this.canRedo) this.restore(root, ++this.index); }
+  undo(root: THREE.Object3D) { if (!this.canUndo) return false; this.restore(root, --this.index); return true; }
+  redo(root: THREE.Object3D) { if (!this.canRedo) return false; this.restore(root, ++this.index); return true; }
   private restore(root: THREE.Object3D, index: number) {
     const state = this.states[index];
     const keep = new Set(state.map(s => s.mesh));

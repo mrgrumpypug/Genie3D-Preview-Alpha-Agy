@@ -93,6 +93,9 @@ def _prior_only(output, work, masks, state, stage, monitor, started, reason, che
         mesh, state['cadfit'] = finish_mesh(mesh, work/'cadfit-finish', check_cancel=check_cancel)
         if not state['cadfit']['accepted']:
             warnings.append('CADFit retained original: '+state['cadfit']['reason'])
+    if settings.get('surface_finish'):
+        from genie3d_api.surfaces.finish import finish_mesh
+        mesh,state['surface_finish']=finish_mesh(mesh,work/'surface-finish',settings.get('surface_finish_options'),check_cancel=check_cancel)
     mesh.export(canonical)
     overlay = mesh.copy()
     overlay.visual.vertex_colors = np.tile([140, 140, 140, 255], (len(mesh.vertices), 1))
@@ -107,13 +110,11 @@ def _prior_only(output, work, masks, state, stage, monitor, started, reason, che
         warnings.append("Printable derivative unavailable: "+str(error))
     if settings["generate_texture"]:
         from genie3d_api.fusion_texture import bake_photos
-        if psutil.virtual_memory().available >= 9*1024**3:
-            painted = work/"generated-color.glb"
-            selected = next(i for i, source in enumerate(state["sources"]) if source["id"] == priors[0]["source_id"])
-            stage("Inferred color", "genie3d_api.fusion_texture:paint_fallback_isolated", [str(canonical), masks[selected], str(painted)], {})
-            mesh = trimesh.load(painted, force="mesh")
-        else:
-            warnings.append("Unsupported color left neutral because generated painting needs 9 GiB free RAM.")
+        painted = work/"generated-color.glb"
+        selected = next(i for i, source in enumerate(state["sources"]) if source["id"] == priors[0]["source_id"])
+        stage("Inferred color", "genie3d_api.fusion_texture:paint_fallback_isolated", [str(canonical), masks[selected], str(painted)], {})
+        from genie3d_api.surfaces.document import load_mesh
+        mesh = load_mesh(painted.read_bytes())
         mesh, texture = bake_photos(mesh, None, [], check_cancel=check_cancel)
         Image.fromarray(texture.pop("support_mask")).save(work/"texture-support.png")
         state["texture"] = texture
@@ -140,6 +141,7 @@ def _prior_only(output, work, masks, state, stage, monitor, started, reason, che
     state.update(status="complete", result=asdict(result), resources=monitor.finish(), elapsed_seconds=round(time.perf_counter()-started, 2))
     _write_json(work/"state.json", state)
     diagnostics = dict(pipeline=result.pipeline, reconstruction_mode="prior-only", experimental=True,
+        surface_finish=state.get('surface_finish'),
         fusion_strategy=settings.get('fusion_strategy'), regional_fusion=state.get('regional_fusion'),
         reconstruction_id=output.stem, camera_count=0, mesh_vertices=len(mesh.vertices), mesh_faces=len(mesh.faces),
         mesh_watertight=bool(mesh.is_watertight), printable_validated=printable is not None, quality=quality,
@@ -151,10 +153,13 @@ def _prior_only(output, work, masks, state, stage, monitor, started, reason, che
 def run_engine(image_paths, output_path, *, mask_paths=None, octree_res=256, steps=40,
                guidance=6.0, seed=0, generate_texture=False, previous_state=None, preferred_source_id=None,
                experimental_assembly=False, cadfit=False, fusion25=False, image_settings=None,
+               surface_finish=False, surface_finish_options=None,
                log=lambda m: None, progress=lambda v: None, check_cancel=lambda: None):
     from genie3d_api.isolated_worker import run_isolated
     from genie3d_api.gen_runner import WEIGHTS_PATH, validate_textured_glb
     from genie3d_api.da3_reconstruction import MODEL_DIR
+    from genie3d_api.surfaces.finish import validate_request
+    surface_options = validate_request(surface_finish, cadfit, surface_finish_options)
     if fusion25 and experimental_assembly:
         raise ValueError('Select Fusion 2.5 or legacy assembly, not both')
     started = time.perf_counter()
@@ -194,6 +199,7 @@ def run_engine(image_paths, output_path, *, mask_paths=None, octree_res=256, ste
         raise ValueError('Preferred source identity is not among the supplied photographs')
     settings = dict(seed=int(seed), steps=steps, guidance=guidance, octree_res=octree_res, process_res=504,
                     sdf_resolution=min(192, max(64, octree_res)), generate_texture=generate_texture, cadfit=cadfit,
+                    surface_finish=surface_finish, surface_finish_options=surface_options,
                     fusion_strategy=REGIONAL_REVISION if experimental_assembly else PRIMARY_STRATEGY,
                     regional_resolution=min(512, max(128, octree_res)),
                     candidate_limit=4, evaluation_resolution=256, preferred_source_id=preferred_source_id,
@@ -233,7 +239,8 @@ def run_engine(image_paths, output_path, *, mask_paths=None, octree_res=256, ste
         t = time.perf_counter()
         record = dict(status='running', memory_before=memory_snapshot())
         state['stages'][name] = record
-        # Persist before launch too: an outer reserve stop can kill this process.
+        # Persist before launch too: cancellation or an actual worker failure
+        # must not lose a completed stage receipt.
         _write_json(work/"state.json", state)
         try:
             from genie3d_api.isolated_worker import run_hunyuan_candidate
@@ -483,6 +490,19 @@ def run_engine(image_paths, output_path, *, mask_paths=None, octree_res=256, ste
         final_evidence.support, final_evidence.conflict = evidence.support, evidence.conflict
         inverse = np.linalg.inv(transform)
         final_evidence.extrinsics = np.stack([(np.vstack([e[:3], [0, 0, 0, 1]])@inverse)[:3] for e in evidence.extrinsics])
+        if surface_finish:
+            from genie3d_api.surfaces.finish import finish_mesh
+            surface_source_vertices=np.asarray(result_mesh.vertices)
+            result_mesh,state['surface_finish']=finish_mesh(result_mesh,work/'surface-finish',surface_options,
+                log=log,check_cancel=check_cancel,evidence=final_evidence)
+            if state['surface_finish']['accepted']:
+                from scipy.spatial import cKDTree
+                _,nearest=cKDTree(surface_source_vertices).query(np.asarray(result_mesh.vertices),workers=1)
+                provenance=provenance[nearest]
+                state['surface_finish']['provenance_transfer']='nearest source vertex; photographic acceptance checked separately'
+            del surface_source_vertices
+            if not state['surface_finish']['accepted']:
+                warnings.append('Surface finish retained original: '+state['surface_finish'].get('reason','proposal rejected'))
         canonical = work/"geometry.glb"
         if not getattr(result_mesh.visual, "material", None):
             result_mesh.visual = trimesh.visual.TextureVisuals(
@@ -520,23 +540,19 @@ def run_engine(image_paths, output_path, *, mask_paths=None, octree_res=256, ste
             from genie3d_api.fusion_texture import bake_photos
             import psutil
             painted = work/"generated-color.glb"
-            # Measured local paint run reached 8.1 GiB tree RSS. Reserve 1 GiB
-            # for the desktop rather than forcing Windows into severe paging.
             available = psutil.virtual_memory().available
-            state["generated_fill"] = {"available_bytes": available, "required_free_bytes": 9*1024**3}
-            if available >= 9*1024**3 and not fusion25:
+            state["generated_fill"] = {"available_bytes": available}
+            if not fusion25:
                 stage("Generated color for unsupported regions", "genie3d_api.fusion_texture:paint_fallback_isolated",
                       [str(canonical), masks[primary], str(painted)], {})
-                paint_mesh = trimesh.load(painted, force="mesh")
+                from genie3d_api.surfaces.document import load_mesh
+                paint_mesh = load_mesh(painted.read_bytes())
                 state["generated_fill"]["status"] = "generated"
             else:
                 paint_mesh = result_mesh
-                state["generated_fill"]["status"] = "neutral_due_to_memory_budget"
                 if fusion25:
                     state['generated_fill']['status'] = 'photo_only_preserve_fused_geometry'
                     warnings.append('Fusion 2.5 photo textures preserve the fused geometry; unsupported color is neutral.')
-                else:
-                    warnings.append("Photo texture baked; unsupported color left neutral because generated painting needs 9 GiB free RAM on this profile.")
             result_mesh, texture = bake_photos(paint_mesh, final_evidence, image_paths, check_cancel=check_cancel)
             Image.fromarray(texture.pop("support_mask")).save(work/"texture-support.png")
             state["texture"] = texture
@@ -568,12 +584,11 @@ def run_engine(image_paths, output_path, *, mask_paths=None, octree_res=256, ste
                 pipeline=settings['fusion_strategy'] if fusion25 else ENGINE_REVISION,
                 texture_path="result.glb" if generate_texture else None, printable_path="printable.stl" if printable else None)
         resources = monitor.finish()
-        if resources["minimum_system_available_bytes"] is not None and resources["minimum_system_available_bytes"] < 512*1024**2:
-            warnings.append("This run exceeded the system RAM reserve; laptop memory acceptance failed.")
         state.update(status="complete", result=asdict(result), elapsed_seconds=round(time.perf_counter()-started, 2),
                      canonical_transform=transform.tolist(), resources=resources)
         _write_json(work/"state.json", state)
         diagnostics = dict(pipeline=result.pipeline, experimental=True, reconstruction_id=output.stem, cadfit=state.get("cadfit"),
+            surface_finish=state.get('surface_finish'),
             fusion_strategy=settings['fusion_strategy'], regional_fusion=state.get("regional_fusion"),
             reconstruction_mode=result.mode,
             camera_count=len(evidence.depth), mesh_vertices=len(result_mesh.vertices), mesh_faces=len(result_mesh.faces),

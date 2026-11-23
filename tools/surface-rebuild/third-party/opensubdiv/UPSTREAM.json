@@ -1,0 +1,5 @@
+{
+  "repository": "PixarAnimationStudios/OpenSubdiv",
+  "revision": "1d90921ea32b9dcae31d30b907cbacefc0c616bf",
+  "changes": "Unmodified source; separate Genie CPU adapter and build configuration"
+}

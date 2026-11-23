@@ -106,7 +106,7 @@ def main():
                       peak_tree_rss_bytes=peak_tree_rss, minimum_free_ram_mb=minimum_ram, minimum_free_vram_mb=minimum_vram,
                       group=store.summary(identity), items=store.page(identity))
         atomic_json(args.output / 'report.json', report)
-    if args.qualify and args.mode == 'parallel' and report['passed'] and max_running >= 2 and minimum_ram >= 2048 and minimum_vram >= 512:
+    if args.qualify and args.mode == 'parallel' and report['passed'] and max_running >= 2 and minimum_vram >= 512:
         from genie3d_api.batch_scheduler import get_manager
         path = get_manager().store.root / 'parallel-profiles.json'
         path.parent.mkdir(parents=True, exist_ok=True)
