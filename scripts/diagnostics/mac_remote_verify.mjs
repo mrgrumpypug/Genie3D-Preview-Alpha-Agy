@@ -45,7 +45,7 @@ export async function remoteCommand(device, command) {
 }`;
 
 const server = await createServer({
-  configFile: false, root: resolve('genie3d-app'), cacheDir: join(output, 'vite-cache'), logLevel: 'error',
+  configFile: false, root: resolve('genie3d-app'), cacheDir: join(output, 'vite-cache-mac'), logLevel: 'error',
   server: { host: '127.0.0.1', port: 0, watch: null },
   plugins: [{
     name: 'mac-remote-transport-fixture',

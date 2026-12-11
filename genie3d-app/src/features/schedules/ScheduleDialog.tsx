@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ModelInstaller } from '../../components/ModelInstaller';
 import { useExpandedView } from '../../store/useExpandedView';
+import type { ModelPreflightInfo, PreflightResponse } from '../../types/model_manifest';
 import type { BatchGroup } from '../batch/batchApi';
 import {
   defaultOnceDateTimeLocal,
@@ -64,6 +66,8 @@ export function ScheduleDialog({
   const [stopAfterConcepts, setStopAfterConcepts] = useState(Boolean(editing?.payload.stop_after_concepts));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [missingModel, setMissingModel] = useState<ModelPreflightInfo | null>(null);
+  const [installerOpen, setInstallerOpen] = useState(false);
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -72,6 +76,7 @@ export function ScheduleDialog({
   }, []);
 
   useEffect(() => {
+    if (installerOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -97,7 +102,14 @@ export function ScheduleDialog({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [saving, onClose]);
+  }, [saving, onClose, installerOpen]);
+
+  const closeInstaller = () => {
+    setInstallerOpen(false);
+    setMissingModel(null);
+    setError('');
+    requestAnimationFrame(() => dialogRef.current?.focus());
+  };
 
   const toggleDay = (day: number) => {
     setDaysOfWeek(current =>
@@ -109,6 +121,7 @@ export function ScheduleDialog({
     event.preventDefault();
     if (saving) return;
     setError('');
+    setMissingModel(null);
 
     let runAt: number | undefined;
     if (recurrence === 'once') {
@@ -173,6 +186,24 @@ export function ScheduleDialog({
 
     setSaving(true);
     try {
+      if (import.meta.env.VITE_GENIE_AUTO_SETUP === '1' && kind === 'prompt_batch' && editing?.enabled !== false) {
+        const modelId = editing?.payload.settings?.concept_model ?? 'flux2-klein-4b';
+        const result = await fetch(`http://127.0.0.1:8765/models/preflight?active_model=${encodeURIComponent(modelId)}`, {
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!result.ok) throw new Error('Could not check the text-to-image module. Try Schedule again.');
+        const { models } = await result.json() as PreflightResponse;
+        const model = models.find(item => item.id === modelId);
+        if (!model?.adapter_available) {
+          setError('This text-to-image module is unavailable. You can schedule a saved photo batch.');
+          return;
+        }
+        if (!model.is_installed) {
+          setMissingModel(model);
+          setError('Install the text-to-image module before scheduling prompts.');
+          return;
+        }
+      }
       if (editing) {
         await updateSchedule(editing.id, payload);
         onSaved?.(`Updated "${name.trim() || editing.name}"`);
@@ -200,6 +231,11 @@ export function ScheduleDialog({
       setSaving(false);
     }
   };
+
+  if (installerOpen && missingModel) {
+    return <ModelInstaller models={[missingModel]} initialModelId={missingModel.id} onClose={closeInstaller}
+      onInstalled={closeInstaller} />;
+  }
 
   return createPortal(
     <div
@@ -418,9 +454,15 @@ export function ScheduleDialog({
               Delete
             </button>
           )}
-          <button type="submit" className="schedule-submit-btn glass-action" disabled={saving}>
-            {saving ? 'Saving…' : editing ? 'Save' : 'Schedule'}
-          </button>
+          {missingModel ? (
+            <button type="button" className="schedule-submit-btn glass-action" onClick={() => setInstallerOpen(true)}>
+              Install text-to-image module
+            </button>
+          ) : (
+            <button type="submit" className="schedule-submit-btn glass-action" disabled={saving}>
+              {saving ? 'Saving…' : editing ? 'Save' : 'Schedule'}
+            </button>
+          )}
         </footer>
       </form>
     </div>,

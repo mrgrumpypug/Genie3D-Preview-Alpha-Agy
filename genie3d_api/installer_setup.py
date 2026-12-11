@@ -34,9 +34,10 @@ async def installed_lifespan(_app):
             await _backend.stop_batches()
 
 app = FastAPI(title='Genie3D installed setup', lifespan=installed_lifespan)
+# This middleware also handles preflight for the mounted desktop API.
 app.add_middleware(CORSMiddleware, allow_origins=['tauri://localhost', 'http://tauri.localhost',
     'https://tauri.localhost', 'http://localhost:1420', 'http://127.0.0.1:1420'],
-    allow_methods=['GET', 'POST'], allow_headers=['Content-Type', 'X-Genie-Setup'])
+    allow_methods=['GET', 'POST', 'PATCH', 'DELETE'], allow_headers=['Content-Type', 'X-Genie-Setup'])
 _lock = threading.Lock()
 _state = dict(phase='required',
               message='Preparing setup', file='', downloaded=0, total=0, error=None)
@@ -241,7 +242,7 @@ def run_setup(existing_root=None, include_concepts=False):
         activate_backend()
         write_json(DATA / 'setup-complete.json', dict(completed=time.time(), runtime='python314-cu126',
                    models=[m['id'] for m in model_lock() if m['default']], inferenceQualified=False))
-        update(phase='ready', message='AI components are installed. Ready to generate.', error=None)
+        update(phase='ready', message='Setup complete. Ready to generate.', error=None)
     except Exception as error:
         update(phase='error', message='Setup paused. Completed downloads are kept; retry is safe.', error=str(error))
 
@@ -294,6 +295,6 @@ app.include_router(router)
 if setup_complete():
     try:
         activate_backend()
-        update(phase='ready', message='AI components are installed. Ready to generate.')
+        update(phase='ready', message='Setup complete. Ready to generate.')
     except Exception as error:
         update(phase='error', message='Installed backend could not start. Retry setup.', error=str(error))

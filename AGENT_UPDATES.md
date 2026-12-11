@@ -2564,3 +2564,9 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 - Applied targeted glass styling and moved experimental entry points behind Developer Tools. Fixed inverted Cookie Cutter input and exposed failed tracing. Tray Quit returns to the workspace review.
 - Built the frontend, Windows native app, and 48.2 MB unsigned MSIX. Verified the staged Python bootstrap route and the synthetic first-run UI.
 - Next: qualify signing and installed inference on Windows, and run and verify the Mac build and compute path. [Release notes](docs/agent/DECEMBER_ALPHA_RELEASE_COPY.md).
+
+## 2026-12-11 — Codex — Installed scheduler and Apple Silicon launch
+
+- Fixed browser preflight for installed Schedule and notification edits. Windows reached ready after a cold CUDA runtime download and read-only model verification. Schedule create, edit, and delete passed through that packaged API in a throwaway profile.
+- A new prompt schedule checks for the optional text-to-image module before saving. The existing installer opens from the calendar dialog and returns to the preserved draft. The photo-batch path still opens directly.
+- The Apple Silicon workflow mounted its DMG, checked the executable and ad-hoc signature, and launched the native WebView with Web Crypto enabled. The Mac browser flow passed with a simulated paired host. Next checks are the disposable Windows model download and generation probes, public signing, and paired hardware.

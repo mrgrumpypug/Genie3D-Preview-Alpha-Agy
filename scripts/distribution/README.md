@@ -39,9 +39,8 @@ The UI offers retry or verified existing-folder reuse. It reports actual per-fil
 bytes, runtime-install activity and errors. Setup readiness includes CUDA/native-import
 checks; actual inference/export is a separate release acceptance gate.
 
-Requirements: Windowsx64, NVIDIA CUDA GPU with at least8GB VRAM,16GB system RAM,
-current NVIDIA driver, and at least26GiB free disk (more for optional models).
-Multi-photo preflight also honors its declared4,000MB currently free RAM minimum.
+Requirements: Windows x64, NVIDIA CUDA GPU with at least 8 GB VRAM, current NVIDIA
+driver, and at least 26 GiB free disk (more for optional models).
 The fresh Lancia47.4min job produced a plausible GLB, but failed memory acceptance
 under the busy laptop's paging pressure. Do not label this a completed optimization.
 

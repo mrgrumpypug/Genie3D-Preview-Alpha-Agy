@@ -87,6 +87,23 @@ class DownloadTests(unittest.TestCase):
             calls.stop_notifications.assert_awaited_once()
             calls.stop_batches.assert_awaited_once()
 
+    def test_installed_desktop_can_preflight_schedule_updates_and_deletes(self):
+        from fastapi.testclient import TestClient
+
+        from genie3d_api.installer_setup import app
+
+        client = TestClient(app)
+        for path, method in [('/schedules/example', 'PATCH'), ('/schedules/example', 'DELETE'),
+                             ('/notifications/example', 'DELETE')]:
+            with self.subTest(path=path, method=method):
+                response = client.options(path, headers={
+                    'Origin': 'http://tauri.localhost',
+                    'Access-Control-Request-Method': method,
+                    'Access-Control-Request-Headers': 'Content-Type',
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers['access-control-allow-origin'], 'http://tauri.localhost')
+
 
 if __name__ == '__main__':
     unittest.main()

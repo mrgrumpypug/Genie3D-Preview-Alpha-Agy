@@ -20,6 +20,7 @@ import { createRoot } from 'react-dom/client';
 import { DropZone } from './components/DropZone';
 import { SetupWizard } from './components/SetupWizard';
 import { SaveExportHub } from './features/save-export/SaveExportHub';
+import { ScheduleDialog } from './features/schedules/ScheduleDialog';
 import { useDevStore } from './store/useDevStore';
 import { useProjectStore } from './store/useProjectStore';
 import './styles/globals.css';
@@ -27,6 +28,8 @@ import './styles/globals.css';
 function Preview() {
   const experimental = useDevStore(state => state.experimentalTools);
   const [photoMode, setPhotoMode] = useState(false);
+  const [promptScheduleOpen, setPromptScheduleOpen] = useState(false);
+  window.openPromptSchedule = () => setPromptScheduleOpen(true);
   return <main style={{maxWidth: 750, margin: '100px auto', padding: '0 20px'}}>
     <DropZone onImageDropped={() => {}} onMultipleImages={(files, model) => {
       window.reviewedPhotos = { count: files.length, model };
@@ -37,6 +40,8 @@ function Preview() {
       onOpenCookieCutter={experimental ? () => {} : undefined} onSelectCookieCutter={experimental ? () => {} : undefined} />
     <SetupWizard />
     <SaveExportHub />
+    {promptScheduleOpen && <ScheduleDialog editing={null} source="prompt_batch" groups={[]}
+      onClose={() => setPromptScheduleOpen(false)} />}
   </main>;
 }
 window.enableExperiments = () => useDevStore.getState().setExperimentalTools(true);
@@ -44,7 +49,7 @@ window.openExport = () => useProjectStore.setState({isHubOpen: true, hubNav: 'sa
 createRoot(document.getElementById('root')).render(<Preview />);`;
 
 const server = await createServer({
-  configFile: false, root, cacheDir: join(output, 'vite-cache'), logLevel: 'error',
+  configFile: false, root, cacheDir: join(output, 'vite-cache-windows'), logLevel: 'error',
   server: { host: '127.0.0.1', port: 0, watch: null },
   plugins: [{
     name: 'alpha-fixture',
@@ -64,12 +69,14 @@ const report = { checks: [], errors: [] };
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ channel: 'msedge' });
+  browser = await chromium.launch({ channel: 'msedge', args: ['--disable-gpu'] });
   const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });
   await page.addInitScript(() => localStorage.setItem('genie3d:multiview_model', 'vggt-omega'));
   page.on('pageerror', error => report.errors.push(error.message));
   let phase = 'required';
   let starts = 0;
+  let promptModelInstalled = false;
+  let scheduleCreated = null;
   await page.route('http://127.0.0.1:8765/**', route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/setup/start' && route.request().method() === 'POST') {
@@ -85,6 +92,21 @@ try {
         downloaded: phase === 'models' ? 1024 ** 3 : 0, total: phase === 'models' ? 2 * 1024 ** 3 : 0,
         file: phase === 'models' ? 'Hunyuan shape model' : '',
       } });
+    }
+    if (url.pathname === '/models/preflight') {
+      return route.fulfill({ json: { models: [{ id: 'flux2-klein-4b', name: 'FLUX.2 klein 4B',
+        adapter_available: true, is_installed: promptModelInstalled, manifest: { capabilities: { text_to_image: true } } }] } });
+    }
+    if (url.pathname === '/models/flux2-klein-4b/installation') {
+      if (route.request().method() === 'POST') promptModelInstalled = true;
+      return route.fulfill({ json: { state: promptModelInstalled ? 'complete' : 'idle', message: '' } });
+    }
+    if (url.pathname === '/schedules') {
+      if (route.request().method() === 'POST') {
+        scheduleCreated = route.request().postDataJSON();
+        return route.fulfill({ json: { name: 'Weekend photos', ...scheduleCreated } });
+      }
+      return route.fulfill({ json: { schedules: [] } });
     }
     return route.fulfill({ json: { models: [] } });
   });
@@ -150,6 +172,22 @@ try {
   await page.waitForFunction(() => window.reviewedPhotos);
   assert.deepEqual(await page.evaluate(() => window.reviewedPhotos), { count: 2, model: 'da3-base' });
   report.checks.push('Previously saved VGGT-Omega preferences route ordinary multi-photo intake through Genie Fusion.');
+
+  await page.evaluate(() => window.openPromptSchedule());
+  const schedule = page.getByRole('dialog', { name: 'Schedule prompt' });
+  await schedule.getByRole('textbox', { name: 'Prompts' }).fill('A brass compass');
+  await schedule.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await schedule.getByRole('alert').getByText('Install the text-to-image module before scheduling prompts.').waitFor();
+  assert.equal(scheduleCreated, null);
+  await schedule.getByRole('button', { name: 'Install text-to-image module' }).click();
+  const installer = page.getByRole('dialog', { name: 'Model installation' });
+  await installer.getByRole('button', { name: 'Download and install' }).click();
+  await schedule.getByRole('textbox', { name: 'Prompts' }).waitFor();
+  assert.equal(await schedule.getByRole('textbox', { name: 'Prompts' }).inputValue(), 'A brass compass');
+  await schedule.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await schedule.waitFor({ state: 'detached' });
+  assert.deepEqual(scheduleCreated.prompts, [{ prompt: 'A brass compass', count: 1 }]);
+  report.checks.push('Missing text-to-image setup opens the installer and keeps the schedule draft.');
   assert.deepEqual(report.errors, []);
 } finally {
   writeFileSync(join(output, 'report.json'), JSON.stringify(report, null, 2));

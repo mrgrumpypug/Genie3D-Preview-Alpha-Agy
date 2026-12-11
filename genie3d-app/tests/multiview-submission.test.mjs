@@ -20,7 +20,7 @@ function callback(path, name, context) {
   const code = ts.transpileModule(`globalThis.handler = ${declaration.initializer.getText(ast)}`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  const sandbox = { useCallback: fn => fn, companionWorkspace, cookieCutterSelected: false, photogrammetrySelected: false, needsToolChoice: false, MAX_IMAGES: 20, onOpenCookieCutter: undefined, ...context };
+  const sandbox = { useCallback: fn => fn, companionWorkspace, cookieCutterSelected: false, photogrammetrySelected: false, legacyGeneration: false, needsToolChoice: false, MAX_IMAGES: 20, onOpenCookieCutter: undefined, ...context };
   const session = { id: 'fixture', runtime: {}, status: 'idle' };
   sandbox.projectSessions = { capture: () => ({ ...context, session, project: context.useProjectStore }),
     acquire: async () => {}, finish() {}, submit: (_id, ...args) => context.fetch(...args) };
@@ -367,6 +367,8 @@ test('stage Back opens photo preparation retaining the original files', async ()
   const files = state.multiFiles;
   const navigate = callback('../src/App.tsx', 'navigateStage', {
     stageContext: { blocked: '' }, isGeneratingRef: { current: false },
+    activeSession: { id: 'fixture' }, useProjectSessions: { getState: () => ({ activeId: 'fixture' }) },
+    activeBatchGroup: null,
     useProjectStore: { getState: () => ({ conceptIterations: [], meshVersions: [], multiFiles: files, closeHub() {} }) },
     state, setState: update => { state = update(state); }, runProjectNavigation: async action => { await action(); return true; },
     batchGroupId: null, batchDraftRef: { current: null }, batchReviewOpen: false, batchOpen: false,
@@ -396,7 +398,7 @@ test('explicit photogrammetry Continue preserves staged files and calls onMultip
       passedFiles = files;
       passedModel = modelId;
     },
-    multiViewModelId: 'da3-base',
+    multiViewModelId: 'vggt-omega',
   });
 
   await continueImages();
