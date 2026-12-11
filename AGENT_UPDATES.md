@@ -2591,3 +2591,8 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 
 - The packer accepts an RFC 3161 timestamp URL for a Windows certificate. A test double verified that SignTool receives the timestamp options before signature verification and the package is hashed after signing.
 - Captured the production frontend with a staged synthetic photo and the original wordmark. The Windows lifecycle workflow is building the native candidate after sealing its payload.
+
+## 2026-12-11 — Codex — Clean Windows package lifecycle verified
+
+- Private workflow run 48838731053 installed under disposable runner trust, activated both versions across upgrade, confirmed each used its own bundled Python and locked model manifest, then uninstalled. The temporary certificate stayed inside the runner.
+- The production screenshot shows the retained Inter wordmark and glass action with a synthetic photo. Twenty-nine focused remote protocol checks passed. Next are a public publisher certificate, retail Windows GPU acceptance, and the Apple signing and paired-device checks.
