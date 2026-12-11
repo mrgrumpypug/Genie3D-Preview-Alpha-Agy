@@ -1,0 +1,46 @@
+name: Windows alpha install validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: genie3d-app/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.6'
+      - name: Seal the installer payload
+        run: |
+          python scripts/distribution/stage.py --output distribution/stage-alpha
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/distribution/verify_stage.py distribution/stage-alpha
+      - name: Build Windows x64
+        working-directory: genie3d-app
+        env:
+          VITE_GENIE_AUTO_SETUP: '1'
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npx --no-install tauri build --no-bundle --config src-tauri/tauri.alpha.conf.json
+      - name: Verify install, upgrade, and uninstall with runner-only trust
+        shell: powershell
+        run: .\scripts\diagnostics\windows_msix_install_verify.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-msix-install-evidence
+          path: ${{ runner.temp }}/genie-msix-install-evidence.json
+          if-no-files-found: warn

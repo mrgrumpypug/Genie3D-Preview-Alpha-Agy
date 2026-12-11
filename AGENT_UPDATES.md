@@ -2581,3 +2581,8 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 
 - The original Inter CDN files now ship with the private alpha. The desktop wordmark keeps its original size, weight, tracking, gradient and animation. Chromium reported bundled Inter glyphs with both font CDNs blocked. The Windows diagnostic passed six scenarios and the Mac browser fixture passed five with Inter loaded.
 - Documented public-trust certificate enrollment for an individual EU publisher, an EU organization, and private Microsoft Store distribution. The test packages are being rebuilt with the bundled font.
+
+## 2026-12-11 — Codex — Rebuilt original-font packages
+
+- Verified the 48,398,226-byte Windows MSIX has the expected x64 executable and embedded Inter assets. Apple Silicon run 48824385619 verified Inter inside the mounted native app and produced a matching 4,256,115-byte DMG.
+- Added a manual Windows MSIX install, upgrade, and uninstall check on an ephemeral GitHub runner. The runner's private test key and package stay inside the runner. Next action is to inspect the lifecycle run for Windows AppX acceptance and bootstrap evidence.
