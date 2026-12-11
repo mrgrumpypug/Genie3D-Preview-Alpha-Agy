@@ -615,12 +615,9 @@ fn resolve_launch_spec(app: &AppHandle) -> Option<LaunchSpec> {
         let payload = resources.join("payload");
         if payload.join("distribution/runtime-lock.json").is_file() {
             let data = app.path().app_local_data_dir().ok()?;
-            let installed = data.join("runtime/python/python.exe");
-            let python = if data.join("runtime-ready.json").is_file() && installed.is_file() {
-                installed
-            } else {
-                resources.join("python/python.exe")
-            };
+            // The bundled bootstrap always resolves the current package payload,
+            // including after MSIX replaces the versioned installation folder.
+            let python = resources.join("python/python.exe");
             return Some(LaunchSpec { python, root: payload, source: "installed Python", data: Some(data) });
         }
     }

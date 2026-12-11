@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createServer } from '../../genie3d-app/node_modules/vite/dist/node/index.js';
 
@@ -10,6 +10,9 @@ const output = resolve(process.argv[2] ?? 'output/verification/alpha-release');
 mkdirSync(output, { recursive: true });
 const root = resolve('genie3d-app');
 const id = join(root, 'src', '__alpha_fixture.tsx').replaceAll('\\', '/');
+const modelLock = JSON.parse(readFileSync('scripts/distribution/model-lock.json', 'utf8'));
+const requiredBytes = modelLock.filter(model => model.default)
+  .flatMap(model => model.files).reduce((total, file) => total + file.size, 0);
 process.env.VITE_GENIE_AUTO_SETUP = '1';
 
 const fixture = `import React from 'react';
@@ -70,7 +73,7 @@ try {
     }
     if (url.pathname === '/setup/status') {
       return route.fulfill({ json: {
-        phase, requiredBytes: 19 * 1024 ** 3, dataDirectory: 'C:/Fixture',
+        phase, requiredBytes, dataDirectory: 'C:/Fixture',
         message: phase === 'models' ? 'Downloading Hunyuan3D' : 'Getting the setup ready',
         downloaded: phase === 'models' ? 1024 ** 3 : 0, total: phase === 'models' ? 2 * 1024 ** 3 : 0,
         file: phase === 'models' ? 'Hunyuan shape model' : '',

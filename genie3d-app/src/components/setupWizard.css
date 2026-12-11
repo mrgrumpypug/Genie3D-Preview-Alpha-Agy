@@ -24,6 +24,7 @@
 }
 
 .setup-card h1 { margin: 0; font-size: 21px; line-height: 1.2; font-weight: 650; }
+.setup-layer:focus { outline: none; }
 .setup-card p { margin: 0; font-size: 13px; line-height: 1.45; }
 .setup-card small, .setup-card .setup-download-size { color: #afbdd5; font-size: 12px; }
 .setup-card summary { cursor: pointer; color: #b7c8e3; font-size: 12px; }

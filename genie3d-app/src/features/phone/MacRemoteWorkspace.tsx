@@ -166,7 +166,7 @@ export default function MacRemoteWorkspace() {
       </> : <>
         <div className="mac-remote-title">
           <h1>{snapshot?.project || 'Genie 3D'}</h1>
-          <button type="button" className="btn btn-ghost" disabled={locked} onClick={forget}>Forget on this Mac</button>
+          <button type="button" className="btn btn-ghost" disabled={Boolean(operation)} onClick={forget}>Forget on this Mac</button>
         </div>
         <p>{online ? 'Windows host online' : 'Waiting for the Windows host'}</p>
         <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden

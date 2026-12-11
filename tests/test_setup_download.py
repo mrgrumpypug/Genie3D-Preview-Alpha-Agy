@@ -1,9 +1,12 @@
 import hashlib
+import asyncio
+import sys
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
 
 from genie3d_api.setup_download import download, verified
 
@@ -57,6 +60,32 @@ class DownloadTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join()
+
+    def test_installed_backend_starts_and_stops_scheduled_runs(self):
+        from genie3d_api import installer_setup
+
+        calls = Mock()
+        calls.stop_schedules = AsyncMock()
+        calls.stop_notifications = AsyncMock()
+        calls.stop_batches = AsyncMock()
+        with patch.object(installer_setup, '_backend', None), patch.object(installer_setup.app, 'mount') as mount, patch.object(installer_setup, 'configure_runtime_path') as configure:
+            with patch('genie3d_api.server', calls, create=True):
+                with patch.object(sys, 'path', sys.path.copy()), patch.object(sys, 'executable', sys.executable):
+                    installer_setup.activate_backend()
+                    installer_setup.activate_backend()
+            mount.assert_called_once_with('/', calls.app)
+            calls.begin_batch_recovery.assert_called_once()
+            calls.begin_schedule_engine.assert_called_once()
+            configure.assert_called_once()
+
+            async def close_installed_app():
+                async with installer_setup.installed_lifespan(installer_setup.app):
+                    pass
+
+            asyncio.run(close_installed_app())
+            calls.stop_schedules.assert_awaited_once()
+            calls.stop_notifications.assert_awaited_once()
+            calls.stop_batches.assert_awaited_once()
 
 
 if __name__ == '__main__':

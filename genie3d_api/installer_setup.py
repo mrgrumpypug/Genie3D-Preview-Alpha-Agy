@@ -29,6 +29,8 @@ async def installed_lifespan(_app):
         yield
     finally:
         if _backend is not None:
+            await _backend.stop_schedules()
+            await _backend.stop_notifications()
             await _backend.stop_batches()
 
 app = FastAPI(title='Genie3D installed setup', lifespan=installed_lifespan)
@@ -37,7 +39,7 @@ app.add_middleware(CORSMiddleware, allow_origins=['tauri://localhost', 'http://t
     allow_methods=['GET', 'POST'], allow_headers=['Content-Type', 'X-Genie-Setup'])
 _lock = threading.Lock()
 _state = dict(phase='required',
-              message='Preparing AI setup', file='', downloaded=0, total=0, error=None)
+              message='Preparing setup', file='', downloaded=0, total=0, error=None)
 _backend = None
 
 
@@ -113,16 +115,21 @@ def configure_runtime_files():
                 shutil.copy2(path, destination)
 
 
+def configure_runtime_path():
+    (RUNTIME / 'python314._pth').write_text(
+        f'python314.zip\n.\nLib/site-packages\n{SOURCE}\nimport site\n', encoding='utf-8')
+
+
 def install_runtime():
     if (DATA / 'runtime-ready.json').is_file() and (RUNTIME / 'python.exe').is_file():
+        configure_runtime_path()
         configure_runtime_files()
         return
     update(phase='runtime', message='Preparing the private Python/CUDA runtime')
     bundled = Path(sys.executable).parent
     if not (RUNTIME / 'python.exe').is_file():
         shutil.copytree(bundled, RUNTIME, dirs_exist_ok=True)
-    (RUNTIME / 'python314._pth').write_text(
-        f'python314.zip\n.\nLib/site-packages\n{SOURCE}\nimport site\n', encoding='utf-8')
+    configure_runtime_path()
     wheels = json.loads((DISTRIBUTION / 'runtime-lock.json').read_text())
     paths = []
     for wheel in wheels:
@@ -192,6 +199,7 @@ def activate_backend():
     global _backend
     if _backend is not None:
         return
+    configure_runtime_path()
     if str(RUNTIME_SITE) not in sys.path:
         sys.path.insert(0, str(RUNTIME_SITE))
     sys.executable = str(RUNTIME / 'python.exe')
@@ -201,6 +209,7 @@ def activate_backend():
     # Mounted ASGI sub-apps do not receive the parent's lifespan events. Start
     # recovery here after verified setup, and stop via installed_lifespan above.
     server.begin_batch_recovery()
+    server.begin_schedule_engine()
 
 
 def run_setup(existing_root=None, include_concepts=False):
@@ -209,14 +218,16 @@ def run_setup(existing_root=None, include_concepts=False):
         # Enough for CUDA wheels, installed runtime, original+converted shape and other mandatory models.
         optional_size = sum(f['size'] for m in model_lock() if not m['default'] for f in m['files']) if include_concepts else 0
         if shutil.disk_usage(DATA).free < 26 * 1024**3 + optional_size:
-            raise ValueError('AI setup needs at least 26 GiB free disk space (more with optional text-to-image).')
-        gpu = subprocess.run(['nvidia-smi', '--query-gpu=memory.total', '--format=csv,noheader,nounits'],
-            capture_output=True, text=True, timeout=20,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        if gpu.returncode or not any(float(line.strip()) >= 7680 for line in gpu.stdout.splitlines() if line.strip()):
+            raise ValueError('Setup needs at least 26 GiB of free disk space (more with optional text-to-image).')
+        try:
+            gpu = subprocess.run(['nvidia-smi', '--query-gpu=memory.total', '--format=csv,noheader,nounits'],
+                capture_output=True, text=True, timeout=20,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except (FileNotFoundError, subprocess.TimeoutExpired) as error:
+            raise ValueError('Install or update the NVIDIA driver before running setup.') from error
+        if gpu.returncode or not any(int(line.strip()) >= 7680 for line in gpu.stdout.splitlines() if line.strip().isdigit()):
             raise ValueError('An NVIDIA GPU with at least 8 GB VRAM and a working NVIDIA driver is required.')
         install_runtime()
-        install_models(existing_root, include_concepts)
         update(phase='checking', message='Checking the installed CUDA runtime', file='', downloaded=0, total=0)
         probe = subprocess.run([str(RUNTIME / 'python.exe'), '-c',
             "import torch; assert torch.cuda.is_available(), 'NVIDIA CUDA is unavailable; update the NVIDIA driver'; "
@@ -226,6 +237,7 @@ def run_setup(existing_root=None, include_concepts=False):
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         if probe.returncode:
             raise RuntimeError('Installed runtime check failed: ' + probe.stderr[-1500:])
+        install_models(existing_root, include_concepts)
         activate_backend()
         write_json(DATA / 'setup-complete.json', dict(completed=time.time(), runtime='python314-cu126',
                    models=[m['id'] for m in model_lock() if m['default']], inferenceQualified=False))

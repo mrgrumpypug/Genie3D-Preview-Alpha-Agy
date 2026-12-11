@@ -1500,7 +1500,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
               type="button"
               className="glass-action"
               onClick={hasImageIntake ? handleContinueImages : handleSubmitPrompt}
-              aria-label={needsToolChoice ? 'Choose a tool to continue' : photogrammetrySelected ? 'Continue to Advanced photogrammetry' : cookieCutterSelected ? hasImageIntake ? 'Create cookie cutter from image' : 'Generate cookie cutter from prompt' : batchSelected ? hasImageIntake ? 'Proceed to batch review' : 'Choose batch prompt options' : undefined}
+              aria-label={needsToolChoice ? 'Choose a tool to continue' : photogrammetrySelected ? 'Continue to Advanced photogrammetry' : cookieCutterSelected ? hasImageIntake ? 'Create cookie cutter from image' : 'Generate cookie cutter from prompt' : batchSelected ? hasImageIntake ? 'Proceed to batch review' : 'Choose batch prompt options' : hasImageIntake ? 'Review photos' : 'Generate reference image'}
               aria-haspopup={batchSelected && !hasImageIntake ? 'menu' : undefined}
               aria-expanded={batchSelected && !hasImageIntake ? activeActionMenu === 'batch-prompt' : undefined}
               disabled={!hasAction || isGeneratingConcept || pendingIntake > 0 || (photogrammetrySelected && stagedFiles.length < 2)}

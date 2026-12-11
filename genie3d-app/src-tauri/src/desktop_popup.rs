@@ -42,13 +42,14 @@ pub fn get_or_create_popup(app: &AppHandle, menu_type: &str) -> Result<WebviewWi
         .title(if menu_type == "view" { "Genie 3D View" } else { "Genie 3D Instructions" })
         .inner_size(default_width, default_height)
         .decorations(false)
-        .transparent(true)
         .resizable(false)
         .shadow(false)
         .skip_taskbar(true)
         .always_on_top(true)
         .visible(false);
 
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.transparent(true);
     let builder = if menu_type == "tooltip" { builder.focused(false).focusable(false) } else { builder };
     let window = builder.build().map_err(|e| format!("Failed to create popup window ({label}): {e}"))?;
 
