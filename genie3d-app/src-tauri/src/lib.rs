@@ -78,7 +78,7 @@ fn checking_remote_window() -> bool {
 #[tauri::command]
 fn report_remote_window(ready: bool, app: tauri::AppHandle) {
     if checking_remote_window() {
-        println!("Remote workspace WebView and Web Crypto ready: {ready}");
+        println!("Remote workspace WebView, Web Crypto and bundled Inter ready: {ready}");
         app.exit(if ready { 0 } else { 1 });
     }
 }
@@ -92,8 +92,12 @@ pub fn run() {
             {
                 let _ = view.eval(r#"
                     const started = performance.now();
+                    let bundledFontReady = false;
+                    void document.fonts.load('650 21px Inter', 'Connect to Genie 3D').then(faces => {
+                      bundledFontReady = faces.some(face => face.family === 'Inter' && face.status === 'loaded');
+                    }).catch(() => {});
                     const probe = setInterval(() => {
-                      const ready = !!document.querySelector('.mac-remote') && !!window.crypto?.subtle;
+                      const ready = !!document.querySelector('.mac-remote') && !!window.crypto?.subtle && bundledFontReady;
                       if (ready || performance.now() - started > 12000) {
                         clearInterval(probe);
                         void window.__TAURI_INTERNALS__.invoke('report_remote_window', {ready});

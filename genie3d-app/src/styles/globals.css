@@ -1,10 +1,10 @@
 /* ===================================================================
    Genie 3D — Global Design System
-   Font: Inter (Google Fonts)
+   Font: Inter (bundled)
    Palette: Deep space dark / Electric blue / Neon violet / Soft white
    =================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import './inter.css';
 
 /* ── CSS Variables ─────────────────────────────────────────────── */
 :root {

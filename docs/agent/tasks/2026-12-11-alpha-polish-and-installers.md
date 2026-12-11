@@ -9,3 +9,7 @@
 - Mac evidence: Apple Silicon run `48822266590` verified the mounted DMG, arm64 executable and ad-hoc signature before the native WebView and Web Crypto smoke test. The browser passed pairing, upload, generation, GLB integrity, and offline behavior with a simulated host.
 - Regression evidence: Windows and Mac browser fixtures each passed five scenarios. Focused Python passed 14. Full frontend passed 343 of 362 with 19 baseline failures. The agent context checker reports inherited stale index entries and absent historical evidence in the isolated clone.
 - Pending: trusted Windows signing, Apple Developer ID signing and notarization, a signed clean-machine lifecycle test, real inter-device pairing and tray transfer, and full native multi-photo acceptance. Check WSL registration after the host restarts to finish xtool. [Release verification](../DECEMBER_ALPHA_RELEASE_COPY.md).
+
+## Brand and Windows publisher follow-up
+
+Filip flagged the wordmark in the screenshots and requested a Windows certificate path. The original composer uses Inter 800 at 48 px with −2 px tracking. The independent screenshots disabled the original font network request, causing a system-font fallback. Scope is to bundle the original Inter font, confirm its rendering on both releases, replace the screenshots, and document the public-trust certificate enrollment paths. The original checkout stays the typography reference. Next action is to compare the actual fonts and rebuild both test packages.

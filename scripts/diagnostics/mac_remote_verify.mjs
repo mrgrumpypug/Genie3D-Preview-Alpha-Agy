@@ -67,7 +67,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, acceptDownloads: true });
   page.on('pageerror', error => errors.push(error.message));
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.route('https://fonts.gstatic.com/**', route => route.abort());
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`, { waitUntil: 'domcontentloaded' });
+  const fonts = await page.evaluate(async () => (await document.fonts.load('650 21px Inter', 'Connect to Genie 3D'))
+    .map(font => ({ family: font.family, status: font.status })));
+  assert.deepEqual(fonts, [{ family: 'Inter', status: 'loaded' }]);
   await page.getByLabel('Pairing code').fill('ABCD-EFGH');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByText('123456', { exact: true }).waitFor();

@@ -1,5 +1,7 @@
 # Changelog
 
+- 11 December 2026: bundled the original Inter fonts for offline rendering on Windows and macOS. Verified the existing Genie 3D wordmark uses the brand font in the release build.
+
 - 11 December 2026: polished selected primary actions and first-run setup with tinted glass. Moved experimental options into Developer Tools, improved Cookie Cutter tracing, and added isolated MSIX and Apple Silicon packaging paths.
 
 - 23 November 2026: New project preserves background generation and opens a composer. New requests wait in a cancellable Queue, running projects show a small sidebar ring, and results return to their originating projects. Shared glass/menu/editor/save patterns retained; queue is session-only and simultaneous interactive inference remains unavailable. [Task](docs/agent/tasks/2026-11-21-project-generation-queue.md).

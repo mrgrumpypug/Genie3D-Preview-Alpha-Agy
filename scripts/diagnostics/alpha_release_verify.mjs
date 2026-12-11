@@ -111,6 +111,7 @@ try {
     return route.fulfill({ json: { models: [] } });
   });
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.route('https://fonts.gstatic.com/**', route => route.abort());
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`, { waitUntil: 'domcontentloaded' });
   await page.getByText('Downloading Hunyuan3D').waitFor();
   assert.equal(starts, 1);
@@ -125,6 +126,29 @@ try {
   report.checks.push('Required modules start once on first launch, report progress, and fit at 360 px.');
 
   await page.setViewportSize({ width: 1100, height: 760 });
+  const wordmark = page.getByText('Genie 3D', { exact: true });
+  await wordmark.evaluate(async element => {
+    await document.fonts.load('800 48px Inter', element.textContent ?? '');
+    element.setAttribute('data-font-verification', '');
+  });
+  const typography = await wordmark.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { weight: style.fontWeight, size: style.fontSize, tracking: style.letterSpacing };
+  });
+  assert.deepEqual(typography, { weight: '800', size: '48px', tracking: '-2px' });
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('DOM.enable');
+    await session.send('CSS.enable');
+    const { root } = await session.send('DOM.getDocument');
+    const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-font-verification]' });
+    const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId });
+    assert.ok(fonts.some(font => font.familyName === 'Inter' && font.isCustomFont && font.glyphCount > 0),
+      `Expected the bundled Inter to draw the wordmark: ${JSON.stringify(fonts)}`);
+  } finally {
+    await session.detach();
+  }
+  report.checks.push('The original wordmark renders in bundled Inter 800 with its original size and letter spacing while font CDNs are blocked.');
   const action = page.locator('button.glass-action');
   assert.ok(await action.isDisabled());
   await page.locator('textarea').first().fill('A brass compass');

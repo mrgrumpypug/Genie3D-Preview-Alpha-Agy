@@ -2576,3 +2576,8 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 - The final Windows x64 MSIX is 48,175,957 bytes and unsigned. The staged downloader resumed a real partial and verified all four model sets. The packaged backend generated a watertight synthetic GLB and passed schedule CRUD on the RTX 4060 laptop.
 - Apple Silicon run 48822266590 passed mounted DMG verification, architecture and signature checks, and native WebView launch. The 4,047,166-byte DMG has an ad-hoc signature.
 - Five Windows and five Mac browser checks passed, as did 14 focused backend checks. The full frontend suite passed 343 of 362 with 19 baseline failures. Next are signing and installed device checks. [Release verification](docs/agent/DECEMBER_ALPHA_RELEASE_COPY.md).
+
+## 2026-12-11 — Codex — Original brand typography
+
+- The original Inter CDN files now ship with the private alpha. The desktop wordmark keeps its original size, weight, tracking, gradient and animation. Chromium reported bundled Inter glyphs with both font CDNs blocked. The Windows diagnostic passed six scenarios and the Mac browser fixture passed five with Inter loaded.
+- Documented public-trust certificate enrollment for an individual EU publisher, an EU organization, and private Microsoft Store distribution. The test packages are being rebuilt with the bundled font.
