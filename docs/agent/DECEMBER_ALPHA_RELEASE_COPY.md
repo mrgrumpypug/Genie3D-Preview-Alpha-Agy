@@ -20,8 +20,8 @@ Create a fresh stage using `scripts/distribution/stage.py` and check its invento
 
 ## Apple Silicon
 
-The private repository's manual Apple Silicon workflow builds the desktop shell into a DMG and checks image integrity, architecture, and internal signing. The development artifact uses an ad-hoc signature. A customer release requires Developer ID signing, notarization and an available compute path.
+The private repository's manual Apple Silicon workflow builds the Mac remote workspace into a DMG and checks image integrity, architecture, internal signing, and native WebView startup. The development artifact uses an ad-hoc signature. A customer release requires Developer ID signing and notarization.
 
-The embedded Windows runtime and CUDA dependencies are platform-specific. A native Mac local runtime requires Darwin ARM64 wheels and qualification of model operators on Metal/MPS. A Mac client paired to the Windows engine is an alternative with an existing encrypted Companion protocol, but the desktop Mac build needs an integrated pairing entry and installed verification. It must use that protocol or another authenticated transport. A plain shared FastAPI address has no pairing boundary. [Tauri DMG](https://v2.tauri.app/distribute/dmg/), [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/).
+Mac uses the existing encrypted desktop pairing code and verifies the matching number before uploads. Users send photos to the Windows host, start reconstruction, and save a checksum-verified GLB through the native save dialog. Pairing and remote generation still need an installed Windows-to-Mac hardware pass. Local Mac inference remains a separate port of the Windows CUDA runtime and model operators to Darwin ARM64 and Metal/MPS. [Tauri DMG](https://v2.tauri.app/distribute/dmg/), [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/).
 
 The backend tests use a snapshot of the Companion capture payload schema from `01d1167` so this independent release checkout can validate receipts without a neighboring clone.

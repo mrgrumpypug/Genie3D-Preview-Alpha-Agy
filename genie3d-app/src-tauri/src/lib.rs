@@ -43,7 +43,72 @@ fn set_headless_background_enabled(state: State<'_, HeadlessBackgroundState>, en
     state.enabled.store(enabled, Ordering::Relaxed);
 }
 
+#[cfg(all(target_os = "macos", feature = "mac-remote-client"))]
+#[tauri::command]
+async fn save_remote_glb(request: tauri::ipc::Request<'_>) -> Result<bool, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("The received file is not a binary GLB.".into());
+    };
+    if bytes.len() < 12 || bytes.len() > 32 * 1024 * 1024 || !bytes.starts_with(b"glTF") {
+        return Err("The received file is not a valid GLB.".into());
+    }
+    let name = request.headers().get("x-genie-filename")
+        .and_then(|header| header.to_str().ok())
+        .filter(|value| value.ends_with(".glb") && value.len() <= 80
+            && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')))
+        .unwrap_or("model.glb");
+    let target = rfd::AsyncFileDialog::new()
+        .set_file_name(name)
+        .add_filter("GLB", &["glb"])
+        .save_file()
+        .await;
+    if let Some(target) = target {
+        target.write(bytes).await.map_err(|error| error.to_string())?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+#[cfg(all(target_os = "macos", feature = "mac-remote-client"))]
+fn checking_remote_window() -> bool {
+    std::env::args().any(|arg| arg == "--verify-remote-window")
+}
+
+#[cfg(all(target_os = "macos", feature = "mac-remote-client"))]
+#[tauri::command]
+fn report_remote_window(ready: bool, app: tauri::AppHandle) {
+    if checking_remote_window() {
+        println!("Remote workspace WebView and Web Crypto ready: {ready}");
+        app.exit(if ready { 0 } else { 1 });
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "mac-remote-client"))]
+pub fn run() {
+    tauri::Builder::default()
+        .on_page_load(|view, payload| {
+            if checking_remote_window()
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+            {
+                let _ = view.eval(r#"
+                    const started = performance.now();
+                    const probe = setInterval(() => {
+                      const ready = !!document.querySelector('.mac-remote') && !!window.crypto?.subtle;
+                      if (ready || performance.now() - started > 12000) {
+                        clearInterval(probe);
+                        void window.__TAURI_INTERNALS__.invoke('report_remote_window', {ready});
+                      }
+                    }, 100);
+                "#);
+            }
+        })
+        .invoke_handler(tauri::generate_handler![save_remote_glb, report_remote_window])
+        .run(tauri::generate_context!())
+        .expect("error while running the Genie 3D remote workspace");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(not(all(target_os = "macos", feature = "mac-remote-client")))]
 pub fn run() {
     #[cfg(target_os = "windows")]
     {

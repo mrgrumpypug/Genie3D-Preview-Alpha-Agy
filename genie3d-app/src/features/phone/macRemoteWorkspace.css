@@ -1,0 +1,37 @@
+.mac-remote {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  display: grid;
+  place-items: safe center;
+  padding: clamp(16px, 5vw, 48px);
+  overflow: auto;
+  background: radial-gradient(ellipse at 42% 34%, #1a2543, #080b12 68%);
+}
+
+.mac-remote-card { width: min(520px, 100%); }
+.mac-remote-form, .mac-remote-title, .mac-remote-photos { width: 100%; }
+.mac-remote-form { display: grid; gap: 10px; }
+.mac-remote-form input {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgb(166 190 255 / 27%);
+  border-radius: 9px;
+  background: #101725;
+  color: #e2e8f0;
+  font: inherit;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.mac-remote-actions, .mac-remote-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.mac-remote-title { justify-content: space-between; }
+.mac-remote-photos { max-height: 240px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.mac-remote-photos li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgb(166 190 255 / 15%);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

@@ -28,7 +28,9 @@ jobs:
           rustup target add aarch64-apple-darwin
           npm ci
       - name: Build Apple Silicon disk image
-        run: npx --no-install tauri build --target aarch64-apple-darwin --bundles dmg --config src-tauri/tauri.macos-alpha.conf.json
+        env:
+          VITE_GENIE_MAC_REMOTE: '1'
+        run: npx --no-install tauri build --target aarch64-apple-darwin --bundles dmg --features mac-remote-client --config src-tauri/tauri.macos-alpha.conf.json
       - name: Verify disk image and native executable
         run: |
           out=src-tauri/target/aarch64-apple-darwin/release/bundle
@@ -39,10 +41,11 @@ jobs:
           executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
           lipo -verify_arch arm64 "$app/Contents/MacOS/$executable"
           codesign --verify --deep --strict "$app"
+          python3 -c 'import subprocess, sys; subprocess.run([sys.argv[1], "--verify-remote-window"], timeout=45, check=True)' "$app/Contents/MacOS/$executable"
           shasum -a 256 "$result" > "$out/dmg/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-arm64-development-build
+          name: macos-arm64-remote-alpha
           path: |
             genie3d-app/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
             genie3d-app/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/SHA256SUMS.txt

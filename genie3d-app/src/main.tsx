@@ -56,9 +56,12 @@ if (isDesktopPopup) {
     ? <DesktopTooltipSurface />
     : <ModelSubmenuSurface />);
 } else {
-  const App = lazy(() => import('./App.tsx'));
-  installAppLifecycle();
-  if (isTauri()) {
+  const macRemote = import.meta.env.VITE_GENIE_MAC_REMOTE === '1';
+  const App = lazy(() => macRemote
+    ? import('./features/phone/MacRemoteWorkspace')
+    : import('./App.tsx'));
+  if (!macRemote) installAppLifecycle();
+  if (!macRemote && isTauri()) {
     void invoke('frontend_milestone', { milestone: 'react-loaded' }).then(() => {
       requestAnimationFrame(() => requestAnimationFrame(() => {
         void invoke('frontend_milestone', { milestone: 'first-paint' });
