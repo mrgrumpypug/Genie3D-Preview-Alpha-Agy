@@ -103,7 +103,9 @@ test('default client refuses code-only and saved relay records before opening a 
   await assert.rejects(remoteCommand({ service: 'peer://genie3d-v1' }, { type: 'ping' }), /disabled/);
   for (const name of ['directProtocol.ts', 'client.ts']) {
     const desktop = name === 'client.ts' ? 'remoteClient.ts' : name;
-    assert.equal(await readFile(new URL(`../src/features/phone/${desktop}`, import.meta.url), 'utf8'), await readFile(new URL(`../../Genie3D-Companion/packages/pairing-client/${name}`, import.meta.url), 'utf8'));
+    const appSource = await readFile(new URL(`../src/features/phone/${desktop}`, import.meta.url), 'utf8');
+    const companionSource = await readFile(new URL(`../../Genie3D-Companion/packages/pairing-client/${name}`, import.meta.url), 'utf8');
+    assert.equal(appSource.replaceAll('\r\n', '\n'), companionSource.replaceAll('\r\n', '\n'));
   }
 });
 

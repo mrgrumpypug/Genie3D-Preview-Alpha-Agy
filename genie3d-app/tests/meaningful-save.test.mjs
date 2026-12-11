@@ -30,7 +30,7 @@ function callback(path, name, context) {
   }
   visit(source);
   assert.ok(declaration, name);
-  const sandbox = { useCallback: fn => fn, photogrammetrySelected: false, needsToolChoice: false, MAX_IMAGES: 20, ...context };
+  const sandbox = { useCallback: fn => fn, photogrammetrySelected: false, legacyGeneration: false, needsToolChoice: false, MAX_IMAGES: 20, ...context };
   vm.runInNewContext(ts.transpileModule(`globalThis.handler = ${declaration.initializer.getText(source)}`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, sandbox);
   return sandbox.handler;

@@ -2570,3 +2570,9 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 - Fixed browser preflight for installed Schedule and notification edits. Windows reached ready after a cold CUDA runtime download and read-only model verification. Schedule create, edit, and delete passed through that packaged API in a throwaway profile.
 - A new prompt schedule checks for the optional text-to-image module before saving. The existing installer opens from the calendar dialog and returns to the preserved draft. The photo-batch path still opens directly.
 - The Apple Silicon workflow mounted its DMG, checked the executable and ad-hoc signature, and launched the native WebView with Web Crypto enabled. The Mac browser flow passed with a simulated paired host. Next checks are the disposable Windows model download and generation probes, public signing, and paired hardware.
+
+## 2026-12-11 — Codex — December alpha artifacts verified
+
+- The final Windows x64 MSIX is 48,175,957 bytes and unsigned. The staged downloader resumed a real partial and verified all four model sets. The packaged backend generated a watertight synthetic GLB and passed schedule CRUD on the RTX 4060 laptop.
+- Apple Silicon run 48822266590 passed mounted DMG verification, architecture and signature checks, and native WebView launch. The 4,047,166-byte DMG has an ad-hoc signature.
+- Five Windows and five Mac browser checks passed, as did 14 focused backend checks. The full frontend suite passed 343 of 362 with 19 baseline failures. Next are signing and installed device checks. [Release verification](docs/agent/DECEMBER_ALPHA_RELEASE_COPY.md).

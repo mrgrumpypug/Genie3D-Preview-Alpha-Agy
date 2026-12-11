@@ -20,7 +20,7 @@ function callback(path, name, context) {
   function visit(node) { if (ts.isVariableDeclaration(node) && node.name.getText(ast) === name) declaration = node; ts.forEachChild(node, visit); }
   visit(ast); assert.ok(declaration, name);
   const code = ts.transpileModule(`globalThis.handler = ${declaration.initializer.getText(ast)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const sandbox = { useCallback: fn => fn, companionWorkspace, cookieCutterSelected: false, photogrammetrySelected: false, needsToolChoice: false, MAX_IMAGES: 20, onOpenCookieCutter: undefined, ...context };
+  const sandbox = { useCallback: fn => fn, companionWorkspace, cookieCutterSelected: false, photogrammetrySelected: false, legacyGeneration: false, needsToolChoice: false, MAX_IMAGES: 20, onOpenCookieCutter: undefined, ...context };
   vm.runInNewContext(code, sandbox); sandbox[name] = sandbox.handler; return sandbox.handler;
 }
 const file = name => new File(['test'], name, { type: 'image/png', lastModified: 3 });
