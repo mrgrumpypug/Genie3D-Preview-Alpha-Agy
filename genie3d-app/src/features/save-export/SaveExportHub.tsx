@@ -8,10 +8,12 @@ import { ExportProgressPane } from './panes/ExportProgressPane';
 import { ExportSuccessPane } from './panes/ExportSuccessPane';
 import { SendToSlicerPane } from './panes/SendToSlicerPane';
 import { SendToPrinterPane } from './panes/SendToPrinterPane';
+import { useDevStore } from '../../store/useDevStore';
 
 export const SaveExportHub: React.FC<{
   meshBlobSupplier?: () => Promise<Blob>;
 }> = ({ meshBlobSupplier }) => {
+  const experimentalTools = useDevStore(state => state.experimentalTools);
   const {
     isHubOpen,
     closeHub,
@@ -182,8 +184,7 @@ export const SaveExportHub: React.FC<{
             </div>
           </div>
 
-          {/* Group 4: EXPERIMENTAL */}
-          <div>
+          {experimentalTools && <div>
             <div
               style={{
                 padding: '0 10px 8px 10px',
@@ -223,7 +224,7 @@ export const SaveExportHub: React.FC<{
                 <span>Send to Printer</span>
               </button>
             </div>
-          </div>
+          </div>}
     </>}>
           {exportError && <div role="alert" style={{ position: 'absolute', top: 8, left: 16, right: 16, zIndex: 10, padding: 12, borderRadius: 8, background: '#38171e', color: '#fca5a5', border: '1px solid #7f3345' }}>{exportError}</div>}
           {hubNav === 'save_project' || hubNav === 'save_project_as' ? (

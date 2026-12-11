@@ -193,17 +193,20 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
 
   const traceImage = (input: CutterImage, selectedMode = mode) => {
     const traced = traceMask(input.pixels.data, input.width, input.height, selectedMode, threshold);
-    const points = prepareOutline(traced.points, tolerance); setRaw(traced.points); checkpoint(); setDesign(current => ({ ...current, points, details: undefined, curvature: DEFAULT_CURVATURE, cornerPoints: [] })); setPreview(false); setEditDetails(false);
+    const points = prepareOutline(traced.points, tolerance); setRaw(traced.points); checkpoint(); setDesign(current => ({ ...current, points, details: undefined, curvature: DEFAULT_CURVATURE, cornerPoints: [] })); setPreview(false); setEditDetails(false); setError('');
     setNotice(traced.discarded ? `Kept the largest silhouette; ignored ${traced.discarded} separate shape${traced.discarded === 1 ? '' : 's'}. Interior holes are filled.` : 'Review the outline before exporting. Interior holes are filled.');
   };
   const acceptImage = (decoded: CutterImage, name: string) => {
     setOriginal(decoded); setImage(decoded); setDrawingImage(null); setEditDetails(false); setRaw(null); setSourceName(name); setMode('auto');
-    setDesign(current => ({ ...current, name: name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Cookie cutter', points: [], details: undefined, curvature: DEFAULT_CURVATURE, cornerPoints: [] })); changeHistory({ type: 'clear' }); setNotice('Image loaded. Prepare a detailed drawing with AI or trace the silhouette.');
+    setDesign(current => ({ ...current, name: name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Cookie cutter', points: [], details: undefined, curvature: DEFAULT_CURVATURE, cornerPoints: [] })); changeHistory({ type: 'clear' });
     try {
       const traced = traceMask(decoded.pixels.data, decoded.width, decoded.height, 'auto', threshold);
       const points = prepareOutline(traced.points, tolerance); setRaw(traced.points); replacePoints(points);
-      setNotice(traced.discarded ? `Kept the largest silhouette; ignored ${traced.discarded} separate shapes.` : 'Review the traced outline, or use AI for a photograph.');
-    } catch { /* Photographs often need subject extraction before tracing. */ }
+      setNotice(traced.discarded ? `Kept the largest silhouette; ignored ${traced.discarded} separate shapes.` : 'Review the outline, then open the 3D preview.');
+    } catch (reason) {
+      setNotice('');
+      setError(`${message(reason)} Try a solid outline on a plain background, or choose another picture.`);
+    }
     setPreview(false);
   };
   const loadImage = async (file: File) => {
@@ -224,7 +227,6 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
       const file = await generateCutterImage(input, active.signal), decoded = await decodeCutterImage(file);
       if (!alive.current || request.current !== id || active.signal.aborted) return;
       acceptImage(decoded, file.name); setDesign(current => ({ ...current, name: input.prompt.trim().slice(0, 80) }), false);
-      setNotice('Image generated. Review the outline before exporting.');
     } catch (e) { if (alive.current && request.current === id && !active.signal.aborted) setError(message(e)); }
     finally { if (alive.current && request.current === id) setBusy(''); }
   };
@@ -326,14 +328,17 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
         <section><h3>{preparedInput ? 'Image preparation' : 'Start with an image'}</h3>{!preparedInput && <div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => fileInput.current?.click()}>Choose image</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => designInput.current?.click()}>Open design</button></div>}
           {initialInput?.kind === 'prompt' && <><p className="cutter-help">From prompt: {initialInput.prompt}</p><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => void generatePrompt(initialInput)}>Generate again</button></>}
           {!preparedInput && image && <div className="cutter-source"><img ref={sourcePreview} alt="Current tracing reference" /><span>{sourceName}</span></div>}
-          <button type="button" className="btn btn-ghost cutter-ai" disabled={!original || !!busy} onClick={() => void extract()}>Extract subject with AI</button>
-          <p className="cutter-help">For photographs, AI finds the subject. Clean drawings and transparent images can be traced directly.</p>
+          <p className="cutter-help">Use a solid silhouette or a transparent PNG. Check the outline before you export.</p>
+          <details className="cutter-image-options">
+            <summary>Photo tools</summary>
+            <button type="button" className="btn btn-ghost cutter-ai" disabled={!original || !!busy} onClick={() => void extract()}>Extract subject</button>
+          </details>
           <div className="cutter-samples"><span>Try a shape</span>{(['heart', 'star', 'circle'] as const).map(kind => <button key={kind} type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => reset(kind)}>{kind[0].toUpperCase() + kind.slice(1)}</button>)}</div>
         </section>
         <section><h3>Impression details</h3>
           <div className="cutter-actions"><button type="button" className="btn btn-ghost cutter-ai" disabled={!original || !!busy} onClick={() => void prepareDetails(true)}>Prepare details</button>
             <button type="button" className="btn btn-ghost" disabled={!image || !!busy} onClick={() => void prepareDetails(false)}>Trace drawing &amp; details</button></div>
-          <p className="cutter-help">Cartoons and clean drawings are traced directly. Photos use AI to prepare a line drawing. Small print collisions are fitted automatically; amber marks the changed areas.</p>
+          <p className="cutter-help">Use a clean line drawing for detail strokes. Amber marks adjustments made for printing.</p>
           <label className="cutter-field">Drawing threshold<input type="number" aria-label="Drawing threshold" min="40" max="220" value={detailThreshold} disabled={!!busy} onChange={event => setDetailThreshold(Number(event.target.value))} /></label>
           <label className="cutter-field">Minimum detail length (pixels)<input type="number" aria-label="Minimum detail length" min="3" max="40" value={minimumLength} disabled={!!busy} onChange={event => setMinimumLength(Number(event.target.value))} /></label>
           <div className="cutter-actions"><button type="button" className="btn btn-ghost" aria-pressed={!editDetails} disabled={!!busy} onClick={() => { setEditDetails(false); setPreview(false); }}>Edit outline</button>

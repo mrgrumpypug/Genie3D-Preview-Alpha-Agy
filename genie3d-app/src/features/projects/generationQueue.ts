@@ -20,6 +20,7 @@ export class GenerationQueue {
   private waiting: Waiting[] = [];
   private owner?: string;
   private checking = false;
+  private paused = false;
   private timer?: ReturnType<typeof setTimeout>;
   private availability: () => Promise<GenerationAvailability>;
   private retryMs: number;
@@ -31,7 +32,7 @@ export class GenerationQueue {
     if (this.owner === id || this.waiting.some(item => item.id === id)) return Promise.reject(new Error('This project already has generation work.'));
     return new Promise((resolve, reject) => {
       this.waiting.push({ id, notify, resolve, reject });
-      notify('queued', 'Waiting for current generations to finish.');
+      notify('queued', this.paused ? 'Queue paused.' : 'Waiting for current generations to finish.');
       void this.pump();
     });
   }
@@ -46,14 +47,21 @@ export class GenerationQueue {
     return true;
   }
 
+  pause() {
+    this.paused = true;
+    if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
+    for (const item of this.waiting) item.notify('queued', 'Queue paused.');
+  }
+  resume() { this.paused = false; void this.pump(); }
+
   private async pump() {
-    if (this.owner || this.checking || !this.waiting.length) return;
+    if (this.paused || this.owner || this.checking || !this.waiting.length) return;
     this.checking = true;
     const candidate = this.waiting[0];
     try {
       const capacity = await this.availability();
       // Cancellation may replace the head while the availability request is pending.
-      if (this.waiting[0] !== candidate) return;
+      if (this.paused || this.waiting[0] !== candidate) return;
       if (!capacity.available) { candidate.notify('queued', capacity.reason); return; }
       this.waiting.shift();
       this.owner = candidate.id;
@@ -66,10 +74,10 @@ export class GenerationQueue {
         void this.pump();
       });
     } catch {
-      if (this.waiting[0] === candidate) candidate.notify('queued', 'On hold — reconnecting to the generation service.');
+      if (!this.paused && this.waiting[0] === candidate) candidate.notify('queued', 'On hold — reconnecting to the generation service.');
     } finally {
       this.checking = false;
-      if (!this.owner && this.waiting.length && !this.timer) {
+      if (!this.paused && !this.owner && this.waiting.length && !this.timer) {
         this.timer = setTimeout(() => { this.timer = undefined; void this.pump(); }, this.retryMs);
       }
     }

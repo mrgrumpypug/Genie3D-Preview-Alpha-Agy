@@ -46,6 +46,19 @@ test('opaque drawing traces largest outline, reports discarded pieces and fills 
   assert.equal(result.mode,'dark');assert.equal(result.discarded,1);assert.equal(points.length,4);model.validateOutline(points);
   const b=model.bounds(points);assert.ok(Math.abs((b.maxX-b.minX)/(b.maxY-b.minY)-37/40)<1e-6);
 });
+test('auto trace reads the border for inverted silhouettes and transparent cutouts', () => {
+  const shape = (x, y) => x >= 9 && x < 42 && y >= 12 && y < 49;
+  const light = image(64, 64, (x, y) => {
+    const tone = shape(x, y) ? 250 : 5;
+    return [tone, tone, tone, 255];
+  });
+  const alpha = image(64, 64, (x, y) => [120, 120, 120, shape(x, y) ? 255 : 0]);
+  const inverted = traceMask(light, 64, 64, 'auto', 128);
+  const cutout = traceMask(alpha, 64, 64, 'auto', 128);
+  assert.equal(inverted.mode, 'light');
+  assert.equal(cutout.mode, 'alpha');
+  assert.deepEqual(prepareOutline(inverted.points, 3), prepareOutline(cutout.points, 3));
+});
 const diamond=[[500,100],[900,500],[500,900],[100,500]];
 test('cubic curves interpolate every anchor with continuous tangents and adaptive chord accuracy',()=>{
   const spans=curves.curveSpans(diamond,true,1);

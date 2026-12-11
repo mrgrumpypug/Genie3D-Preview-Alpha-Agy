@@ -104,7 +104,7 @@ export function groupItemHasPreview(
 }
 
 export function isGroupActiveStatus(status?: string): boolean {
-  return ['RUNNING', 'WAITING', 'CANCELLING'].includes((status || '').toUpperCase());
+  return ['RUNNING', 'WAITING', 'PAUSING', 'CANCELLING'].includes((status || '').toUpperCase());
 }
 
 export function formatGroupChildLabel(item: Pick<BatchItem, 'name'>, index: number): string {

@@ -28,6 +28,33 @@ function setup(fetchImpl = async () => new Response(JSON.stringify({ available: 
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 
+test('batch review/group/selection belong to their project session and survive returning without leaking to a new composer', () => {
+  const { projectSessions: manager } = setup();
+  const first = manager.active();
+  const draft = { id: 'draft-one', groupId: 'old-batch', images: [], prompts: [{ prompt: 'Old project', count: 5 }] };
+  manager.setBatchField('reviewDraft', draft); manager.setBatchField('group', { id: 'old-batch' }); manager.setBatchField('selected', true);
+  const fresh = manager.create({ view: 'drop', composerPrompt: 'Magic fantasy potion bottle' });
+  assert.equal(fresh.batch.reviewDraft, null); assert.equal(fresh.batch.group, null); assert.equal(fresh.batch.selected, false); assert.equal(fresh.batch.reviewOpen, false);
+  manager.setBatchField('selected', true); manager.setBatchField('stagedFiles', [new File(['new'], 'potion.png')]);
+  manager.activate(first.id);
+  assert.equal(manager.active().batch.reviewDraft, draft); assert.equal(manager.active().batch.group.id, 'old-batch'); assert.equal(manager.active().batch.stagedFiles.length, 0);
+  manager.activate(fresh.id); assert.equal(manager.active().workspace.composerPrompt, 'Magic fantasy potion bottle'); assert.equal(manager.active().batch.stagedFiles.length, 1);
+});
+
+test('pause during availability prevents dispatch, retains FIFO and cancellation still works', async () => {
+  const { GenerationQueue } = setup();
+  let answer;
+  const queue = new GenerationQueue(() => new Promise(resolve => { answer = resolve; }), 1);
+  let started = false;
+  const first = queue.acquire('A', status => { started ||= status === 'running'; });
+  queue.pause(); answer({ available: true });
+  await tick(); assert.equal(started, false);
+  const second = queue.acquire('B', () => {}).catch(error => error.name);
+  queue.cancel('B'); assert.equal(await second, 'QueuedGenerationCancelled');
+  queue.resume(); answer({ available: true });
+  (await first)(); assert.equal(started, true);
+});
+
 test('FIFO lease outlives project switching and requires actual release; cancellation never releases an active owner', async () => {
   const { GenerationQueue } = setup();
   const log = [];

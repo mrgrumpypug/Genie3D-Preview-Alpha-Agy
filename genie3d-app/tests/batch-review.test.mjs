@@ -56,28 +56,28 @@ test('prompt repetitions remain separate definitions and edited counts validate 
   next.settings.steps = 10; assert.equal(draft.settings.steps, 40, 'settings snapshots must not share objects');
 });
 
-test('custom prompt Proceed preserves row boundaries and duplicates in review without starting generation', () => {
-  let draft = { ...model.createBatchReview('Old prompt'), name: 'My batch', settings: { ...model.DEFAULT_BATCH_SETTINGS, steps: 20 } };
-  let selected = false, opened = false;
-  const proceed = callback('../src/App.tsx', 'openCustomBatchPrompts', {
-    crypto: webcrypto, createBatchReview: model.createBatchReview,
-    setBatchReviewDraft: update => { draft = update(draft); },
-    setBatchSelected: value => { selected = value; }, setBatchReviewOpen: value => { opened = value; },
+test('Add to queue preserves exact prompt/settings snapshots and leaves the composer/current queue intact', async () => {
+  const origin={id:'origin',batch:{reviewDraft:{...model.createBatchReview('Old prompt'),name:'My batch',mode:'parallel',workers:3,settings:{...model.DEFAULT_BATCH_SETTINGS,steps:20}},reviewOpen:false}};
+  const other={id:'other',batch:{reviewDraft:null,reviewOpen:false}};
+  const sessions=new Map([[origin.id,origin],[other.id,other]]);let active=origin;
+  const requests=[],queued=[],navigation=[];
+  const proceed=callback('../src/App.tsx','openCustomBatchPrompts',{
+    crypto:webcrypto,createBatchReview:model.createBatchReview,validateBatchReview:model.validateBatchReview,
+    projectSessions:{active:()=>active,setBatchField(key,value,id){sessions.get(id).batch[key]=value;}},
+    useProjectLibraryStore:{getState:()=>({refresh:async()=>{}})},setNavigationOpen:value=>navigation.push(value),
+    enqueuePromptBatch:(group,draft)=>queued.push({group,draft}),
+    batchRequest:async(path,init)=>{requests.push({path,body:init?.body&&JSON.parse(init.body)});if(requests.length===1)active=other;return{id:'saved',status:'DRAFT'};},
   });
-  const before = draft;
-  proceed(['  ']);assert.equal(draft, before);assert.equal(opened, false);
-  proceed(['A robot', '3 | literal prompt\nwith a second line', '', 'A robot']);
-  assert.deepEqual(Array.from(draft.prompts, row => row.prompt), ['A robot', '3 | literal prompt\nwith a second line', 'A robot']);
-  assert.equal(new Set(draft.prompts.map(row => row.id)).size, 3);
-  assert.ok(draft.prompts.every(row => row.count === 1));
-  assert.equal(draft.name, 'My batch');assert.equal(draft.settings.steps, 20);
-  assert.equal(draft.kind, 'prompts');assert.equal(draft.groupId, null);
-  assert.equal(selected, true);assert.equal(opened, true);
-  proceed(['A brass robot'], 7);
-  assert.equal(draft.prompts.length, 1);
-  assert.equal(draft.prompts[0].count, 7);
-  assert.equal(model.batchReviewCount(draft), 7);
-  assert.equal(model.validateBatchReview(draft), '');
+  await proceed([' ']);assert.equal(requests.length,0);
+  const prompts=['A robot','3 | literal prompt\nwith a second line','','A robot'];await proceed(prompts);
+  assert.deepEqual(requests.map(request=>request.path),[''],'registration does not dispatch or cancel generation');
+  const body=requests[0].body;
+  assert.deepEqual(body.prompts,[{prompt:'A robot',count:1},{prompt:'3 | literal prompt\nwith a second line',count:1},{prompt:'A robot',count:1}]);
+  assert.equal(body.name,'My batch');assert.equal(body.settings.steps,20);assert.equal(body.mode,'parallel');assert.equal(body.workers,3);assert.equal(body.stop_after_concepts,true);
+  assert.equal(queued.length,1);assert.equal(queued[0].group.id,'saved');assert.equal(queued[0].draft.groupId,'saved');
+  assert.equal(origin.batch.reviewDraft.groupId,null);assert.equal(origin.batch.reviewOpen,false);assert.equal(other.batch.reviewDraft,null);assert.equal(other.batch.reviewOpen,false);assert.deepEqual(navigation,[],'late response does not change visible navigation');
+  active=origin;await proceed(prompts);assert.equal(queued.length,2);assert.deepEqual(navigation,[true]);
+  assert.equal(requests[1].body.name,'A robot','the next addition derives its own collection name');
 });
 
 test('Batch omnibox prompt opens the choice without entering review or generation', async () => {
@@ -132,6 +132,7 @@ function submission(draft, extras = {}) {
   const calls = [], notices = [], importing = { current: false }; let current = draft, refresh = 0;
   const start = callback('../src/features/batch/BatchReviewWorkspace.tsx', 'start', {
     draft, importing, validateBatchReview: model.validateBatchReview, controllerRef: { current: null }, AbortController,
+    projectSessions: { active: () => undefined },
     setBusy() {}, setError: value => { if (value) calls.push(['error', value]); }, setCopyStatus() {}, setGroup() {}, setRevision() {},
     change: update => { current = update(current); }, refreshProjects: async () => { refresh++; }, onNotify: value => notices.push(value),
     batchRequest: async (path, init) => {
@@ -145,6 +146,20 @@ function submission(draft, extras = {}) {
   });
   return { start, calls, notices, importing, current: () => current, refreshed: () => refresh };
 }
+
+test('created batch links to its captured originating session after navigation', async () => {
+  let owner = 'origin'; const links = [];
+  const run = submission(model.createBatchReview('A small robot'), {
+    projectSessions: { active: () => ({ id: owner }), setWorkspace: (id, update) => links.push([id, update({ view: 'drop' })]) },
+    batchRequest: async path => {
+      if (!path) { owner = 'other'; return { id: 'batch-id', total: 1 }; }
+      return { total: 1 };
+    },
+  });
+  await run.start();
+  assert.equal(links.length, 1); assert.equal(links[0][0], 'origin');
+  assert.equal(links[0][1].batchGroupId, 'batch-id');
+});
 
 test('Start snapshots shared settings and only included files, then starts after copying', async () => {
   const draft = model.createBatchReview([file('a.png'), file('excluded.png'), file('b.png')]);

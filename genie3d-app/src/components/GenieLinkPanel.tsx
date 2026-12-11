@@ -50,7 +50,6 @@ function formatModernQrSvg(rawSvg: string): string {
 
 export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPanelProps>(({ disabled = false, onImagesReceived }, ref) => {
   const [open, setOpen] = useState(false);
-  const [remoteMode, setRemoteMode] = useState(remotePairingConfigured);
   const [remoteTarget, setRemoteTarget] = useState<HTMLDivElement | null>(null);
   const [session, setSession] = useState<LinkSession | null>(null);
   const [phoneConnected, setPhoneConnected] = useState(false);
@@ -62,17 +61,29 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
   const deliveryQueue = useRef(Promise.resolve());
   const lastHeartbeat = useRef(0);
   const { state: remoteConnectionState, hasPairedDevices, hasPendingRequests } = useRemotePairingStatus();
-  const phoneOnline = phoneConnected || remoteConnectionState === 'connected';
-  const phoneButtonLabel = phoneOnline ? 'Phone online' : hasPairedDevices ? 'Phone paired' : 'Send from phone';
-  const phoneButtonHint = phoneOnline
+  const isOnline = phoneConnected || remoteConnectionState === 'connected';
+  const isConnecting = !isOnline && (
+    hasPendingRequests ||
+    (hasPairedDevices && ['checking', 'connecting', 'retrying', 'awaiting_approval'].includes(remoteConnectionState))
+  );
+  const isOffline = !isOnline && !isConnecting && hasPairedDevices;
+  const phoneButtonLabel = isOnline
+    ? 'Remote online'
+    : isConnecting
+      ? 'Connecting…'
+      : isOffline
+        ? 'Remote offline'
+        : 'Connect phone';
+  const phoneButtonHint = isOnline
     ? 'Your phone is online and connected to this app. Open phone options.'
-    : hasPairedDevices
-      ? 'A phone is paired with this app. Pairing does not mean it is currently connected. Open phone options.'
-      : 'Pair a phone to send photos to this app.';
+    : isConnecting
+      ? 'Connecting to your paired phone. Open phone options.'
+      : isOffline
+        ? 'A phone is paired with this app and currently offline. Open phone options.'
+        : 'Pair a phone to send photos to this app.';
 
   useEffect(() => {
     if (hasPendingRequests && !disabled) {
-      setRemoteMode(true);
       setOpen(true);
     }
   }, [hasPendingRequests, disabled]);
@@ -168,10 +179,10 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
   useImperativeHandle(ref, () => ({
     open: () => {
       if (disabled) return;
-      if (remoteMode || session) setOpen(true);
+      if (remotePairingConfigured || session) setOpen(true);
       else void start();
     },
-  }), [disabled, session, start, remoteMode]);
+  }), [disabled, session, start]);
 
   const stop = async () => {
     setBusy(true);
@@ -187,6 +198,13 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
   };
 
   const qrSource = session ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(formatModernQrSvg(session.qrSvg))}` : '';
+  const buttonDotColor = isOnline
+    ? '#63d7ae'
+    : isConnecting
+      ? '#70aaff'
+      : isOffline
+        ? 'rgba(148, 163, 184, 0.55)'
+        : '';
 
   return (
     <>
@@ -194,20 +212,30 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
         ref={phoneButton}
         type="button"
         disabled={disabled}
-        onClick={() => remoteMode || session ? setOpen(true) : void start()}
+        onClick={() => remotePairingConfigured || session ? setOpen(true) : void start()}
         aria-label={`${phoneButtonLabel}. ${phoneButtonHint}`}
         title={phoneButtonHint}
         style={{
           marginTop: 18,
           minHeight: 42,
           padding: '0 16px',
-          border: phoneOnline ? '1px solid rgba(86, 219, 172, .32)' : '1px solid rgba(112, 170, 255, .22)',
+          border: isOnline
+            ? '1px solid rgba(86, 219, 172, .32)'
+            : isConnecting
+              ? '1px solid rgba(112, 170, 255, .36)'
+              : isOffline
+                ? '1px solid rgba(148, 163, 184, .24)'
+                : '1px solid rgba(112, 170, 255, .22)',
           borderRadius: 14,
           display: 'flex',
           alignItems: 'center',
           gap: 9,
-          color: phoneOnline ? '#9de2c8' : 'var(--text-secondary)',
-          background: phoneOnline ? 'rgba(54, 180, 137, .08)' : 'rgba(13, 20, 34, .62)',
+          color: isOnline ? '#9de2c8' : isConnecting ? '#b8d4ff' : 'var(--text-secondary)',
+          background: isOnline
+            ? 'rgba(54, 180, 137, .08)'
+            : isConnecting
+              ? 'rgba(112, 170, 255, .10)'
+              : 'rgba(13, 20, 34, .62)',
           boxShadow: '0 10px 28px rgba(0,0,0,.18)',
           cursor: disabled ? 'default' : 'pointer',
           opacity: disabled ? .5 : 1,
@@ -231,21 +259,21 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
         <span style={{ fontSize: 13, fontWeight: 650 }}>
           {phoneButtonLabel}
         </span>
-        {phoneOnline && (
+        {buttonDotColor && (
           <span
             aria-hidden="true"
             style={{
               width: 7,
               height: 7,
               borderRadius: '50%',
-              background: '#63d7ae',
-              boxShadow: '0 0 10px #63d7ae',
+              background: buttonDotColor,
+              boxShadow: isOnline ? '0 0 10px #63d7ae' : undefined,
             }}
           />
         )}
       </button>
 
-      <RemotePairing target={remoteTarget} visible={open && remoteMode} />
+      <RemotePairing target={remoteTarget} visible={open && remotePairingConfigured} />
       {open && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
@@ -260,36 +288,34 @@ export const GenieLinkPanel = React.forwardRef<GenieLinkPanelHandle, GenieLinkPa
           }}
         >
           <div style={{
-            position: 'relative', width: 'min(440px, 100%)', borderRadius: 26, padding: 24, maxHeight: '100%', overflowY: 'auto',
+            position: 'relative', width: 'min(384px, 100%)', borderRadius: 24, padding: '20px 22px', maxHeight: '100%', overflowY: 'auto',
             border: '1px solid rgba(151, 187, 237, .24)',
             background: 'var(--popup-glass-background)',
             backdropFilter: 'var(--popup-glass-filter)',
             WebkitBackdropFilter: 'var(--popup-glass-filter)',
             boxShadow: '0 32px 90px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.07)', color: 'var(--text-primary)',
           }}>
-            <div style={{ paddingTop: 24, textAlign: 'center' }}>
-              <div>
-                <h2 id="genie-link-title" style={{ margin: '0 0 5px', fontSize: 24, letterSpacing: '-.04em' }}>Send photos from your phone</h2>
-                {!remoteMode && <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.5 }}>Connect the phone to the same Wi-Fi, then scan this code.</p>}
-              </div>
+            <div style={{ textAlign: 'center', paddingInline: 28 }}>
+              <h2 id="genie-link-title" style={{ fontSize: 19, fontWeight: 650, letterSpacing: '-.025em', margin: 0, lineHeight: 1.25 }}>Connect your phone</h2>
+              <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '4px 0 0', lineHeight: 1.35 }}>
+                {remotePairingConfigured
+                  ? 'Scan with your phone camera or enter the code in Companion.'
+                  : 'Connect the phone to the same Wi-Fi, then scan this code.'}
+              </p>
               <button
                 type="button"
                 aria-label="Close"
                 onClick={() => setOpen(false)}
-                style={{ position: 'absolute', top: 8, right: 8, width: 40, height: 40, display: 'grid', placeItems: 'center', padding: 0, border: 0, color: 'white', background: 'transparent', cursor: 'pointer' }}
+                style={{ position: 'absolute', top: 12, right: 12, width: 32, height: 32, display: 'grid', placeItems: 'center', padding: 0, border: 0, borderRadius: 10, color: 'rgba(255,255,255,.82)', background: 'transparent', cursor: 'pointer' }}
               >
-                <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                   <path d="m6 6 12 12M18 6 6 18" />
                 </svg>
               </button>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 16 }}>
-              <button className="btn btn-ghost" type="button" aria-pressed={remoteMode} style={remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => setRemoteMode(true)}>Anywhere (Remote & Wi-Fi)</button>
-              <button className="btn btn-ghost" type="button" aria-pressed={!remoteMode} style={!remoteMode ? { color: 'var(--text-primary)', background: 'rgba(112,170,255,.1)', borderColor: 'rgba(112,170,255,.3)' } : undefined} onClick={() => { setRemoteMode(false); if (!session) void start(); }}>Same Wi-Fi Only</button>
-            </div>
             <div ref={setRemoteTarget} />
-            <div hidden={remoteMode}>
+            <div hidden={remotePairingConfigured}>
             {/* Central content area - Clean white QR code directly on modal background, no extra borders or animations */}
             <div style={{
               minHeight: 260,

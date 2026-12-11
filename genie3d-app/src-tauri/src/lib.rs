@@ -1,4 +1,9 @@
-use tauri::{Emitter, Manager};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager, State,
+};
 
 pub mod backend_manager;
 pub mod lifecycle_trace;
@@ -21,19 +26,43 @@ mod native_clipboard;
 mod renderer_recovery;
 mod fbx_export;
 
+struct HeadlessBackgroundState {
+    enabled: AtomicBool,
+}
+
+impl Default for HeadlessBackgroundState {
+    fn default() -> Self {
+        Self {
+            enabled: AtomicBool::new(true),
+        }
+    }
+}
+
+#[tauri::command]
+fn set_headless_background_enabled(state: State<'_, HeadlessBackgroundState>, enabled: bool) {
+    state.enabled.store(enabled, Ordering::Relaxed);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
-        let current_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
-        if !current_args.contains("--force-color-profile=srgb") {
-            let combined = if current_args.is_empty() {
-                "--force-color-profile=srgb".to_string()
-            } else {
-                format!("{} --force-color-profile=srgb", current_args)
-            };
-            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", combined);
+        let mut args_list = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+        for flag in [
+            "--force-color-profile=srgb",
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+        ] {
+            if !args_list.contains(flag) {
+                args_list = if args_list.is_empty() {
+                    flag.to_string()
+                } else {
+                    format!("{args_list} {flag}")
+                };
+            }
         }
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args_list);
     }
     lifecycle_trace::record("process-entry");
     let context = tauri::generate_context!();
@@ -60,6 +89,7 @@ pub fn run() {
         .manage(hardware_monitor)
         .manage(genie_link::GenieLinkState::default())
         .manage(companion_direct::DirectState::default())
+        .manage(HeadlessBackgroundState::default())
         .on_page_load(|webview,payload| {
             if matches!(payload.event(),tauri::webview::PageLoadEvent::Started) {
                 model_menu::owner_navigation(webview.app_handle(),webview.label());
@@ -72,6 +102,13 @@ pub fn run() {
                     api.prevent_close();
                     if window_shutdown_manager.is_shutting_down() {
                         return;
+                    }
+                    if let Some(bg) = window.try_state::<HeadlessBackgroundState>() {
+                        if bg.enabled.load(Ordering::Relaxed) {
+                            let _ = window.hide();
+                            let _ = window.emit("window-hidden-headless", ());
+                            return;
+                        }
                     }
                     #[cfg(target_os = "windows")]
                     if renderer_recovery::request_close(window.app_handle()) { return; }
@@ -121,6 +158,55 @@ pub fn run() {
             }
             backend_manager.start(app.handle().clone());
             hardware_monitor::start_monitoring(app.handle().clone(), hardware_stats_arc);
+            if std::env::args().any(|arg| arg == "--headless") {
+                if let Some(main_window) = app.get_webview_window("main") {
+                    let _ = main_window.hide();
+                    let _ = main_window.emit("window-hidden-headless", ());
+                }
+            }
+            if let (Ok(show_item), Ok(quit_item)) = (
+                MenuItem::with_id(app, "tray_show", "Open Genie 3D", true, None::<&str>),
+                MenuItem::with_id(app, "tray_quit", "Quit Genie 3D", true, None::<&str>),
+            ) {
+                if let Ok(menu) = Menu::with_items(app, &[&show_item, &quit_item]) {
+                    let mut tray_builder = TrayIconBuilder::new()
+                        .menu(&menu)
+                        .tooltip("Genie 3D (Remote Companion Active)")
+                        .on_menu_event(|app, event| {
+                            if event.id.as_ref() == "tray_show" {
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let _ = win.show();
+                                    let _ = win.unminimize();
+                                    let _ = win.set_focus();
+                                    let _ = win.emit("window-restored-from-tray", ());
+                                }
+                            } else if event.id.as_ref() == "tray_quit" {
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let _ = win.show();
+                                    let _ = win.unminimize();
+                                    let _ = win.set_focus();
+                                    let _ = win.emit("window-restored-from-tray", ());
+                                    let _ = win.emit("window-close-requested", ());
+                                }
+                            }
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                                let app = tray.app_handle();
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let _ = win.show();
+                                    let _ = win.unminimize();
+                                    let _ = win.set_focus();
+                                    let _ = win.emit("window-restored-from-tray", ());
+                                }
+                            }
+                        });
+                    if let Some(icon) = app.default_window_icon().cloned() {
+                        tray_builder = tray_builder.icon(icon);
+                    }
+                    let _ = tray_builder.build(app);
+                }
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(1500));
@@ -178,7 +264,8 @@ pub fn run() {
             genie_link::genie_link_remote_save,
             genie_link::genie_link_remote_qr,
             genie_link::genie_link_remote_validate,
-            genie_link::genie_link_remote_receive
+            genie_link::genie_link_remote_receive,
+            set_headless_background_enabled
         ])
         .build(context)
         .expect("error while building tauri application")

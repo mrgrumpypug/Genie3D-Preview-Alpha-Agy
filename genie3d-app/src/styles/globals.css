@@ -86,6 +86,9 @@ body,
 
 .popup-glass-surface {
   background: var(--popup-glass-background);
+  /* Keep the tinted fill inside the border's inner curve, rather than
+     painting two translucent silhouettes over the same antialiased edge. */
+  background-clip: padding-box;
   backdrop-filter: var(--popup-glass-filter);
   -webkit-backdrop-filter: var(--popup-glass-filter);
   border: var(--popup-glass-border);
@@ -401,6 +404,41 @@ input[type="range"]::-moz-range-thumb:hover {
 
 .btn-primary:active {
   transform: translateY(0);
+}
+
+/* Primary actions share the same tint and rim while retaining their existing geometry. */
+button.glass-action {
+  color: #f9faff;
+  background:
+    linear-gradient(175deg, rgb(225 235 255 / 27%), transparent 48%),
+    linear-gradient(135deg, rgb(33 82 164 / 86%), rgb(78 47 152 / 88%));
+  border: 1px solid rgb(183 202 255 / 49%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), inset 0 -3px 7px rgb(22 15 70 / 28%),
+    0 2px 6px rgb(4 7 28 / 40%), 0 0 10px rgb(92 117 255 / 19%);
+  backdrop-filter: blur(9px) saturate(1.16);
+  transition: filter 140ms ease, transform 140ms ease;
+}
+
+button.glass-action:hover:not(:disabled) { filter: brightness(1.12); }
+button.glass-action:active:not(:disabled) { transform: translateY(1px); }
+button.glass-action:focus-visible { outline: 2px solid #b5cdff; outline-offset: 3px; }
+button.glass-action:disabled {
+  color: #a4aec5;
+  background: rgb(46 57 84 / 52%);
+  border-color: rgb(157 175 213 / 19%);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.glass-action { transition: none; }
+  button.glass-action:active:not(:disabled) { transform: none; }
+}
+
+@media (forced-colors: active) {
+  button.glass-action { color: ButtonText; border-color: ButtonText; }
+  button.glass-action:disabled { color: GrayText; border-color: GrayText; }
+  button.glass-action:focus-visible { outline-color: Highlight; }
 }
 
 .btn-ghost {
@@ -763,8 +801,8 @@ input[type="range"]::-moz-range-thumb:hover {
   z-index: 10; pointer-events: none;
 }
 .artifact-check { right: -6px; width: 18px; padding: 0; }
-.artifact-index { left: -6px; }
-.artifact-index.is-error { background: #ef4444; }
+.artifact-index { top: auto; bottom: 5px; left: 5px; min-width: 16px; height: 16px; padding: 0 3px; background: rgba(15,23,42,.74); color: #cbd5e1; font-size: 9px; font-weight: 500; box-shadow: 0 1px 3px #0004; }
+.artifact-index.is-error { background: rgba(127,29,29,.85); color: #fecaca; }
 
 /* Saved project actions share the sidebar's compact desktop surface. */
 .project-list-row, .project-grid-tile { position: relative; }

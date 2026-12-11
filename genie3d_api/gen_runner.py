@@ -1032,6 +1032,25 @@ class GenerationJob:
             self.status = "CANCELLED" if self.cancel_requested.is_set() else "FAILED" if self.error else "SUCCEEDED"
             if self.status == "CANCELLED":
                 self.error = "Generation cancelled"
+            elif self.status in ("SUCCEEDED", "FAILED"):
+                from genie3d_api.notifications_store import emit_notification
+                if self.status == "SUCCEEDED":
+                    msg = (self.prompt or "").strip()[:160] or "Your 3D model finished generating."
+                    emit_notification(
+                        category="generation",
+                        severity="success",
+                        title="3D model ready",
+                        message=msg,
+                        dedupe_key=f"gen-done:{self.job_id}",
+                    )
+                else:
+                    emit_notification(
+                        category="generation",
+                        severity="error",
+                        title="3D generation failed",
+                        message=str(self.error or "Generation failed.")[:240],
+                        dedupe_key=f"gen-fail:{self.job_id}",
+                    )
             release_hardware_lock(self.job_id)
             self.done.set()
 

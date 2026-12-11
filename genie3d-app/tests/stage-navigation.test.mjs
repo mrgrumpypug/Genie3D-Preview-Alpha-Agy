@@ -61,6 +61,8 @@ function appTransition(overrides = {}) {
   let state = { view: 'viewport' };
   const noop = () => {};
   const sandbox = { File, Error, useProjectStore: { getState: () => project }, useProjectExplorer: { getState: () => ({ error: 'Snapshot failed' }) },
+    useProjectSessions: { getState: () => ({ activeId: 'session-one' }) }, activeSession: { id: 'session-one' },
+    activeBatchGroup: { id: 'queue', items: [] }, setActiveBatchGroup: noop, setActiveBatchItemId: noop, selectActiveBatchJob: items => items[0],
     stageContext: { blocked: '' }, isGeneratingRef: { current: false }, state,
     cutterNavigation: { canPreview: true, show: view => events.push(view) },
     batchGroupId: 'queue', batchDraftRef: { current: { id: 'draft' } }, batchReviewOpen: false, batchOpen: false,
@@ -84,6 +86,33 @@ test('actual App transition preserves before committing and retains selected edi
   assert.equal(image.project.activeConceptId, 'c1');
   const photo = appTransition(); await photo.navigate('photos');
   assert.equal(photo.state().multiFiles, photo.project.multiFiles); assert.equal(photo.state().view, 'multi');
+});
+
+test('missing queue must load successfully before the App changes view; late receipts cannot cross sessions', async () => {
+  const failed = appTransition({ activeBatchGroup: null, batchRequest: async () => { throw Error('Queue missing'); } });
+  await assert.rejects(failed.navigate('batch-queue'), /Queue missing/); assert.deepEqual(failed.events, []);
+  let resolve, activeId = 'session-one', loaded;
+  const delayed = appTransition({ activeBatchGroup: null,
+    useProjectSessions: { getState: () => ({ activeId }) },
+    batchRequest: () => new Promise(done => { resolve = done; }), setActiveBatchGroup: group => { loaded = group; },
+  });
+  const request = delayed.navigate('batch-queue'); activeId = 'session-two'; resolve({ id: 'queue', items: [] });
+  await assert.rejects(request, /active project changed/); assert.equal(loaded, undefined); assert.deepEqual(delayed.events, []);
+  const valid = appTransition({ activeBatchGroup: null, batchRequest: async () => ({ id: 'queue', items: [] }), setActiveBatchGroup: group => { loaded = group; } });
+  await valid.navigate('batch-queue'); assert.equal(loaded.id, 'queue'); assert.equal(valid.state().view, 'viewport');
+});
+
+test('a failed old-scope navigation cannot change the new project dispatcher', async () => {
+  const exports = {};
+  vm.runInNewContext(compile(readFileSync(new URL('../src/features/navigation/store.ts', import.meta.url), 'utf8')), {
+    exports, require: name => name === 'zustand' ? { create } : name === './stages' ? stages : {},
+  });
+  const store = exports.useStageNavigation; let reject;
+  store.setState({ scope: 'old', forward: 'batch-queue', transition: () => new Promise((_, fail) => { reject = fail; }) });
+  const pending = store.getState().go(1);
+  store.setState({ scope: 'new', forward: null, back: null, busy: true, error: '' });
+  reject(Error('Old queue failed')); await pending;
+  assert.equal(store.getState().error, ''); assert.equal(store.getState().busy, true); assert.equal(store.getState().forward, null);
 });
 
 test('actual App does not close overlays or change stage on snapshot failure or missing destination', async () => {

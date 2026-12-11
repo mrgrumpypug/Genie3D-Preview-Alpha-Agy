@@ -1,8 +1,16 @@
 import { useStageNavigation } from '../features/navigation/store';
 import { companionWorkspace } from '../features/phone/workspaceDesktop';
+import {
+  DEFAULT_PREVIEW_EDIT_STATE,
+  sanitizePreviewEditState,
+  type PreviewEditPayload,
+  type PreviewEditState,
+  type PreviewLightingPreset,
+  type PreviewMaterialPreset,
+} from '../features/phone/workspaceProtocol';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
-import { OrbitControls, Grid, Center } from '@react-three/drei';
+import { OrbitControls, Grid, Center, Environment } from '@react-three/drei';
 import { StudioLighting } from './StudioLighting';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -61,6 +69,8 @@ interface ModelProps {
   meshId?: string | null;
   showTexture: boolean;
   wireframe: boolean;
+  materialPreset?: PreviewMaterialPreset;
+  tintHex?: string | null;
   sculptMode: SculptTool;
   brushRadius: number;
   brushStrength: number;
@@ -81,6 +91,8 @@ const Model = React.forwardRef<SculptRef, ModelProps>(({
   meshId,
   showTexture,
   wireframe,
+  materialPreset = 'original',
+  tintHex = null,
   sculptMode,
   brushRadius,
   brushStrength,
@@ -531,11 +543,13 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
             });
           }
           const orig = originalProps.current.get(material)!;
+          const activePreset = materialPreset || 'original';
+          const tintColor = tintHex ? new THREE.Color(tintHex) : null;
 
           if ('map' in material) {
             if (!textureMaps.current.has(material)) textureMaps.current.set(material, std.map);
             const originalMap = textureMaps.current.get(material);
-            const desiredMap = (showTexture && originalMap) ? originalMap : null;
+            const desiredMap = (activePreset !== 'clay' && showTexture && originalMap) ? originalMap : null;
             if (std.map !== desiredMap) {
               std.map = desiredMap;
               std.needsUpdate = true;
@@ -543,8 +557,39 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
 
             const hasSemanticSlot = typeof std.name === 'string' && std.name.startsWith('Mat_');
             const isTransparentOrig = (orig.transparent ?? false) || (orig.opacity ?? 1) < 0.99;
-            if (showTexture && (desiredMap || hasSemanticSlot || orig.vertexColors || isTransparentOrig)) {
-              std.color.copy(orig.color);
+
+            if (activePreset === 'clay') {
+              std.color.copy(tintColor ?? new THREE.Color('#9ca3af'));
+              std.roughness = 0.65;
+              std.metalness = 0.05;
+              std.opacity = 1;
+              std.transparent = false;
+              std.depthWrite = true;
+              (std as any).vertexColors = false;
+              if (std.emissive) std.emissive.set(0x000000);
+              std.needsUpdate = true;
+            } else if (activePreset === 'matte') {
+              std.color.copy(tintColor ?? orig.color);
+              std.roughness = 0.92;
+              std.metalness = 0.02;
+              std.opacity = orig.opacity ?? 1;
+              std.transparent = orig.transparent ?? ((orig.opacity ?? 1) < 0.99);
+              std.depthWrite = orig.depthWrite ?? !std.transparent;
+              if (orig.vertexColors !== undefined) (std as any).vertexColors = orig.vertexColors;
+              if (std.emissive && orig.emissive) std.emissive.copy(orig.emissive);
+              std.needsUpdate = true;
+            } else if (activePreset === 'gloss') {
+              std.color.copy(tintColor ?? orig.color);
+              std.roughness = 0.16;
+              std.metalness = 0.25;
+              std.opacity = orig.opacity ?? 1;
+              std.transparent = orig.transparent ?? ((orig.opacity ?? 1) < 0.99);
+              std.depthWrite = orig.depthWrite ?? !std.transparent;
+              if (orig.vertexColors !== undefined) (std as any).vertexColors = orig.vertexColors;
+              if (std.emissive && orig.emissive) std.emissive.copy(orig.emissive);
+              std.needsUpdate = true;
+            } else if (showTexture && (desiredMap || hasSemanticSlot || orig.vertexColors || isTransparentOrig)) {
+              std.color.copy(tintColor ?? orig.color);
               std.roughness = orig.roughness;
               std.metalness = orig.metalness;
               std.opacity = orig.opacity ?? 1;
@@ -555,7 +600,7 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
               std.needsUpdate = true;
             } else {
               // Clay / untextured view: studio shading prevents overexposure and renders clean contours
-              std.color.set('#9ca3af');
+              std.color.copy(tintColor ?? new THREE.Color('#9ca3af'));
               std.roughness = 0.65;
               std.metalness = 0.05;
               std.opacity = 1;
@@ -567,9 +612,9 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
             }
           } else {
             // Material without map property: ensure non-blown-out clay shading
-            std.color.set('#9ca3af');
-            std.roughness = 0.65;
-            std.metalness = 0.05;
+            std.color.copy(tintColor ?? new THREE.Color('#9ca3af'));
+            std.roughness = activePreset === 'gloss' ? 0.16 : activePreset === 'matte' ? 0.92 : 0.65;
+            std.metalness = activePreset === 'gloss' ? 0.25 : activePreset === 'matte' ? 0.02 : 0.05;
             std.opacity = 1;
             std.transparent = false;
             std.depthWrite = true;
@@ -581,7 +626,7 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
       }
     });
     get().invalidate();
-  }, [scene, showTexture, wireframe, get]);
+  }, [scene, showTexture, wireframe, materialPreset, tintHex, get]);
 
   // ── 1. Clay Carve: Carves / depresses surface inward without creating holes ──
   const clayCarveAt = useCallback((worldPoint: THREE.Vector3, localNormalHint?: THREE.Vector3 | null) => {
@@ -1037,6 +1082,12 @@ const regroundScene = useCallback((targetScene: THREE.Group) => {
 });
 
 // ── Main Viewport component ──────────────────────────────────────
+export interface ViewportPreviewController {
+  applyPreviewEdit: (payload: PreviewEditPayload) => Promise<{ editState: PreviewEditState; geometryChanged: boolean; exportedGlb?: Blob }>;
+  exportPreviewGlb: () => Promise<Blob>;
+  getEditState: () => PreviewEditState;
+}
+
 interface Viewport3DProps {
   glbUrl?: string;
   jobId: string;
@@ -1049,6 +1100,9 @@ interface Viewport3DProps {
   batchActiveItemId?: string | null;
   onSelectBatchItem?: (itemId: string) => void;
   onOpenBatchReferences?: () => void;
+  previewEditState?: PreviewEditState;
+  onPreviewEditStateChange?: (state: PreviewEditState) => void;
+  onPreviewControllerReady?: (controller: ViewportPreviewController | null) => void;
 }
 
 function ZoomTracker({ 
@@ -1159,7 +1213,27 @@ function ModelSkoochGroup({
 
 const VIEWPORT_STUDIO_BACKGROUND = 'radial-gradient(ellipse at center, #0a0a18 0%, #050508 100%)';
 
-function StudioLightingFallback({ floorY = -1 }: { floorY?: number }) {
+function StudioLightingFallback({ floorY = -1, preset = 'studio' }: { floorY?: number; preset?: PreviewLightingPreset }) {
+  if (preset === 'soft') {
+    return (
+      <>
+        <ambientLight intensity={0.55} />
+        <hemisphereLight args={[0xffffff, 0x475569, 0.5]} />
+        <directionalLight position={[4, 7, 6]} intensity={0.55} castShadow />
+        <directionalLight position={[-5, 4, -3]} intensity={0.4} color="#E2E8F0" />
+      </>
+    );
+  }
+  if (preset === 'dramatic') {
+    return (
+      <>
+        <ambientLight intensity={0.08} />
+        <directionalLight position={[6, 9, 4]} intensity={1.35} castShadow />
+        <directionalLight position={[-5, 4, -4]} intensity={0.65} color="#60A5FA" />
+        <pointLight position={[0, floorY - 0.85, 0]} intensity={0.3} color="#3B82F6" />
+      </>
+    );
+  }
   return (
     <>
       <ambientLight intensity={0.35} />
@@ -1171,8 +1245,34 @@ function StudioLightingFallback({ floorY = -1 }: { floorY?: number }) {
   );
 }
 
+function ViewportPresetLighting({ floorY = -1, preset }: { floorY?: number; preset: PreviewLightingPreset }) {
+  if (preset === 'studio') {
+    return <StudioLighting floorY={floorY} />;
+  }
+  if (preset === 'soft') {
+    return (
+      <>
+        <ambientLight intensity={0.55} />
+        <hemisphereLight args={[0xffffff, 0x475569, 0.5]} />
+        <directionalLight position={[4, 7, 6]} intensity={0.55} castShadow />
+        <directionalLight position={[-5, 4, -3]} intensity={0.4} color="#E2E8F0" />
+        <Environment preset="city" environmentIntensity={0.5} />
+      </>
+    );
+  }
+  return (
+    <>
+      <ambientLight intensity={0.08} />
+      <directionalLight position={[6, 9, 4]} intensity={1.35} castShadow />
+      <directionalLight position={[-5, 4, -4]} intensity={0.65} color="#60A5FA" />
+      <pointLight position={[0, floorY - 0.85, 0]} intensity={0.3} color="#3B82F6" />
+      <Environment preset="city" environmentIntensity={0.2} />
+    </>
+  );
+}
+
 class StudioLightingErrorBoundary extends React.Component<
-  { floorY: number; children: React.ReactNode },
+  { floorY: number; preset?: PreviewLightingPreset; children: React.ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -1183,7 +1283,7 @@ class StudioLightingErrorBoundary extends React.Component<
     console.warn('StudioLighting environment failed; using fallback lights:', error);
   }
   render() {
-    if (this.state.failed) return <StudioLightingFallback floorY={this.props.floorY} />;
+    if (this.state.failed) return <StudioLightingFallback floorY={this.props.floorY} preset={this.props.preset} />;
     return this.props.children;
   }
 }
@@ -1240,6 +1340,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   batchActiveItemId = null,
   onSelectBatchItem,
   onOpenBatchReferences,
+  previewEditState,
+  onPreviewEditStateChange,
+  onPreviewControllerReady,
 }) => {
   const [materialSource, setMaterialSource] = useState<string | null>(null);
   const [surfaceSource, setSurfaceSource] = useState<{ model: string; original?: string } | null>(null);
@@ -1304,14 +1407,28 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     return () => window.removeEventListener('mousedown', handleClickOutside);
   }, [orientMenuOpen]);
 
+  const [lightingPreset, setLightingPreset] = useState<PreviewLightingPreset>(() => previewEditState?.lighting ?? DEFAULT_PREVIEW_EDIT_STATE.lighting);
+  const [materialPreset, setMaterialPreset] = useState<PreviewMaterialPreset>(() => previewEditState?.materialPreset ?? DEFAULT_PREVIEW_EDIT_STATE.materialPreset);
+  const [tintHex, setTintHex] = useState<string | null>(() => previewEditState?.tintHex ?? null);
+  const orientationRef = useRef({
+    pitchDeg: previewEditState?.pitchDeg ?? DEFAULT_PREVIEW_EDIT_STATE.pitchDeg,
+    yawDeg: previewEditState?.yawDeg ?? DEFAULT_PREVIEW_EDIT_STATE.yawDeg,
+    rollDeg: previewEditState?.rollDeg ?? DEFAULT_PREVIEW_EDIT_STATE.rollDeg,
+    autoLeveled: previewEditState?.autoLeveled ?? DEFAULT_PREVIEW_EDIT_STATE.autoLeveled,
+  });
+
+  const clampOrientationDeg = (deg: number) => Math.max(-360, Math.min(360, deg));
+
   const handleAutoLevelClick = () => {
     const success = sculptRef.current?.autoLevel();
     if (success) {
+      orientationRef.current = { ...orientationRef.current, autoLeveled: true };
       setLevelFeedback('Leveled to bed!');
     } else {
       setLevelFeedback('Already level');
     }
     setTimeout(() => setLevelFeedback(null), 2500);
+    emitEditState();
   };
   const defaultDistRef              = useRef(new THREE.Vector3(0, 1.5, 4).length());
   const [camDistance, setCamDistance] = useState(new THREE.Vector3(0, 1.5, 4).length());
@@ -1444,6 +1561,128 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   };
 
   const [wireframe, setWireframe]   = useState(devWireframe);
+  const previewStateRef = useRef<PreviewEditState>(DEFAULT_PREVIEW_EDIT_STATE);
+  const buildCurrentEditState = useCallback((overrides?: Partial<PreviewEditState>): PreviewEditState => sanitizePreviewEditState({
+    ...orientationRef.current,
+    textures: showTex,
+    wireframe,
+    spin: autoRotate,
+    lighting: lightingPreset,
+    materialPreset,
+    tintHex,
+    ...overrides,
+  }), [showTex, wireframe, autoRotate, lightingPreset, materialPreset, tintHex]);
+  previewStateRef.current = buildCurrentEditState();
+  const emitEditState = useCallback((overrides?: Partial<PreviewEditState>) => {
+    const next = buildCurrentEditState(overrides);
+    previewStateRef.current = next;
+    onPreviewEditStateChange?.(next);
+    return next;
+  }, [buildCurrentEditState, onPreviewEditStateChange]);
+
+  const prevActiveMeshIdRef = useRef(activeMeshId);
+  useEffect(() => {
+    if (prevActiveMeshIdRef.current === activeMeshId) return;
+    prevActiveMeshIdRef.current = activeMeshId;
+    orientationRef.current = {
+      pitchDeg: DEFAULT_PREVIEW_EDIT_STATE.pitchDeg,
+      yawDeg: DEFAULT_PREVIEW_EDIT_STATE.yawDeg,
+      rollDeg: DEFAULT_PREVIEW_EDIT_STATE.rollDeg,
+      autoLeveled: DEFAULT_PREVIEW_EDIT_STATE.autoLeveled,
+    };
+    setLightingPreset(DEFAULT_PREVIEW_EDIT_STATE.lighting);
+    setMaterialPreset(DEFAULT_PREVIEW_EDIT_STATE.materialPreset);
+    setTintHex(DEFAULT_PREVIEW_EDIT_STATE.tintHex ?? null);
+    previewStateRef.current = sanitizePreviewEditState({
+      ...DEFAULT_PREVIEW_EDIT_STATE,
+      textures: showTex,
+      wireframe,
+      spin: autoRotate,
+    });
+  }, [activeMeshId, showTex, wireframe, autoRotate]);
+
+  useEffect(() => {
+    if (!onPreviewControllerReady) return;
+    const controller: ViewportPreviewController = {
+      getEditState: () => previewStateRef.current,
+      exportPreviewGlb: async () => {
+        if (!sculptRef.current) throw new Error('Wait for the desktop mesh to finish loading.');
+        return sculptRef.current.exportMesh('glb', true);
+      },
+      applyPreviewEdit: async (payload: PreviewEditPayload) => {
+        if (payload.op === 'rotate_x' || payload.op === 'rotate_y' || payload.op === 'rotate_z') {
+          if (!sculptRef.current) throw new Error('Wait for the desktop mesh to finish loading.');
+          if (surfaceAvailable) throw new Error('Orientation edits are unavailable on Surface documents.');
+          const axis = payload.op === 'rotate_x' ? 'x' : payload.op === 'rotate_y' ? 'y' : 'z';
+          sculptRef.current.rotateGeometry(axis, payload.degrees);
+          const nextOrientation = { ...orientationRef.current };
+          if (axis === 'x') nextOrientation.pitchDeg = clampOrientationDeg(nextOrientation.pitchDeg + payload.degrees);
+          if (axis === 'y') nextOrientation.yawDeg = clampOrientationDeg(nextOrientation.yawDeg + payload.degrees);
+          if (axis === 'z') nextOrientation.rollDeg = clampOrientationDeg(nextOrientation.rollDeg + payload.degrees);
+          orientationRef.current = nextOrientation;
+          const exportedGlb = await sculptRef.current.exportMesh('glb', true);
+          if (activeMeshId) useProjectStore.getState().snapshotMesh(activeMeshId, exportedGlb);
+          const editState = emitEditState(nextOrientation);
+          return { editState, geometryChanged: true, exportedGlb };
+        }
+        if (payload.op === 'auto_level') {
+          if (!sculptRef.current) throw new Error('Wait for the desktop mesh to finish loading.');
+          if (surfaceAvailable) throw new Error('Orientation edits are unavailable on Surface documents.');
+          sculptRef.current.autoLevel();
+          orientationRef.current = { ...orientationRef.current, autoLeveled: true };
+          const exportedGlb = await sculptRef.current.exportMesh('glb', true);
+          if (activeMeshId) useProjectStore.getState().snapshotMesh(activeMeshId, exportedGlb);
+          const editState = emitEditState({ autoLeveled: true });
+          return { editState, geometryChanged: true, exportedGlb };
+        }
+        if (payload.op === 'reset_orientation') {
+          if (!sculptRef.current) throw new Error('Wait for the desktop mesh to finish loading.');
+          if (surfaceAvailable) throw new Error('Orientation edits are unavailable on Surface documents.');
+          sculptRef.current.resetOrientation();
+          orientationRef.current = { pitchDeg: 0, yawDeg: 0, rollDeg: 0, autoLeveled: false };
+          const exportedGlb = await sculptRef.current.exportMesh('glb', true);
+          if (activeMeshId) useProjectStore.getState().snapshotMesh(activeMeshId, exportedGlb);
+          const editState = emitEditState(orientationRef.current);
+          return { editState, geometryChanged: true, exportedGlb };
+        }
+        if (payload.op === 'toggle_textures') {
+          const next = payload.enabled ?? !previewStateRef.current.textures;
+          if (next && !textureAvailable) throw new Error('This model has no textures to enable.');
+          setShowTex(next);
+          const editState = emitEditState({ textures: next });
+          return { editState, geometryChanged: false };
+        }
+        if (payload.op === 'toggle_wireframe') {
+          const next = payload.enabled ?? !previewStateRef.current.wireframe;
+          setWireframe(next);
+          useDevStore.getState().setWireframe(next);
+          const editState = emitEditState({ wireframe: next });
+          return { editState, geometryChanged: false };
+        }
+        if (payload.op === 'toggle_spin') {
+          const next = payload.enabled ?? !previewStateRef.current.spin;
+          setAutoRotate(next);
+          const editState = emitEditState({ spin: next });
+          return { editState, geometryChanged: false };
+        }
+        if (payload.op === 'set_lighting') {
+          setLightingPreset(payload.lighting);
+          const editState = emitEditState({ lighting: payload.lighting });
+          return { editState, geometryChanged: false };
+        }
+        if (payload.op === 'set_material') {
+          const nextTint = payload.tintHex !== undefined ? payload.tintHex : previewStateRef.current.tintHex ?? null;
+          setMaterialPreset(payload.materialPreset);
+          setTintHex(nextTint);
+          const editState = emitEditState({ materialPreset: payload.materialPreset, tintHex: nextTint });
+          return { editState, geometryChanged: false };
+        }
+        throw new Error('Unsupported preview edit operation.');
+      },
+    };
+    onPreviewControllerReady(controller);
+    return () => onPreviewControllerReady(null);
+  }, [onPreviewControllerReady, activeMeshId, surfaceAvailable, textureAvailable, emitEditState]);
   const [sculpt, setSculpt]         = useState<SculptTool>('none');
   useEffect(() => {
     if (surfaceAvailable && sculpt !== 'none') {
@@ -1885,12 +2124,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           opacity: textureAvailable ? 1 : 0.5
         }}>
           <div
-            onClick={() => textureAvailable && setShowTex(v => !v)}
+            onClick={() => {
+              if (!textureAvailable) return;
+              const next = !showTex;
+              setShowTex(next);
+              emitEditState({ textures: next });
+            }}
             role="switch" aria-label="Textures" aria-checked={showTex} aria-disabled={!textureAvailable}
             tabIndex={textureAvailable ? 0 : -1}
             onKeyDown={event => {
               if (textureAvailable && (event.key === 'Enter' || event.key === ' ')) {
-                event.preventDefault(); setShowTex(value => !value);
+                event.preventDefault();
+                const next = !showTex;
+                setShowTex(next);
+                emitEditState({ textures: next });
               }
             }}
             data-tooltip={textureAvailable ? "Toggle textures" : "No textures"}
@@ -1915,11 +2162,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <button
           className={`btn-icon ${wireframe ? 'active' : ''}`}
           onClick={() => {
-            setWireframe(v => {
-              const next = !v;
-              useDevStore.getState().setWireframe(next);
-              return next;
-            });
+            const next = !wireframe;
+            setWireframe(next);
+            useDevStore.getState().setWireframe(next);
+            emitEditState({ wireframe: next });
           }}
           data-tooltip="Wireframe"
           style={{ width: 32, height: 32, fontSize: 13, borderRadius: 7, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
@@ -2184,9 +2430,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           />
 
           {/* Lighting */}
-          <StudioLightingErrorBoundary floorY={floorY}>
-            <React.Suspense fallback={<StudioLightingFallback floorY={floorY} />}>
-              <StudioLighting floorY={floorY} />
+          <StudioLightingErrorBoundary floorY={floorY} preset={lightingPreset}>
+            <React.Suspense fallback={<StudioLightingFallback floorY={floorY} preset={lightingPreset} />}>
+              <ViewportPresetLighting floorY={floorY} preset={lightingPreset} />
             </React.Suspense>
           </StudioLightingErrorBoundary>
 
@@ -2203,6 +2449,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 showTexture={showTex} 
                 onMaterialPaint={materialPaint}
                 wireframe={wireframe} 
+                materialPreset={materialPreset}
+                tintHex={tintHex}
                 sculptMode={surfaceAvailable ? 'none' : sculpt}
                 brushRadius={brushRadius}
                 brushStrength={brushStrength}
@@ -2340,7 +2588,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }}>
           {/* Spin Toggle */}
           <div
-            onClick={() => setAutoRotate(v => !v)}
+            onClick={() => {
+              const next = !autoRotate;
+              setAutoRotate(next);
+              emitEditState({ spin: next });
+            }}
             data-tooltip={autoRotate ? "Stop spin" : "Auto spin"}
             style={{
               background: 'rgba(0,0,0,0.55)',
@@ -2498,7 +2750,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
                   <button
                     type="button"
-                    onClick={() => sculptRef.current?.rotateGeometry('x', -15)}
+                    onClick={() => {
+                      sculptRef.current?.rotateGeometry('x', -15);
+                      orientationRef.current = { ...orientationRef.current, pitchDeg: clampOrientationDeg(orientationRef.current.pitchDeg - 15) };
+                      emitEditState(orientationRef.current);
+                    }}
                     style={{
                       background: 'rgba(30, 41, 59, 0.85)',
                       border: '1px solid rgba(51, 65, 85, 0.7)',
@@ -2514,7 +2770,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => sculptRef.current?.rotateGeometry('x', 15)}
+                    onClick={() => {
+                      sculptRef.current?.rotateGeometry('x', 15);
+                      orientationRef.current = { ...orientationRef.current, pitchDeg: clampOrientationDeg(orientationRef.current.pitchDeg + 15) };
+                      emitEditState(orientationRef.current);
+                    }}
                     style={{
                       background: 'rgba(30, 41, 59, 0.85)',
                       border: '1px solid rgba(51, 65, 85, 0.7)',
@@ -2536,7 +2796,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
                   <button
                     type="button"
-                    onClick={() => sculptRef.current?.rotateGeometry('y', -90)}
+                    onClick={() => {
+                      sculptRef.current?.rotateGeometry('y', -90);
+                      orientationRef.current = { ...orientationRef.current, yawDeg: clampOrientationDeg(orientationRef.current.yawDeg - 90) };
+                      emitEditState(orientationRef.current);
+                    }}
                     style={{
                       background: 'rgba(30, 41, 59, 0.85)',
                       border: '1px solid rgba(51, 65, 85, 0.7)',
@@ -2552,7 +2816,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => sculptRef.current?.rotateGeometry('y', 90)}
+                    onClick={() => {
+                      sculptRef.current?.rotateGeometry('y', 90);
+                      orientationRef.current = { ...orientationRef.current, yawDeg: clampOrientationDeg(orientationRef.current.yawDeg + 90) };
+                      emitEditState(orientationRef.current);
+                    }}
                     style={{
                       background: 'rgba(30, 41, 59, 0.85)',
                       border: '1px solid rgba(51, 65, 85, 0.7)',
@@ -2574,7 +2842,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
                   <button
                     type="button"
-                    onClick={() => sculptRef.current?.rotateGeometry('z', -90)}
+                    onClick={() => {
+                      sculptRef.current?.rotateGeometry('z', -90);
+                      orientationRef.current = { ...orientationRef.current, rollDeg: clampOrientationDeg(orientationRef.current.rollDeg - 90) };
+                      emitEditState(orientationRef.current);
+                    }}
                     style={{
                       background: 'rgba(30, 41, 59, 0.85)',
                       border: '1px solid rgba(51, 65, 85, 0.7)',
@@ -2590,7 +2862,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => sculptRef.current?.rotateGeometry('x', 90)}
+                    onClick={() => {
+                      sculptRef.current?.rotateGeometry('x', 90);
+                      orientationRef.current = { ...orientationRef.current, pitchDeg: clampOrientationDeg(orientationRef.current.pitchDeg + 90) };
+                      emitEditState(orientationRef.current);
+                    }}
                     style={{
                       background: 'rgba(30, 41, 59, 0.85)',
                       border: '1px solid rgba(51, 65, 85, 0.7)',
@@ -2612,6 +2888,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   type="button"
                   onClick={() => {
                     sculptRef.current?.resetOrientation();
+                    orientationRef.current = { pitchDeg: 0, yawDeg: 0, rollDeg: 0, autoLeveled: false };
+                    emitEditState(orientationRef.current);
                     setOrientMenuOpen(false);
                   }}
                   style={{

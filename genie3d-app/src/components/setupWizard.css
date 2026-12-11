@@ -1,0 +1,38 @@
+.setup-layer {
+  position: fixed;
+  inset: 36px 0 0;
+  z-index: 12000;
+  display: grid;
+  place-items: safe center;
+  padding: clamp(16px, 4vw, 36px);
+  overflow: auto;
+  background: radial-gradient(ellipse at 42% 34%, #1a2543, #080b12 68%);
+}
+
+.setup-card {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  width: min(460px, 100%);
+  box-sizing: border-box;
+  padding: clamp(18px, 4vw, 28px);
+  border: 1px solid rgb(166 190 255 / 22%);
+  border-radius: 20px;
+  background: linear-gradient(155deg, rgb(29 40 62 / 92%), rgb(12 17 30 / 96%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 0 16px 42px rgb(3 5 13 / 42%);
+  color: #e2e8f0;
+}
+
+.setup-card h1 { margin: 0; font-size: 21px; line-height: 1.2; font-weight: 650; }
+.setup-card p { margin: 0; font-size: 13px; line-height: 1.45; }
+.setup-card small, .setup-card .setup-download-size { color: #afbdd5; font-size: 12px; }
+.setup-card summary { cursor: pointer; color: #b7c8e3; font-size: 12px; }
+.setup-card details[open] { display: grid; width: 100%; }
+.setup-card details[open] > * + * { margin-top: 10px; }
+.setup-card label { display: block; font-size: 12px; }
+.setup-card .setup-folder input { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; }
+.setup-directory, .setup-progress small, .setup-error { overflow-wrap: anywhere; }
+.setup-progress { display: grid; gap: 6px; width: 100%; font-size: 13px; }
+.setup-progress progress { display: block; width: 100%; accent-color: #8396ee; }
+.setup-card .setup-error { color: #fda4af; white-space: pre-wrap; }
+.setup-card .glass-action { min-height: 36px; border-radius: 999px; padding: 0 16px; }

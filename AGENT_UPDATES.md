@@ -2558,3 +2558,9 @@ Task2026-11-21-project-generation-queue complete for session-only held-generatio
 
 ### Codex — Project queue checkpoint receipt, 23 November 2026
 Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/autosave/project-generation-queue-20261123 preserves26named files including inherited edits. Main95886d34/shared index unchanged. Initial helper `-p` binding stopped before commit/ref; corrected argument-array call succeeded. Receipt in output/verification/project-generation-queue-20261123/checkpoint.json. Owned task/feature/architecture/state/changelog updated; no process remains. Next user visual review; no new model/native/backend action requested.
+
+## 2026-12-11 — Codex — December alpha private release copy
+
+- Applied targeted glass styling and moved experimental entry points behind Developer Tools. Fixed inverted Cookie Cutter input and exposed failed tracing. Tray Quit returns to the workspace review.
+- Built the frontend, Windows native app, and 48.2 MB unsigned MSIX. Verified the staged Python bootstrap route and the synthetic first-run UI.
+- Next: qualify signing and installed inference on Windows, and run and verify the Mac build and compute path. [Release notes](docs/agent/DECEMBER_ALPHA_RELEASE_COPY.md).

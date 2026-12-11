@@ -25,6 +25,7 @@ const getSliderBg = (val: number, min: number, max: number) => {
 
 export function GenerationSettingsControls({ settings, optionsSectionRef, adjustScrollToFit, checkScroll, handleToggleMeshUpscale, handleToggleBasRelief, showWarning }: Props) {
   const legacyGeneration = useDevStore(state => state.legacyGeneration);
+  const experimentalTools = useDevStore(state => state.experimentalTools);
   const { capabilities, failed } = useMaterialCapabilities();
   const pbrReadiness = materialReadiness(capabilities?.advanced_pbr, failed);
   const { rememberSettings, setRememberSettings, generateTexture, setGenerateTex, advancedPbr, setAdvancedPbr, semanticMaterials, setSemanticMaterials, modelVersion, setModelVersion, basRelief, basReliefScale, setBasReliefScale, enhancementMode, setEnhancementMode, integrationMethod, setIntegrationMethod, wkLambda, setWkLambda, wkMu, setWkMu, meshUpscale, meshUpscaleLevel, setMeshUpscaleLevel, autoDisplacement, setAutoDisplacement } = settings;
@@ -144,10 +145,10 @@ export function GenerationSettingsControls({ settings, optionsSectionRef, adjust
                   </div>
                 </label>
 
-                <SurfaceFinishToggle checked={settings.surfaceFinish} onChange={settings.setSurfaceFinish}
+                {experimentalTools && <><SurfaceFinishToggle checked={settings.surfaceFinish} onChange={settings.setSurfaceFinish}
                   options={settings.surfaceOptions} onOptions={settings.setSurfaceOptions} />
                 <button type="button" role="switch" aria-label="CADFit" aria-checked={settings.cadfit}
-                  title="Fit geometric structure on closed meshes. Requires 2 GiB free RAM; rejected fits retain the original."
+                  title="Fit geometric structure on closed meshes. Rejected fits retain the original."
                   onClick={() => settings.setCadfit(value => !value)}
                   style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginBottom: 14, padding: 0, border: 0, background: 'transparent', textAlign: 'left', font: 'inherit', width: '100%' }}>
                   <div aria-hidden="true" style={{ width: 40, height: 22, borderRadius: 11, background: settings.cadfit ? 'var(--blue-500)' : 'var(--border)', position: 'relative', transition: 'background 0.2s', flexShrink: 0, pointerEvents: 'none' }}>
@@ -157,7 +158,7 @@ export function GenerationSettingsControls({ settings, optionsSectionRef, adjust
                     <div style={{ fontSize: 13, fontWeight: 500, color: settings.cadfit ? 'var(--blue-300)' : 'var(--text-muted)' }}>CADFit</div>
                     <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>Fit geometric structure before texturing · up to 10 min</div>
                   </div>
-                </button>
+                </button></>}
 
                 <label onClick={handleToggleMeshUpscale} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', marginBottom: meshUpscale ? 10 : 14 }}>
                   <div style={{ width: 40, height: 22, borderRadius: 11, background: meshUpscale ? 'var(--blue-500)' : 'var(--border)', position: 'relative', transition: 'background 0.2s', flexShrink: 0, boxShadow: meshUpscale ? 'var(--glow-blue)' : 'none' }}>

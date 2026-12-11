@@ -12,6 +12,7 @@ export interface BatchReviewDraft {
   images: ReviewImage[]; prompts: ReviewPrompt[]; selectedId: string | null;
   settings: BatchSettings; mode: 'tandem' | 'parallel'; workers: number; manualOverride: boolean;
   groupId: string | null; copyCursor: number;
+  promptSubmissionKey?: string;
 }
 const identity = () => crypto.randomUUID();
 export function stageBatchImages(current: File[], incoming: File[]) {
@@ -125,7 +126,8 @@ export function hasConceptReadyItems(group: BatchGroup | null): boolean {
 export function isAwaiting3D(group: BatchGroup | null): boolean {
   if (!group) return false;
   if (group.status === 'AWAITING_3D') return true;
-  return !['RUNNING', 'WAITING', 'CANCELLING'].includes(group.status) && hasConceptReadyItems(group);
+  return !['RUNNING', 'WAITING', 'PAUSING', 'CANCELLING'].includes(group.status)
+    && !(group.status === 'PAUSED' && (group.counts.QUEUED || group.counts.CANCELLED)) && hasConceptReadyItems(group);
 }
 
 export function simultaneousWorkerLimit(capacity: { simultaneous_workers?: number; estimated_capacity?: number } | null): number {

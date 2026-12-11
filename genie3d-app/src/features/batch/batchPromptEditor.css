@@ -38,16 +38,29 @@
 .batch-auto-message { flex-shrink: 0; margin: 4px 12px 16px; color: var(--text-muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .batch-auto-message.batch-iterations-error { color: #fca5a5; }
 .batch-auto-message .batch-prompt-add { margin-top: 8px; padding-left: 0; }
-.batch-auto-settings-trigger { padding: 6px 8px; font-size: 12px; }
-.batch-auto-settings-trigger > span { font-size: 14px; }
-.batch-auto-settings { flex-shrink: 0; margin: 0 8px 14px; padding: 12px; max-height: min(270px, 40dvh); overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; background: rgba(255,255,255,.025); }
+.batch-auto-settings-trigger { display: inline-flex; align-items: center; gap: 7px; padding: 7px 9px; border: 0; border-radius: 8px; background: transparent; color: #94a3b8; font: inherit; font-size: 12px; cursor: pointer; }
+.batch-auto-settings-trigger:hover, .batch-auto-settings-trigger[aria-expanded="true"] { color: #e2e8f0; background: rgba(255,255,255,.06); }
+.batch-auto-settings-trigger:focus-visible { outline: 2px solid var(--blue-300); outline-offset: -2px; }
+.batch-auto-chevron { transition: transform .15s ease; }
+.batch-auto-settings-trigger[aria-expanded="true"] .batch-auto-chevron { transform: rotate(180deg); }
+.batch-auto-settings { flex-shrink: 0; margin: 0 12px 16px; padding: 0 0 8px; max-height: min(270px, 40dvh); overflow-y: auto; }
 .batch-auto-settings > p { margin-bottom: 12px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .batch-auto-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .batch-auto-dimensions label { display: flex; flex-direction: column; min-width: 0; gap: 6px; font-size: 12px; color: var(--text-muted); }
-.batch-auto-dimensions select { min-width: 0; width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--bg-card, #151c2b); color: var(--text-primary); font: inherit; }
+.batch-auto-dimensions select { min-width: 0; width: 100%; border: 1px solid rgba(255,255,255,.09); border-radius: 7px; padding: 8px; background: rgba(255,255,255,.035); color: var(--text-primary); font: inherit; color-scheme: dark; }
 .batch-auto-dimensions select:focus-visible { outline: 2px solid var(--blue-300); outline-offset: 2px; }
 .batch-auto-settings > .batch-prompt-add { margin-top: 10px; padding: 6px 8px; }
 .batch-prompt-add:disabled { opacity: .4; cursor: default; }
+.batch-prompt-dialog.is-loading { min-height: 170px; }
+.batch-prompt-dialog.is-loading .batch-prompt-list,
+.batch-prompt-dialog.is-loading .batch-prompt-footer { display: none; }
+.batch-auto-elapsed { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.batch-auto-dots { display: inline-flex; width: 18px; }
+.batch-auto-dots > span { animation: batch-auto-dot 1.2s ease-in-out infinite; }
+.batch-auto-dots > span:nth-child(2) { animation-delay: .16s; }
+.batch-auto-dots > span:nth-child(3) { animation-delay: .32s; }
+@keyframes batch-auto-dot { 0%, 75%, 100% { opacity: .25; } 35% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .batch-auto-dots > span { animation: none; opacity: 1; } }
 .batch-prompt-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .batch-prompt-list li + li { margin-top: 4px; }
 
@@ -133,11 +146,11 @@
 .batch-prompt-proceed:not(:disabled):hover { transform: translateY(-1px) scale(1.06); box-shadow: 0 0 20px rgba(59, 130, 246, .8), 0 0 45px rgba(59, 130, 246, .4); }
 .batch-prompt-proceed:disabled { background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08); color: var(--text-dim); box-shadow: none; opacity: .38; cursor: default; }
 .batch-iterations-dialog { width: min(420px, 100%); min-height: 0; overflow-y: auto; }
-.batch-iterations-description { margin: 2px 12px 24px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
-.batch-iterations-label { margin: 0 12px 9px; color: var(--text-muted); font-size: 12px; }
+.batch-iterations-description { margin: 2px 12px 18px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
 .batch-iterations-input { margin: 0 12px; min-width: 0; width: calc(100% - 24px); box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255, 255, 255, .04); color: var(--text-primary); font: inherit; font-size: 15px; user-select: text; }
 .batch-iterations-input:focus { outline: 2px solid var(--blue-300); outline-offset: 2px; }
 .batch-iterations-hint { margin: 10px 12px 0; color: var(--text-dim); font-size: 12px; line-height: 1.6; }
+.batch-iterations-hint:empty { display: none; }
 .batch-iterations-error { color: #fca5a5; }
 .batch-iterations-footer { justify-content: flex-end; padding: 0 12px 6px; }
 .batch-prompt-add > span { font-size: 20px; font-weight: 300; line-height: 1; }
@@ -157,3 +170,13 @@
   .batch-prompt-header { padding-left: 10px; }
   .batch-prompt-row { gap: 10px; padding: 12px 10px; }
 }
+
+.batch-prompt-layer { box-sizing: border-box; }
+.batch-prompt-dialog { max-height: 100%; min-height: min(360px, 100%); }
+.batch-prompt-dialog.is-loading { min-height: min(170px, 100%); }
+.batch-iterations-dialog { min-height: 0; }
+.batch-generation-options { flex-shrink: 0; min-height: 0; margin: 12px 12px 0; }
+.batch-generation-settings > summary { color: var(--text-muted); font-size: 12px; cursor: pointer; padding: 8px 0; }
+.batch-generation-settings fieldset { max-height: min(270px, 36dvh); overflow-y: auto; }
+.batch-prompt-enqueue { width: auto; min-width: 136px; padding: 0 15px; gap: 9px; border-radius: 10px; font: inherit; font-size: 12px; font-weight: 600; }
+.batch-prompt-enqueue:not(:disabled):hover { transform: translateY(-1px); }

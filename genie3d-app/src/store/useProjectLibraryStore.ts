@@ -10,6 +10,7 @@ export interface ProjectItem {
   thumbnail_url?: string;
   modifiedAt: number;
   createdAt: number;
+  lastOpenedAt?: number;
   kind?: 'group';
   groupId?: string;
   group_id?: string;
@@ -88,6 +89,7 @@ interface ProjectLibraryState {
   restoreTrash: (item: TrashItem) => Promise<ProjectItem>;
   emptyTrash: (folder?: string) => Promise<void>;
   remember: (path: string) => void;
+  touch: (path: string) => void;
   renameProject: (project: ProjectItem, name: string) => Promise<ProjectItem>;
   deleteProject: (project: ProjectItem) => Promise<string>;
 }
@@ -126,11 +128,16 @@ export const useProjectLibraryStore = create<ProjectLibraryState>((set, get) => 
   refresh: async folder => {
     try {
       const data = await projectRequest('list', { folder: folder || '', known_paths: JSON.stringify(get().projects.map(p => p.path)) });
-      const normalized = Array.isArray(data.projects) ? data.projects.map(normalizeProjectItem) : [];
+      const opened = new Map(get().projects.map(project => [project.path.toLowerCase(), project.lastOpenedAt]));
+      const normalized = Array.isArray(data.projects) ? data.projects.map((project: ProjectItem) => ({ ...normalizeProjectItem(project), lastOpenedAt: opened.get(project.path.toLowerCase()) })) : [];
       persist(normalized);
       set({ projects: normalized, error: null });
       void get().fetchTrash(folder);
     } catch { set({ error: 'Project library is unavailable. Check that the backend is running.' }); }
+  },
+  touch: path => {
+    const projects = get().projects.map(project => project.path.toLowerCase() === path.toLowerCase() ? { ...project, lastOpenedAt: Date.now() } : project);
+    persist(projects); set({ projects });
   },
   remember: path => {
     // Child documents remain represented by their group in the root library.

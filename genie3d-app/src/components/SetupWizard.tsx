@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import './setupWizard.css';
 
 interface SetupStatus {
   phase: 'required' | 'starting' | 'runtime' | 'models' | 'checking' | 'ready' | 'error';
@@ -20,6 +21,7 @@ export function SetupWizard() {
   const [requestError, setRequestError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const automaticStart = useRef(false);
   const blocking = Boolean(status && status.phase !== 'ready');
   useEffect(() => {
     if (!blocking) return;
@@ -46,8 +48,6 @@ export function SetupWizard() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, []);
 
-  if (!status || status.phase === 'ready') return null;
-  const busy = submitting || !['required', 'error'].includes(status.phase);
   const start = async () => {
     setSubmitting(true);
     setRequestError('');
@@ -56,12 +56,21 @@ export function SetupWizard() {
         headers: { 'Content-Type': 'application/json', 'X-Genie-Setup': '1' },
         body: JSON.stringify({ existingRoot: existingRoot.trim() || null, includeConcepts }) });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || 'Could not start AI setup.');
+      if (!response.ok) throw new Error(result.detail || 'Could not start setup.');
     } catch (error) { setRequestError(error instanceof Error ? error.message : String(error)); }
     finally { setSubmitting(false); }
   };
+  const startFirstRun = useEffectEvent(() => { void start(); });
+  useEffect(() => {
+    if (import.meta.env.VITE_GENIE_AUTO_SETUP !== '1' || automaticStart.current || status?.phase !== 'required') return;
+    automaticStart.current = true;
+    startFirstRun();
+  }, [status?.phase]);
 
-  return <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ai-setup-title"
+  if (!status || status.phase === 'ready') return null;
+  const busy = submitting || !['required', 'error'].includes(status.phase);
+
+  return <div ref={dialogRef} tabIndex={-1} className="setup-layer" role="dialog" aria-modal="true" aria-labelledby="setup-title"
     onKeyDown={event => {
       event.stopPropagation();
       if (event.key !== 'Tab') return;
@@ -74,35 +83,35 @@ export function SetupWizard() {
       } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault(); first.focus();
       }
-    }}
-    style={{ position: 'fixed', inset: '36px 0 0', zIndex: 12000, background: '#080b12', display: 'grid', placeItems: 'center', color: '#e2e8f0', overflow: 'auto' }}>
-    <section style={{ width: 'min(620px, 90vw)', padding: 32 }}>
-      <h1 id="ai-setup-title">Set up Genie 3D</h1>
-      <p>One setup for Hunyuan3D 2.1 single-image generation and Fusion 2.5 multi-image generation.</p>
-      <p>Windows 64-bit, NVIDIA GPU with at least 8 GB VRAM, 16 GB RAM and an up-to-date NVIDIA driver required.</p>
-      <p>AI runtime: about 2.8 GiB. Required models: {gib(status.requiredBytes)} GiB from Hugging Face. Keep at least 26 GiB free for installation.</p>
+    }}>
+    <section className="setup-card">
+      <h1 id="setup-title">Set up Genie 3D</h1>
+      <p>Download the modules for turning one photo or a set of photos into a 3D model.</p>
+      <p className="setup-download-size">{gib(status.requiredBytes)} GiB of model files, plus about 2.8 GiB for the runtime.</p>
+      <div className="setup-progress" role="status" aria-live="polite">
+        <span>{status.message}</span>
+        {status.total > 0 && <>
+          <progress aria-label="Current download" value={status.downloaded} max={status.total} />
+          <span>{gib(status.downloaded)} / {gib(status.total)} GiB</span>
+        </>}
+        {status.file && <small>{status.file}</small>}
+      </div>
+      {(status.error || requestError) && <p className="setup-error" role="alert">{requestError || status.error}</p>}
       <details>
         <summary>Download and storage options</summary>
-        <p>Projects and models stay on this computer when the application is uninstalled.</p>
-        <p style={{ overflowWrap: 'anywhere' }}>Storage: {status.dataDirectory}</p>
-        <label style={{ display: 'block' }}>Existing Genie3D model folder (optional)
+        <p>Windows x64 with an NVIDIA GPU, at least 8 GB of VRAM, and a current driver. Keep at least 26 GiB of disk space free for setup.</p>
+        <p className="setup-directory">{status.dataDirectory}</p>
+        <label className="setup-folder">Use an existing model folder
           <input aria-label="Existing model folder" value={existingRoot} disabled={busy}
-            onChange={event => setExistingRoot(event.target.value)} style={{ display: 'block', width: '100%', margin: '8px 0 16px' }} />
+            onChange={event => setExistingRoot(event.target.value)} />
         </label>
         <label><input type="checkbox" checked={includeConcepts} disabled={busy}
-          onChange={event => setIncludeConcepts(event.target.checked)} /> Also install optional text-to-image models (larger download; Hugging Face access may be required)</label>
+          onChange={event => setIncludeConcepts(event.target.checked)} /> Also install text-to-image models</label>
       </details>
-      <p role="status" aria-live="polite">{status.message}</p>
-      {status.total > 0 && <>
-        <progress aria-label="Current download" value={status.downloaded} max={status.total} style={{ width: '100%' }} />
-        <p>{gib(status.downloaded)} / {gib(status.total)} GiB</p>
-      </>}
-      {status.file && <p style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{status.file}</p>}
-      {(status.error || requestError) && <p role="alert" style={{ color: '#fda4af', whiteSpace: 'pre-wrap' }}>{requestError || status.error}</p>}
-      <button type="button" className="btn-primary" disabled={busy} onClick={() => void start()}>
-        {busy ? 'Setting up…' : status.phase === 'error' ? 'Retry setup' : 'Download and set up'}
+      <button type="button" className="btn glass-action" disabled={busy} onClick={() => void start()}>
+        {busy ? 'Setting up…' : status.phase === 'error' || requestError ? 'Retry setup' : 'Download modules'}
       </button>
-      <p style={{ fontSize: 12, color: '#94a3b8' }}>Interrupted downloads resume after retry. If Hugging Face is unavailable, retry later or use a verified existing model folder.</p>
+      <small>Interrupted downloads resume when you retry.</small>
     </section>
   </div>;
 }

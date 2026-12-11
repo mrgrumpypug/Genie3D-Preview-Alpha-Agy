@@ -110,6 +110,7 @@ class BatchScheduler:
         self.execute = execute or self._execute
         self._lock = threading.RLock()
         self._enabled: set[str] = set()
+        self._paused: set[str] = set()
         self._cancel: dict[str, threading.Event] = {}
         self._active = {}
         self._leases = {}
@@ -173,7 +174,17 @@ class BatchScheduler:
         for path in self.store.root.glob(f'*/{GROUP_FILE}'):
             try:
                 identity = path.parent.name
-                if self.store.summary(identity)['status'] in ('RUNNING', 'WAITING', 'INTERRUPTED'):
+                status = self.store.summary(identity)['status']
+                if status == 'PAUSING':
+                    # A requested pause survives process death. Reconcile owned
+                    # item journals without starting any new worker.
+                    lease = GroupLease(self.store.folder(identity))
+                    try:
+                        self.store.recover(identity)
+                        self.store.state(identity, 'PAUSED', 'Queue paused; interrupted items can resume.')
+                    finally:
+                        lease.close()
+                elif status in ('RUNNING', 'WAITING', 'INTERRUPTED'):
                     self.start(identity)
             except (OSError, ValueError, KeyError):
                 continue
@@ -182,6 +193,14 @@ class BatchScheduler:
         with self._lock:
             if self._stop.is_set():
                 raise ValueError('The batch scheduler is stopping. Reopen the backend before resuming.')
+            if not retry_failed and identity in self._paused and any(key[0] == identity for key in self._active):
+                # Withdraw a pending pause. The current workers, cancellation
+                # event and group/hardware leases remain the same owners.
+                self._paused.discard(identity)
+                self._enabled.add(identity)
+                self.store.state(identity, 'RUNNING', '')
+                self._wake.set()
+                return
             if identity in self._enabled or any(key[0] == identity for key in self._active):
                 raise ValueError('This batch is already running.')
             if not self.store.summary(identity)['total']:
@@ -200,6 +219,7 @@ class BatchScheduler:
                 self.store.state(identity, 'RUNNING', workers=requested)
                 self._leases[identity] = lease
                 self._enabled.add(identity)
+                self._paused.discard(identity)
                 self._prepared.discard(identity)
                 self._cancel[identity] = threading.Event()
                 if self.background and (self._thread is None or not self._thread.is_alive()):
@@ -250,6 +270,7 @@ class BatchScheduler:
                 self.store.state(identity, 'RUNNING', '', workers=requested)
                 self._leases[identity] = lease
                 self._enabled.add(identity)
+                self._paused.discard(identity)
                 self._prepared.discard(identity)
                 self._cancel[identity] = threading.Event()
                 if self.background and (self._thread is None or not self._thread.is_alive()):
@@ -264,12 +285,30 @@ class BatchScheduler:
                 lease.close()
                 raise
 
+    def pause(self, identity: str):
+        """Hold new dispatches; keep queued rows and let owned workers finish."""
+        with self._lock:
+            summary = self.store.summary(identity)
+            if identity not in self._enabled:
+                if summary['status'] in ('PAUSED', 'PAUSING'):
+                    return
+                raise ValueError('This batch is not running.')
+            self._enabled.discard(identity)
+            self._paused.add(identity)
+            active = any(key[0] == identity for key in self._active)
+            self.store.state(identity, 'PAUSING' if active else 'PAUSED',
+                             'Finishing current items; remaining work is paused.' if active else 'Queue paused.')
+            if not active:
+                self._release_group(identity)
+            self._wake.set()
+
     def cancel(self, identity: str):
         self.store.summary(identity)  # Validate before creating cancellation state.
         with self._lock:
             if identity not in self._leases:
                 self._leases[identity] = GroupLease(self.store.folder(identity))
             self._enabled.discard(identity)
+            self._paused.discard(identity)
             self._cancel.setdefault(identity, threading.Event()).set()
             with self.store.db(identity) as db:
                 db.execute("UPDATE items SET status='CANCELLED',progress=0,stage='' WHERE status='QUEUED'")
@@ -278,6 +317,35 @@ class BatchScheduler:
             if not active:
                 self._release_group(identity)
             self._wake.set()
+
+    @staticmethod
+    def _notify_batch_ready(identity: str, summary: dict, final_status: str) -> None:
+        from genie3d_api.notifications_store import emit_notification
+        counts = summary.get('counts') or {}
+        name = summary.get('name') or 'Batch project'
+        succeeded = int(counts.get('SUCCEEDED', 0))
+        concepts = int(counts.get('CONCEPT_READY', 0))
+        failed = int(counts.get('FAILED', 0))
+        if final_status == 'AWAITING_3D':
+            title = f'{name} concepts ready'
+            message = f'{concepts} concept' + ('s' if concepts != 1 else '') + ' ready for 3D generation.'
+            severity = 'warning' if failed else 'success'
+        else:
+            title = f'{name} ready'
+            parts = [f'{succeeded} completed']
+            if failed:
+                parts.append(f'{failed} failed')
+            message = ', '.join(parts) + '.'
+            severity = 'warning' if failed else 'success'
+        emit_notification(
+            category='batch',
+            severity=severity,
+            title=title,
+            message=message,
+            action_kind='open_batch',
+            action_target=identity,
+            dedupe_key=f'batch-done:{identity}:{final_status}',
+        )
 
     def _release_group(self, identity):
         lease = self._leases.pop(identity, None)
@@ -370,13 +438,31 @@ class BatchScheduler:
                     if isinstance(error, ReconstructionResourceError) or any(t in message.lower() for t in ('out of memory', 'cuda oom', 'paging-file')):
                         # Resource failures lower concurrency, never quality.
                         self.store.state(identity, workers=1, message='Memory pressure reduced parallel processing to tandem. Retry failed items when ready.')
+                        from genie3d_api.notifications_store import emit_notification
+                        emit_notification(
+                            category='batch',
+                            severity='warning',
+                            title='Batch reduced to tandem',
+                            message='Memory pressure reduced parallel processing to tandem. Retry failed items when ready.',
+                            action_kind='open_batch',
+                            action_target=identity,
+                            dedupe_key=f'batch-oom:{identity}',
+                        )
                 finally:
                     # run_isolated has reaped the complete owned process tree
                     # before this future returns; only now can its lease end.
                     self.hardware.release(owner)
                     del self._active[key]
                 if identity not in self._enabled and not any(k[0] == identity for k in self._active):
-                    self.store.state(identity, 'CANCELLED')
+                    state = 'CANCELLED'
+                    summary = self.store.summary(identity)
+                    if identity in self._paused:
+                        state = 'PAUSED' if summary['counts'].get('QUEUED') else ('AWAITING_3D' if summary['counts'].get('CONCEPT_READY') else 'COMPLETED')
+                    self.store.state(identity, state)
+                    if state in ('COMPLETED', 'AWAITING_3D'):
+                        self._notify_batch_ready(identity, summary, state)
+                    if state != 'PAUSED':
+                        self._paused.discard(identity)
                     if not self._stop.is_set():
                         self._release_group(identity)
 
@@ -387,6 +473,7 @@ class BatchScheduler:
                     if running == 0:
                         final_status = 'AWAITING_3D' if summary['counts'].get('CONCEPT_READY') else 'COMPLETED'
                         self.store.state(identity, final_status)
+                        self._notify_batch_ready(identity, summary, final_status)
                         self._enabled.discard(identity)
                         self._release_group(identity)
                     continue

@@ -49,6 +49,7 @@
 .br-settings-menu{position:relative}
 .br-settings-menu summary{cursor:pointer;font-size:11px;color:var(--text-muted)}
 .br-settings-menu>div{position:absolute;right:0;top:24px;width:210px;z-index:5;padding:12px;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px #0008}
+.br-settings-menu>div>.btn{width:100%;justify-content:flex-start;text-align:left;margin-top:8px}
 .br-field{display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--text-muted)}
 .br-sidebar details.br-pipeline-options>summary{cursor:pointer;font-size:12px;padding:8px 0}
 .br-pipeline-options>button:first-of-type{margin-top:8px}
@@ -72,6 +73,7 @@
 .br-prompt-card>span{font-size:11px;color:var(--text-muted)}
 .br-prompt-card strong{font-size:11px;font-weight:500;line-height:1.35;color:var(--text-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .br-prompt-card small{font-size:10px;color:var(--text-muted)}
+.is-prompt-tile .br-prompt-card small{padding-left:17px}
 .br-grid .br-prompt-card{min-height:130px;justify-content:flex-start;gap:7px}
 .br-grid .br-prompt-card strong{font-size:12px;line-height:1.5}
 .br-error{padding:10px 13px;margin:10px 16px;color:var(--red-400);background:rgba(127,29,29,.2);border:1px solid rgba(239,68,68,.25);border-radius:6px;line-height:1.5;font-size:12px;flex-shrink:0}

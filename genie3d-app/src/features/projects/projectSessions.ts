@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import type { SetStateAction } from 'react';
+import type { BatchGroup } from '../batch/batchApi';
+import type { BatchReviewDraft } from '../batch/batchReviewModel';
 import { createProjectStore, useProjectStore } from '../../store/useProjectStore';
 import type { ProjectStoreState } from '../../store/useProjectStore';
 import type { ReconstructionSelection } from '../../components/MultiImageInput';
@@ -14,6 +17,7 @@ export interface ProjectWorkspace {
   selectedModelId?: string; jobId?: string; glbUrl?: string; generateTexture?: boolean;
   isGeneratingConcept?: boolean; referenceProgressId?: string; isRegenerating?: boolean;
   error?: string; fusionAttemptId?: string; composerPrompt?: string;
+  batchGroupId?: string;
 }
 type Ref<T> = { current: T };
 const ref = <T,>(current: T): Ref<T> => ({ current });
@@ -30,14 +34,22 @@ export interface ProjectSession {
   id: string; project: ReturnType<typeof createProjectStore>; workspace: ProjectWorkspace;
   runtime: ReturnType<typeof runtime>; progress: number;
   status: 'idle' | 'queued' | 'running'; reason: string; queueOrder: number;
+  createdAt: number; lastOpenedAt: number;
+  batch: SessionBatchState;
 }
+interface SessionBatchState {
+  selected: boolean; group: BatchGroup | null; itemId: string | null; focusItemId: string | null;
+  reviewDraft: BatchReviewDraft | null; stagedFiles: File[]; reviewOpen: boolean;
+}
+const emptyBatch = (): SessionBatchState => ({ selected: false, group: null, itemId: null, focusItemId: null, reviewDraft: null, stagedFiles: [], reviewOpen: false });
 export function sessionHasUnsavedWork(session: ProjectSession): boolean {
   const document = session.project.getState();
   return document.isDirty || Boolean(session.workspace.view === 'drop' && session.workspace.composerPrompt?.trim())
+    || Boolean(session.batch?.stagedFiles.length || (session.batch?.reviewDraft && !session.batch.reviewDraft.groupId && (session.batch.reviewDraft.images.length || session.batch.reviewDraft.prompts.length)))
     || Boolean(!document.projectFilePath && (document.sourceAsset || document.multiFiles?.length || document.conceptIterationsCount || document.meshVersionsCount || document.cutterProject));
 }
-interface SessionsState { activeId: string; sessions: ProjectSession[] }
-export const useProjectSessions = create<SessionsState>(() => ({ activeId: '', sessions: [] }));
+interface SessionsState { activeId: string; sessions: ProjectSession[]; queuePaused: boolean }
+export const useProjectSessions = create<SessionsState>(() => ({ activeId: '', sessions: [], queuePaused: false }));
 
 // Only document data travels between the editor and an originating session.
 // UI guards, live viewport suppliers and preferences belong to the visible editor.
@@ -58,7 +70,8 @@ function update(id: string, values: Partial<ProjectSession>) {
   useProjectSessions.setState(state => ({ sessions: state.sessions.map(session => session.id === id ? { ...session, ...values } : session) }));
 }
 function attach(project: ProjectSession['project'], workspace: ProjectWorkspace): ProjectSession {
-  const session: ProjectSession = { id: crypto.randomUUID(), project, workspace, runtime: runtime(), progress: 0, status: 'idle', reason: '', queueOrder: 0 };
+  const now = Date.now();
+  const session: ProjectSession = { id: crypto.randomUUID(), project, workspace, batch: emptyBatch(), runtime: runtime(), progress: 0, status: 'idle', reason: '', queueOrder: 0, createdAt: now, lastOpenedAt: now };
   project.subscribe(state => {
     if (synchronizing) return;
     synchronizing = true;
@@ -90,7 +103,7 @@ export async function generationAvailability(): Promise<GenerationAvailability> 
     if (!healthResponse.ok || !batchResponse.ok) throw new Error('Generation ownership could not be verified.');
     const [health, batch] = await Promise.all([healthResponse.json(), batchResponse.json()]);
     if (health.status !== 'ok' || !['IDLE', 'GENERATING'].includes(health.lifecycle_state) || !Array.isArray(batch.groups)) throw new Error('Generation ownership is unknown.');
-    const available = health.lifecycle_state === 'IDLE' && !batch.groups.some((group: { status?: string }) => ['RUNNING', 'WAITING', 'CANCELLING'].includes(group.status || ''));
+    const available = health.lifecycle_state === 'IDLE' && !batch.groups.some((group: { status?: string }) => ['RUNNING', 'WAITING', 'PAUSING', 'CANCELLING'].includes(group.status || ''));
     return { available, simultaneous: false, reason: available ? '' : 'Waiting for current generations to finish.' };
   }
   if (!response.ok) throw new Error('Generation availability is unavailable.');
@@ -108,6 +121,16 @@ export const activeProjectRuntime = Object.fromEntries(
   }]),
 ) as Pick<ReturnType<typeof runtime>, 'isGeneratingRef' | 'meshEpochRef' | 'conceptEpochRef' | 'activeMeshJobRef' | 'meshRequestRef' | 'interruptedJobRef'>;
 export const projectSessions = {
+  clearBatch() { const session = this.active(); if (session) update(session.id, { batch: emptyBatch() }); },
+  setBatchField<K extends keyof SessionBatchState>(key: K, value: SetStateAction<SessionBatchState[K]>, id = useProjectSessions.getState().activeId) {
+    const session = this.get(id);
+    if (!session) return;
+    const next = typeof value === 'function' ? (value as (previous: SessionBatchState[K]) => SessionBatchState[K])(session.batch[key]) : value;
+    if (next !== session.batch[key]) update(session.id, { batch: { ...session.batch, [key]: next } });
+  },
+  pauseQueue() { generationQueue.pause(); useProjectSessions.setState({ queuePaused: true }); },
+  resumeQueue() { generationQueue.resume(); useProjectSessions.setState({ queuePaused: false }); },
+  stopQueue() { for (const session of useProjectSessions.getState().sessions) if (session.status === 'queued') generationQueue.cancel(session.id); this.resumeQueue(); },
   initialize(workspace: ProjectWorkspace) {
     if (this.active()) return;
     const project = createProjectStore(); project.setState(documentData(useProjectStore.getState()));
@@ -137,6 +160,7 @@ export const projectSessions = {
   },
   activate(id: string) {
     const session = this.get(id); if (!session) return;
+    update(id, { lastOpenedAt: Date.now() });
     synchronizing = true;
     try {
       useProjectSessions.setState({ activeId: id });
@@ -144,11 +168,12 @@ export const projectSessions = {
         exportError: null, exportProgress: 0, isHubOpen: false });
     } finally { synchronizing = false; }
   },
-  create(workspace: ProjectWorkspace) {
+  create(workspace: ProjectWorkspace, activate = true) {
     const project = createProjectStore(); project.setState({ projectPath: useProjectStore.getState().projectPath });
     const session = attach(project, workspace);
     useProjectSessions.setState(state => ({ sessions: [...state.sessions, session] }));
-    this.activate(session.id); return session;
+    if (activate) this.activate(session.id);
+    return session;
   },
   async acquire(id: string) {
     const session = this.get(id); if (!session) throw new Error('Project session is unavailable.');
@@ -192,4 +217,13 @@ export const projectSessions = {
     update(id, { status: 'idle', reason: '' }); release?.();
   },
   hasProtectedWork() { return useProjectSessions.getState().sessions.some(session => session.status !== 'idle' || sessionHasUnsavedWork(session)); },
+};
+
+/** Stable actions follow the active session, like the workspace setter. Async
+ * callers validate their captured owner before publishing navigation. */
+const batchSetter = <K extends keyof SessionBatchState>(key: K) => (value: SetStateAction<SessionBatchState[K]>) => projectSessions.setBatchField(key, value);
+export const sessionBatchActions = {
+  setBatchSelected: batchSetter('selected'), setActiveBatchGroup: batchSetter('group'),
+  setActiveBatchItemId: batchSetter('itemId'), setBatchFocusItemId: batchSetter('focusItemId'),
+  setBatchReviewDraft: batchSetter('reviewDraft'), setBatchStagedFiles: batchSetter('stagedFiles'), setBatchReviewOpen: batchSetter('reviewOpen'),
 };

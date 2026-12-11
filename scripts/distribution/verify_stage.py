@@ -5,11 +5,8 @@ import json
 from pathlib import Path
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('stage', type=Path)
-    args = parser.parse_args()
-    stage = args.stage.resolve(strict=True)
+def verify(stage: Path) -> int:
+    stage = stage.resolve(strict=True)
     expected = json.loads((stage / 'inventory.json').read_text())
     actual = {path.relative_to(stage).as_posix(): path for folder in ('payload', 'python')
               for path in (stage / folder).rglob('*') if path.is_file()}
@@ -19,7 +16,14 @@ def main():
                hashlib.sha256(actual[name].read_bytes()).hexdigest() != expected[name]['sha256']]
     if extra or missing or changed:
         raise ValueError(f'Unsealed stage: extra={sorted(extra)}, missing={sorted(missing)}, changed={changed}')
-    print(json.dumps(dict(status='pass', files=len(actual), unexpected_files=0, changed_files=0)))
+    return len(actual)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('stage', type=Path)
+    args = parser.parse_args()
+    print(json.dumps(dict(status='pass', files=verify(args.stage), unexpected_files=0, changed_files=0)))
 
 
 if __name__ == '__main__':

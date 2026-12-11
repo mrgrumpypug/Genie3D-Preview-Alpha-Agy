@@ -14,7 +14,7 @@ import { useProjectNavigationGuard } from '../../store/useProjectExplorer';
 
 const PAGE_SIZE = 48;
 const INITIAL_SETTINGS: BatchSettings = { steps: 40, guidance: 6, octree_res: 256, cadfit: false, generate_texture: false, concept_model: 'flux2-klein-4b' };
-const activeStatus = (status?: string) => ['RUNNING', 'WAITING', 'CANCELLING'].includes(status || '');
+const activeStatus = (status?: string) => ['RUNNING', 'WAITING', 'PAUSING', 'CANCELLING'].includes(status || '');
 
 function ItemCard({ group, item, itemNumber, onOpen }: { group: BatchGroup; item: BatchItem; itemNumber: number; onOpen: (path: string) => void }) {
   const [previewFailed, setPreviewFailed] = useState(false);

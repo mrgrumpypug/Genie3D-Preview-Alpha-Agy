@@ -1,16 +1,16 @@
 import { companionWorkspace } from '../phone/workspaceDesktop';
 import { useCompanionWorkspace } from '../phone/useCompanionWorkspace';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { InferenceSettingsControls, ResolutionSettingsControls, settingsSelectStyle } from '../../components/GeometrySettingsControls';
+import { BatchGenerationSettings } from './BatchGenerationSettings';
 import { ConnectionIcon } from '../../components/ConnectionIcon';
 import { GenerationHistoryRail, type HistoryPreview } from '../../components/GenerationHistoryRail';
 import { ReferenceGenerationVisualizer } from '../../components/ReferenceGenerationVisualizer';
 import { ThumbnailProgressPill } from '../../components/ThumbnailProgressPill';
 import { generationLayout } from '../../components/generationLayout';
-import { GenerationModelSelect, PipelineToggle } from '../../components/GenerationSettingsLayout';
 import { SubjectReviewTools, SubjectReviewStatus } from '../../components/SubjectReviewChrome';
 import { SparklesIcon, LassoIcon, XIcon } from '../../components/icons/ToolIcons';
 import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
+import { projectSessions } from '../projects/projectSessions';
 import { useProjectNavigationGuard } from '../../store/useProjectExplorer';
 import { BATCH_API, batchRequest, childProjectPath, uploadBatchImages } from './batchApi';
 import type { BatchCapacity, BatchGroup, BatchItem } from './batchApi';
@@ -25,7 +25,6 @@ import {
   reviewImages,
   REVIEW_PAGE_SIZE,
   selectActiveBatchJob,
-  simultaneousWorkerLimit,
   validateBatchReview,
 } from './batchReviewModel';
 import type { BatchReviewDraft } from './batchReviewModel';
@@ -44,7 +43,7 @@ interface Props {
   initialFocusItemId?: string | null;
   onStart3D?: (group: BatchGroup, focusItemId: string | null) => void;
 }
-const activeStatus = (status?: string) => ['RUNNING', 'WAITING', 'CANCELLING'].includes(status || '');
+const activeStatus = (status?: string) => ['RUNNING', 'WAITING', 'PAUSING', 'CANCELLING'].includes(status || '');
 export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify, initialGroup, initialFocusItemId, onStart3D }: Props) {
   const [group, setGroup] = useState<BatchGroup | null>(() => (initialGroup && initialGroup.id === draft.groupId ? initialGroup : null));
   const [capacity, setCapacity] = useState<BatchCapacity | null>(null);
@@ -221,6 +220,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
     }
     importing.current = true; setBusy(true); setError('');
     const controller = new AbortController(); controllerRef.current = controller;
+    const originSessionId = projectSessions.active()?.id;
     try {
       companionWorkspace.beginSubmission();
       let id = draft.groupId;
@@ -238,6 +238,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
             stop_after_concepts: draft.kind === 'prompts',
             prompts: draft.kind === 'prompts' ? draft.prompts.map(row => ({ prompt: row.prompt.trim(), count: row.count })) : [] }) });
         id = created.id; change(value => ({ ...value, name: created.name || resolvedName, groupId: created.id })); setGroup(created);
+        if (originSessionId) projectSessions.setWorkspace(originSessionId, previous => ({ ...previous, batchGroupId: created.id }));
       }
       if (draft.kind === 'images') {
         const files = draft.images.filter(item => item.included).map(item => item.file);
@@ -419,9 +420,6 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   const preparing = !locked && draft.kind === 'images' && draft.images.some(item => item.included && !item.preparedFile);
   const preparedCount = draft.images.filter(item => item.included && item.preparedFile).length;
   const preparationFailed = draft.images.find(item => item.included && item.selectionStatus === 'error');
-  const simultaneousLimit = simultaneousWorkerLimit(capacity);
-  const canSimultaneous = simultaneousLimit >= 2;
-  const effectiveMode = draft.mode === 'parallel' && (canSimultaneous || draft.manualOverride) ? 'parallel' : 'tandem';
   const readyOnPage = (group?.items || []).filter(item => item.status === 'CONCEPT_READY');
   const totalConceptReady = group?.counts?.CONCEPT_READY ?? readyOnPage.length;
   const excludedReadyOnPage = readyOnPage.filter(item => excludedFor3D.has(item.id)).length;
@@ -612,31 +610,13 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       <aside ref={sidebarRef} className="br-sidebar" style={{ ...generationLayout.sidebar, display: narrow && !settingsOpen ? 'none' : 'flex', width: narrow ? 'min(320px,90%)' : 320 }} role={narrow && settingsOpen ? 'dialog' : undefined} aria-modal={narrow && settingsOpen ? true : undefined} aria-label="Batch generation settings">
         <div className="br-sidebar-scroll" style={generationLayout.body}>
           {narrow && <button className="btn btn-ghost br-sidebar-close" onClick={() => { setSettingsOpen(false); settingsRef.current?.focus(); }}>Close settings ×</button>}
-          <fieldset disabled={busy || (locked && !awaiting3D)} style={generationLayout.fieldset}>
-            <div className="br-settings-heading"><strong style={{ fontSize: 14 }}>Batch generation settings</strong><details className="br-settings-menu"><summary aria-label="Settings menu">Menu</summary><div><label className="br-field">Collection name<input style={settingsSelectStyle} maxLength={120} value={draft.name} onChange={event => change(value => ({ ...value, name: event.target.value }))} /></label></div></details></div>
-            <GenerationModelSelect label="Shape model" />
-            {!locked && draft.kind === 'prompts' && <label className="br-field">Concept image model<select style={settingsSelectStyle} value={draft.settings.concept_model} onChange={event => change(value => ({ ...value, settings: { ...value.settings, concept_model: event.target.value } }))}><option value="flux2-klein-4b">FLUX.2 klein 4B</option><option value="flux2-klein-9b">FLUX.2 klein 9B</option></select></label>}
-            <ResolutionSettingsControls value={draft.settings.octree_res} onChange={value => change(previous => ({ ...previous, settings: { ...previous.settings, octree_res: value } }))} />
-            <div style={{ fontSize: 12, fontWeight: 600 }}>Hunyuan generation</div>
-            <InferenceSettingsControls value={draft.settings} onChange={(field, value) => change(previous => ({ ...previous, settings: { ...previous.settings, [field]: value } }))} />
-            <details className="br-pipeline-options"><summary>Pipeline options</summary><PipelineToggle label="CADFit" checked={draft.settings.cadfit} onChange={() => change(value => ({ ...value, settings: { ...value.settings, cadfit: !value.settings.cadfit } }))} /><PipelineToggle label="UV textures" checked={draft.settings.generate_texture} onChange={() => change(value => ({ ...value, settings: { ...value.settings, generate_texture: !value.settings.generate_texture } }))} /></details>
-            <div className="br-processing-panel">
-              <div className="br-processing-label">PROCESSING</div>
-              <div className="br-mode" role="group" aria-label="Processing mode">
-                <button className="btn btn-ghost" type="button" aria-pressed={effectiveMode === 'tandem'} onClick={() => change(value => ({ ...value, mode: 'tandem' }))}>Tandem</button>
-                <button className="btn btn-ghost" type="button" disabled={!canSimultaneous && !draft.manualOverride} aria-pressed={effectiveMode === 'parallel'} title={canSimultaneous ? `Run up to ${simultaneousLimit} 3D models at once` : 'Current GPU memory supports 1 worker at these settings'} onClick={() => change(value => ({ ...value, mode: 'parallel', workers: Math.max(2, simultaneousLimit || 2) }))}>Simultaneous</button>
-              </div>
-              <p className="br-capacity" role="status" title={capacity?.message}>
-                {!capacity
-                  ? 'Checking hardware capacity…'
-                  : canSimultaneous
-                    ? effectiveMode === 'parallel'
-                      ? `Up to ${simultaneousLimit} models at once on this GPU`
-                      : `Sequential · GPU supports up to ${simultaneousLimit} simultaneously`
-                    : 'Sequential only · GPU memory fits 1 worker at current settings'}
-              </p>
-            </div>
-          </fieldset>
+          <BatchGenerationSettings draft={draft} onChange={change} capacity={capacity} disabled={busy || (locked && !awaiting3D)} locked={locked}
+            menuActions={[
+              ...(awaiting3D && job?.status === 'CONCEPT_READY' && includedReadyCount > 1
+                ? [{ label: 'Generate this item only', disabled: busy, onClick: () => void generate3D([job.id]) }] : []),
+              ...(group?.counts.FAILED
+                ? [{ label: `Retry ${group.counts.FAILED} failed items`, disabled: busy, onClick: () => void action('retry') }] : []),
+            ]} />
         </div>
         <footer className="br-sidebar-footer" style={generationLayout.footer}>
           <button className="btn btn-primary" style={generationLayout.generateButton} disabled={busy || preparing || reselecting || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (awaiting3D && includedReadyCount === 0) || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED && !awaiting3D)} onClick={primary}>
@@ -656,10 +636,6 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
                           ? 'Batch complete'
                           : 'Resume unfinished →'}
           </button>
-          {awaiting3D && job?.status === 'CONCEPT_READY' && includedReadyCount > 1 && (
-            <button className="btn btn-ghost" disabled={busy} onClick={() => void generate3D([job.id])}>Generate this item only</button>
-          )}
-          {!!group?.counts.FAILED && <button className="btn btn-ghost" disabled={busy} onClick={() => void action('retry')}>Retry {group.counts.FAILED} failed items</button>}
         </footer>
       </aside>
     </div>

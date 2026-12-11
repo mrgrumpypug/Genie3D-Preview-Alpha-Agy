@@ -16,7 +16,24 @@ export class PeerDesktop extends RemoteDesktop {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
   private lastSeen = new Map<string, number>();
-  private idleState(): DirectConnectionState { return [...this.lastSeen.values()].some(time => Date.now() - time < 20000) ? 'connected' : 'ready_to_pair'; }
+  private activeChannels = new Set<string>();
+  private startGraceTimer: ReturnType<typeof setTimeout> | undefined;
+  private idleState(): DirectConnectionState {
+    return (this.activeChannels.size > 0 || [...this.lastSeen.values()].some(time => Date.now() - time < 25000))
+      ? 'connected'
+      : 'ready_to_pair';
+  }
+  protected override onPeerChannelState(device: string, open: boolean): void {
+    if (open && this.trust.devices[device]) {
+      this.activeChannels.add(device);
+      this.lastSeen.set(device, Date.now());
+      if (!this.pending.size) this.setState('connected');
+      return;
+    }
+    this.activeChannels.delete(device);
+    this.lastSeen.delete(device);
+    if (!this.stopped && !this.pending.size) this.setState(this.idleState());
+  }
   protected override async command(device: string, value: any, direct = false): Promise<unknown> {
     const result = await super.command(device, value, direct);
     if (this.trust.devices[device] && value.type !== 'webrtc-offer') { this.lastSeen.set(device, Date.now()); if (!this.pending.size) this.setState('connected'); }
@@ -55,19 +72,44 @@ export class PeerDesktop extends RemoteDesktop {
   }
   override start(): void {
     this.stopped = false;
-    this.setState(this.idleState());
-    const connect = () => {
-      if (this.stopped) return;
-      if (!this.pending.size) this.setState(this.idleState());
-      for (const id of Object.keys(this.trust.devices)) void this.listen(id);
-      this.retryTimer = setTimeout(connect, 10000);
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.startGraceTimer);
+    const generation = this.generation;
+    const deviceIds = Object.keys(this.trust.devices);
+    const scheduleNext = () => {
+      if (this.stopped || this.generation !== generation) return;
+      this.retryTimer = setTimeout(() => {
+        if (this.stopped || this.generation !== generation) return;
+        if (!this.pending.size) this.setState(this.idleState());
+        for (const id of Object.keys(this.trust.devices)) void this.listen(id);
+        scheduleNext();
+      }, 5000);
+      (this.retryTimer as any).unref?.();
     };
-    connect();
+    if (deviceIds.length > 0) {
+      this.setState('connecting');
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(this.startGraceTimer);
+        if (this.stopped || this.generation !== generation) return;
+        if (!this.pending.size && this.state !== 'connected' && this.state !== 'awaiting_approval') {
+          this.setState(this.idleState());
+        }
+      };
+      this.startGraceTimer = setTimeout(settle, 2000);
+      (this.startGraceTimer as any).unref?.();
+      void Promise.allSettled(deviceIds.map(id => this.listen(id))).then(settle);
+    } else {
+      this.setState(this.idleState());
+    }
+    scheduleNext();
   }
   override stop(): void {
-    this.generation++; clearTimeout(this.expiryTimer); clearTimeout(this.retryTimer);
+    this.generation++; clearTimeout(this.expiryTimer); clearTimeout(this.retryTimer); clearTimeout(this.startGraceTimer);
     this.pairing?.close(); this.pairing = null;
-    for (const room of this.rooms.values()) room.close(); this.rooms.clear(); this.pending.clear(); this.lastSeen.clear();
+    for (const room of this.rooms.values()) room.close(); this.rooms.clear(); this.pending.clear(); this.lastSeen.clear(); this.activeChannels.clear();
     super.stop();
     this.setState('off');
   }
@@ -116,9 +158,31 @@ export class PeerDesktop extends RemoteDesktop {
     if (!pending || pending.publicKey !== request.publicKey || this.expires < Date.now() || this.consumed) throw new Error('Pairing request expired.');
     if (approved) {
       this.consumed = request.id;
+      const normalizedName = pending.name.trim().toLowerCase();
+      const removedEntries: Array<[string, { name: string; publicKey: string }]> = [];
+      if (normalizedName) {
+        for (const [otherId, otherDevice] of Object.entries(this.trust.devices)) {
+          if (otherId !== request.id && otherDevice.name.trim().toLowerCase() === normalizedName) {
+            removedEntries.push([otherId, otherDevice]);
+            delete this.trust.devices[otherId];
+          }
+        }
+      }
       this.trust.devices[request.id] = { name: pending.name, publicKey: pending.publicKey };
       try { await this.save(this.trust); }
-      catch (error) { delete this.trust.devices[request.id]; this.consumed = ''; throw error; }
+      catch (error) {
+        delete this.trust.devices[request.id];
+        for (const [otherId, otherDevice] of removedEntries) this.trust.devices[otherId] = otherDevice;
+        this.consumed = '';
+        throw error;
+      }
+      for (const [otherId] of removedEntries) {
+        this.lastSeen.delete(otherId);
+        this.activeChannels.delete(otherId);
+        this.rooms.get(otherId)?.close();
+        this.rooms.delete(otherId);
+        this.dropDeviceRuntime(otherId);
+      }
       this.setState('connecting');
       await this.listen(request.id);
     }
@@ -132,6 +196,7 @@ export class PeerDesktop extends RemoteDesktop {
   }
   override async revoke(id: string): Promise<void> {
     this.lastSeen.delete(id);
+    this.activeChannels.delete(id);
     this.rooms.get(id)?.close(); this.rooms.delete(id);
     await super.revoke(id);
     if (!this.stopped) {

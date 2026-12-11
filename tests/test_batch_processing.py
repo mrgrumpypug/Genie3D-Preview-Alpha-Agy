@@ -220,6 +220,74 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(summary['effective_workers'], 1)
         self.assertEqual(summary['settings'], SETTINGS)
 
+    def test_pause_finishes_current_item_retains_queue_and_http_resume_skips_success(self):
+        identity = self.group(2)
+        gate = threading.Event()
+        def execute(identity, item, *_):
+            gate.wait(2)
+            return self.result(identity, item)
+        scheduler = self.scheduler(execute)
+        app = FastAPI()
+        app.include_router(router)
+        with patch('genie3d_api.batch_routes.get_manager', return_value=scheduler), TestClient(app) as client:
+            scheduler.start(identity)
+            scheduler.tick()
+            self.assertEqual(client.post(f'/batches/{identity}/pause').json()['status'], 'PAUSING')
+            self.assertEqual(self.store.summary(identity)['counts'], {'QUEUED': 1, 'RUNNING': 1})
+            self.assertTrue(scheduler.hardware.locked())
+            owners = dict(scheduler._active)
+            cancellation = scheduler._cancel[identity]
+            lease = scheduler._leases[identity]
+            self.assertEqual(client.post(f'/batches/{identity}/resume').status_code, 200)
+            self.assertEqual(self.store.summary(identity)['status'], 'RUNNING')
+            self.assertEqual(scheduler._active, owners)
+            self.assertIs(scheduler._cancel[identity], cancellation)
+            self.assertIs(scheduler._leases[identity], lease)
+            self.assertFalse(cancellation.is_set())
+            scheduler.tick()
+            self.assertEqual(self.store.summary(identity)['counts'], {'QUEUED': 1, 'RUNNING': 1})
+            self.assertEqual(client.post(f'/batches/{identity}/pause').json()['status'], 'PAUSING')
+            gate.set()
+            for _ in range(200):
+                scheduler.tick()
+                if not scheduler._active:
+                    break
+                time.sleep(.005)
+            self.assertEqual(self.store.summary(identity)['status'], 'PAUSED')
+            self.assertEqual(self.store.summary(identity)['counts'], {'QUEUED': 1, 'SUCCEEDED': 1})
+            self.assertFalse(scheduler.hardware.locked())
+            completed = next(item for item in self.store.page(identity, 0, 10) if item['status'] == 'SUCCEEDED')
+            self.assertEqual(client.post(f'/batches/{identity}/resume').status_code, 200)
+            self.drain(scheduler, identity)
+            self.assertEqual(self.store.summary(identity)['counts'], {'SUCCEEDED': 2})
+            retained = next(item for item in self.store.page(identity, 0, 10) if item['id'] == completed['id'])
+            self.assertEqual(retained['attempt'], completed['attempt'])
+
+    def test_pause_before_dispatch_and_stop_preserve_resumeable_items(self):
+        identity = self.group(2)
+        scheduler = self.scheduler()
+        scheduler.start(identity)
+        scheduler.pause(identity)
+        scheduler.tick()
+        self.assertEqual(self.store.summary(identity)['status'], 'PAUSED')
+        self.assertEqual(self.store.summary(identity)['counts'], {'QUEUED': 2})
+        self.assertFalse(scheduler.has_pending_work())
+        scheduler.cancel(identity)
+        self.assertEqual(self.store.summary(identity)['counts'], {'CANCELLED': 2})
+        scheduler.start(identity)
+        self.drain(scheduler, identity)
+        self.assertEqual(self.store.summary(identity)['counts'], {'SUCCEEDED': 2})
+
+    def test_pausing_restart_recovers_item_journal_without_dispatch(self):
+        identity = self.group(2)
+        self.store.claim(identity)
+        self.store.state(identity, 'PAUSING')
+        scheduler = self.scheduler()
+        scheduler.recover_startup()
+        self.assertEqual(self.store.summary(identity)['status'], 'PAUSED')
+        self.assertEqual(self.store.summary(identity)['counts'], {'QUEUED': 2})
+        self.assertFalse(scheduler.has_pending_work())
+
     def test_parallel_reservation_race_cannot_spend_same_budget(self):
         arbiter = HardwareArbiter()
         snapshot = {**SNAP, 'ram_free_mb': 0, 'devices': [{**SNAP['devices'][0], 'free_mb': 7000}]}

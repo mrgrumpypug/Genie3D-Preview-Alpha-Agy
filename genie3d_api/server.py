@@ -24,7 +24,7 @@ from typing import Optional, List
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Depends
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 
@@ -66,13 +66,28 @@ async def stop_batches():
     from genie3d_api.batch_scheduler import get_manager
     await asyncio.to_thread(get_manager().close)
 
+def begin_schedule_engine():
+    from genie3d_api.schedule_engine import get_schedule_engine
+    get_schedule_engine().start_background()
+
+async def stop_schedules():
+    from genie3d_api.schedule_engine import get_schedule_engine
+    await asyncio.to_thread(get_schedule_engine().close)
+
+async def stop_notifications():
+    from genie3d_api.notifications_store import get_notification_store
+    get_notification_store().close()
+
 @asynccontextmanager
 async def application_lifespan(_app):
     # Recovery hashes disk artifacts in its own thread; health remains available.
     begin_batch_recovery()
+    begin_schedule_engine()
     try:
         yield
     finally:
+        await stop_schedules()
+        await stop_notifications()
         await stop_batches()
 
 app = FastAPI(title="Genie 3D API", version="1.0.0", lifespan=application_lifespan)
@@ -96,6 +111,12 @@ app.include_router(batch_router)
 
 from genie3d_api.companion_receiver import router as companion_router
 app.include_router(companion_router)
+from genie3d_api.notifications_routes import router as notifications_router
+app.include_router(notifications_router)
+from genie3d_api.schedule_routes import router as schedule_router
+app.include_router(schedule_router)
+from genie3d_api.remote_session_routes import router as remote_session_router
+app.include_router(remote_session_router)
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -301,11 +322,12 @@ async def segment_tier1_proposal(
     and returns initial snapped crop box + coarse preview mask.
     """
     import io
-    from PIL import Image
+    from PIL import Image, ImageOps
     from genie3d_api.segmentation import run_tier1_proposal
 
     img_bytes = await image.read()
-    pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    with Image.open(io.BytesIO(img_bytes)) as opened:
+        pil_img = ImageOps.exif_transpose(opened).convert("RGB")
 
     try:
         result = run_tier1_proposal(
@@ -343,11 +365,12 @@ async def segment_tier2_cropped(
     """
     import io
     import json
-    from PIL import Image
+    from PIL import Image, ImageOps
     from genie3d_api.segmentation import run_tier2_and_3
 
     img_bytes = await image.read()
-    pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    with Image.open(io.BytesIO(img_bytes)) as opened:
+        pil_img = ImageOps.exif_transpose(opened).convert("RGB")
 
     parsed_bbox = json.loads(bbox) if bbox and bbox != "[]" else [0, 0, pil_img.width, pil_img.height]
     if isinstance(parsed_bbox, dict):
@@ -865,8 +888,16 @@ async def generate(
             if image is not None:
                 img_bytes = await image.read()
                 input_path = os.path.join(OUTPUT_DIR, f"{job_id}_input.png")
-                with open(input_path, "wb") as f:
-                    f.write(img_bytes)
+                try:
+                    from PIL import Image, ImageOps
+                    with Image.open(io.BytesIO(img_bytes)) as opened:
+                        normalized = ImageOps.exif_transpose(opened)
+                        if normalized.mode not in ("RGB", "RGBA"):
+                            normalized = normalized.convert("RGBA")
+                        normalized.save(input_path, format="PNG")
+                except Exception:
+                    with open(input_path, "wb") as f:
+                        f.write(img_bytes)
 
             job = gen_runner.submit_job(
                 job_id,
@@ -1438,6 +1469,91 @@ async def load_project_endpoint(file_path: str = Form(...)):
         return ProjectService.load_project(file_path)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Load project failed: {e}")
+
+
+@app.post("/preview3d/impostor")
+async def build_live_impostor_preview_3d(
+    mesh: UploadFile = File(...),
+    quality: str = Form("fast"),
+    include_normals: bool = Form(True),
+):
+    """Bake a full-sphere octahedral impostor atlas (GOCT) for lightweight mobile preview sync."""
+    from genie3d_api.preview_impostor import generate_impostor_preview
+
+    raw = await mesh.read(512 * 1024 * 1024 + 1)
+    if not raw:
+        raise HTTPException(422, "Uploaded GLB is empty.")
+    if len(raw) > 512 * 1024 * 1024:
+        raise HTTPException(413, "Mesh upload exceeds 512 MiB.")
+    try:
+        res = await asyncio.to_thread(
+            generate_impostor_preview,
+            raw,
+            quality=quality,
+            include_normals=include_normals,
+        )
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return Response(
+        content=res["bytes"],
+        media_type="application/x-genie-octa-atlas",
+        headers={
+            "X-Genie-Preview-Sha256": res["sha256"],
+            "X-Genie-Preview-Triangles": str(res["triangles"]),
+            "X-Genie-Preview-Size": str(res["size"]),
+            "X-Genie-Preview-Grid-Size": str(res["gridSize"]),
+            "X-Genie-Preview-Cell-Px": str(res["cellPx"]),
+            "X-Genie-Preview-Has-Normals": "1" if res.get("hasNormals") else "0",
+        },
+    )
+
+
+@app.post("/internal/hardware-stats")
+async def ingest_internal_hardware_stats(request: Request):
+    """Accept 1 Hz hardware monitor snapshots from the Tauri host."""
+    from genie3d_api.telemetry_hub import telemetry_hub
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON payload.")
+    telemetry_hub.update_hardware_stats(body)
+    return {"ok": True}
+
+
+@app.post("/preview3d")
+async def build_live_preview_3d(
+    mesh: UploadFile = File(...),
+    max_faces: int = Form(20000),
+    max_edge_px: int = Form(1024),
+):
+    """Decimate and texture-compact a live viewport GLB for mobile preview sync."""
+    from genie3d_api.preview_3d import generate_preview_3d
+
+    raw = await mesh.read(512 * 1024 * 1024 + 1)
+    if not raw:
+        raise HTTPException(422, "Uploaded GLB is empty.")
+    if len(raw) > 512 * 1024 * 1024:
+        raise HTTPException(413, "Mesh upload exceeds 512 MiB.")
+    try:
+        res = await asyncio.to_thread(
+            generate_preview_3d,
+            raw,
+            max_faces=max_faces,
+            max_edge_px=max_edge_px,
+        )
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return Response(
+        content=res["bytes"],
+        media_type="model/gltf-binary",
+        headers={
+            "X-Genie-Preview-Sha256": res["sha256"],
+            "X-Genie-Preview-Triangles": str(res["triangles"]),
+            "X-Genie-Preview-Size": str(res["size"]),
+            "X-Genie-Preview-Max-Edge": str(res.get("maxEdgePx", max_edge_px)),
+        },
+    )
 
 
 @app.post("/export/upload")

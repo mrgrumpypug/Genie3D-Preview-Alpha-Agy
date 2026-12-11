@@ -1,4 +1,6 @@
 import { fileToPngBlob } from './imageClipboard';
+import './omniboxBorder.css';
+import { OmniboxBorder } from './OmniboxBorder';
 import { DOCUMENT_DRAG_TYPE } from '../features/documents/core';
 import { documentImageFile } from '../features/documents/registry';
 import { companionWorkspace } from '../features/phone/workspaceDesktop';
@@ -39,7 +41,8 @@ interface DropZoneProps {
   onStagedFilesChange?: (files: File[]) => void;
   batchSelected?: boolean;
   onOpenBatch?: (files?: File[]) => void;
-  onCustomBatchPromptsSubmit?: (prompts: string[]) => void;
+  onCustomBatchPromptsSubmit?: (prompts: string[]) => void | Promise<void>;
+  batchGenerationSettings?: React.ReactNode;
   onSelectBatch?: () => void;
   onClearBatch?: () => void;
   photogrammetrySelected?: boolean;
@@ -82,6 +85,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
   batchSelected = false,
   onOpenBatch,
   onCustomBatchPromptsSubmit,
+  batchGenerationSettings,
   onSelectBatch,
   onClearBatch,
   photogrammetrySelected = false,
@@ -211,7 +215,6 @@ export const DropZone: React.FC<DropZoneProps> = ({
 
   const [isFocused, setIsFocused] = useState(false);
   const [ideaIndex, setIdeaIndex] = useState(0);
-  const [isHovering, setIsHovering] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -744,6 +747,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
         ...((legacyGeneration || cookieCutterSelected) && companionModels.length ? { options: companionModels } : {}) },
         ...(onSelectBatch && onClearBatch ? [{ id: 'batch_mode', label: 'Batch processing', value: batchSelected }] : []),
         ...(onSelectPhotogrammetry && onClearPhotogrammetry ? [{ id: 'photogrammetry_mode', label: 'Advanced photogrammetry', value: photogrammetrySelected }] : []),
+        ...(onSelectCookieCutter && onClearCookieCutter ? [{ id: 'cookie_cutter_mode', label: 'Cookie cutter', value: cookieCutterSelected }] : []),
         ...(!stagedFiles.length && !cookieCutterSelected && !photogrammetrySelected ? [{ id: 'view_mode', label: 'View', value: viewMode, options: VIEW_OPTIONS.map(option => ({ id: option.id, label: option.label })) }] : [])],
       actions: [{ id: 'continue', label: cookieCutterSelected ? 'Create cookie cutter' : batchSelected ? 'Review batch' : stagedFiles.length ? 'Review input' : 'Generate image proposals',
         enabled: !isGeneratingConcept && !pendingIntake && !needsToolChoice && (photogrammetrySelected ? stagedFiles.length >= 2 && stagedFiles.length <= MAX_IMAGES : stagedFiles.length > 0 || Boolean(prompt.trim())),
@@ -755,6 +759,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
       else if (field === 'view_mode') handleSelectViewMode(String(value));
       else if (field === 'batch_mode') { if (value) selectTool('batch'); else onClearBatch?.(); }
       else if (field === 'photogrammetry_mode') { if (value) selectTool('photogrammetry'); else onClearPhotogrammetry?.(); }
+      else if (field === 'cookie_cutter_mode') { if (value) selectTool('cutter'); else onClearCookieCutter?.(); }
       else if (field === 'model' && (legacyGeneration || cookieCutterSelected) && companionModels.some(model => model.id === value)) {
         if (photogrammetrySelected) handleSelectMultiViewModel(String(value)); else handleSelectModel(String(value));
       } else throw new Error('Choose an available desktop option.');
@@ -921,8 +926,19 @@ export const DropZone: React.FC<DropZoneProps> = ({
 
       {/* ── Modern Omnibox ── */}
       <motion.div
-        {...(getRootProps() as any)}
+        {...(getRootProps({
+          onClick: (event: React.MouseEvent<HTMLElement>) => {
+            if (event.defaultPrevented || event.button !== 0) return;
+            const control = (event.target as Element).closest('button, input, textarea, select, a, label, [role="button"], [role="menu"], [role^="menuitem"], [tabindex], [contenteditable]:not([contenteditable="false"])');
+            if (control && control !== event.currentTarget) return;
+            const textarea = textareaRef.current;
+            if (!textarea || textarea.disabled || textarea.readOnly || !textarea.getClientRects().length) return;
+            textarea.focus({ preventScroll: true });
+          },
+        }) as any)}
         data-genie-document-drop-target
+        className="genie-omnibox"
+        data-drag-active={isDragActive}
         onDragEnterCapture={handleLibraryDragOver}
         onDragOverCapture={handleLibraryDragOver}
         onDragLeaveCapture={event => {
@@ -948,8 +964,6 @@ export const DropZone: React.FC<DropZoneProps> = ({
           delay: isIntro ? 0.85 : 0.15,
           ease: [0.16, 1, 0.3, 1],
         }}
-        onMouseEnter={() => setIsHovering(true)}
-        onMouseLeave={() => setIsHovering(false)}
         style={{
           width: '100%',
           maxWidth: 640,
@@ -959,13 +973,6 @@ export const DropZone: React.FC<DropZoneProps> = ({
           border: isDragActive
             ? '1.5px dashed var(--blue-400)'
             : 'none',
-          boxShadow: isDragActive
-            ? '0 0 35px rgba(59, 130, 246, 0.35)'
-            : isFocused
-            ? '0 0 28px rgba(167, 139, 250, 0.25), 0 0 12px rgba(96, 165, 250, 0.2), 0 12px 32px rgba(0, 0, 0, 0.45)'
-            : isHovering
-            ? '0 0 20px rgba(167, 139, 250, 0.18), 0 0 8px rgba(96, 165, 250, 0.15), 0 8px 24px rgba(0, 0, 0, 0.35)'
-            : '0 0 14px rgba(96, 165, 250, 0.08), 0 8px 24px rgba(0, 0, 0, 0.3)',
           display: 'flex',
           flexDirection: 'column',
           padding: '16px 18px',
@@ -990,81 +997,8 @@ export const DropZone: React.FC<DropZoneProps> = ({
           WebkitBackdropFilter: 'blur(20px) saturate(1.4)',
           transition: 'background 0.22s cubic-bezier(0.4, 0, 0.2, 1)',
         }} />
-        {/* Animated Gradient Border matching Genie 3D title */}
-        {!isDragActive && (
-          <svg
-            style={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              borderRadius: 22,
-              pointerEvents: 'none',
-              overflow: 'visible',
-              zIndex: 1,
-              opacity: isFocused ? 1 : isHovering ? 0.9 : 0.75,
-              transition: 'opacity 0.22s ease',
-            }}
-          >
-            <defs>
-              <linearGradient
-                id="omniboxGradient"
-                x1="-100%"
-                y1="-100%"
-                x2="100%"
-                y2="100%"
-                spreadMethod="repeat"
-              >
-                <stop offset="0%" stopColor="#60A5FA" />
-                <stop offset="25%" stopColor="#A78BFA" />
-                <stop offset="50%" stopColor="#60A5FA" />
-                <stop offset="75%" stopColor="#A78BFA" />
-                <stop offset="100%" stopColor="#60A5FA" />
-                <animate
-                  attributeName="x1"
-                  from="-100%"
-                  to="100%"
-                  dur="3s"
-                  repeatCount="indefinite"
-                />
-                <animate
-                  attributeName="x2"
-                  from="100%"
-                  to="300%"
-                  dur="3s"
-                  repeatCount="indefinite"
-                />
-                <animate
-                  attributeName="y1"
-                  from="-100%"
-                  to="100%"
-                  dur="3s"
-                  repeatCount="indefinite"
-                />
-                <animate
-                  attributeName="y2"
-                  from="100%"
-                  to="300%"
-                  dur="3s"
-                  repeatCount="indefinite"
-                />
-              </linearGradient>
-            </defs>
-            <rect
-              x="0.75"
-              y="0.75"
-              style={{
-                width: 'calc(100% - 1.5px)',
-                height: 'calc(100% - 1.5px)',
-              }}
-              rx="21.25"
-              ry="21.25"
-              fill="none"
-              stroke="url(#omniboxGradient)"
-              strokeWidth="1.5"
-            />
-          </svg>
-        )}
+        {/* Focus stays within the composer while moving between its input and tools. */}
+        <OmniboxBorder />
         <input {...getInputProps()} />
 
         {/* Drag Overlay */}
@@ -1564,6 +1498,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
             <button
               ref={proceedRef}
               type="button"
+              className="glass-action"
               onClick={hasImageIntake ? handleContinueImages : handleSubmitPrompt}
               aria-label={needsToolChoice ? 'Choose a tool to continue' : photogrammetrySelected ? 'Continue to Advanced photogrammetry' : cookieCutterSelected ? hasImageIntake ? 'Create cookie cutter from image' : 'Generate cookie cutter from prompt' : batchSelected ? hasImageIntake ? 'Proceed to batch review' : 'Choose batch prompt options' : undefined}
               aria-haspopup={batchSelected && !hasImageIntake ? 'menu' : undefined}
@@ -1597,31 +1532,11 @@ export const DropZone: React.FC<DropZoneProps> = ({
                 width: 36,
                 height: 36,
                 borderRadius: '50%',
-                background: hasAction
-                  ? 'linear-gradient(135deg, var(--blue-500), var(--violet-500))'
-                  : 'rgba(255, 255, 255, 0.05)',
-                border: hasAction ? 'none' : '1px solid rgba(255, 255, 255, 0.08)',
-                color: hasAction ? '#fff' : 'var(--text-dim)',
-                boxShadow: hasAction ? 'var(--glow-blue)' : 'none',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: isGeneratingConcept ? 'wait' : hasText || hasStagedImages ? 'pointer' : 'default',
-                opacity: hasAction ? 1 : 0.38,
-                transition: 'all 0.22s cubic-bezier(0.4, 0, 0.2, 1)',
                 padding: 0,
-              }}
-              onMouseEnter={e => {
-                if ((hasText || hasStagedImages) && !isGeneratingConcept) {
-                  e.currentTarget.style.transform = 'translateY(-1px) scale(1.06)';
-                  e.currentTarget.style.boxShadow = '0 0 20px rgba(59, 130, 246, 0.8), 0 0 45px rgba(59, 130, 246, 0.4)';
-                }
-              }}
-              onMouseLeave={e => {
-                if ((hasText || hasStagedImages) && !isGeneratingConcept) {
-                  e.currentTarget.style.transform = 'translateY(0) scale(1)';
-                  e.currentTarget.style.boxShadow = 'var(--glow-blue)';
-                }
               }}
             >
               {isGeneratingConcept ? (
@@ -1661,9 +1576,10 @@ export const DropZone: React.FC<DropZoneProps> = ({
           requestAnimationFrame(() => proceedRef.current?.focus());
         }} />}
       {autoPromptsOpen && autoDraft && <AutoBatchPromptEditor draft={autoDraft}
+        generationSettings={batchGenerationSettings}
         onChange={update => setAutoDraft(current => current ? update(current) : current)}
-        onProceed={prompts => {
-          onCustomBatchPromptsSubmit?.(prompts);
+        onProceed={async prompts => {
+          await onCustomBatchPromptsSubmit?.(prompts);
           setAutoPromptsOpen(false);
         }}
         onClose={() => {
@@ -1671,9 +1587,10 @@ export const DropZone: React.FC<DropZoneProps> = ({
           requestAnimationFrame(() => proceedRef.current?.focus());
         }} />}
       {customPromptsOpen && <BatchPromptEditor prompts={customPrompts.prompts}
+        generationSettings={batchGenerationSettings}
         onChange={prompts => setCustomPrompts(current => ({ ...current, prompts }))}
-        onProceed={prompts => {
-          onCustomBatchPromptsSubmit?.(prompts);
+        onProceed={async prompts => {
+          await onCustomBatchPromptsSubmit?.(prompts);
           setCustomPromptsOpen(false);
         }}
         onClose={() => {

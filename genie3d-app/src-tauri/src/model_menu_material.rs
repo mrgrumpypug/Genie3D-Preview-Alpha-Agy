@@ -1,4 +1,4 @@
-//! Windows-only menu material. The composition visual and HWND share a 16px clip.
+//! Windows-only menu material. Composition and CSS own antialiased 16px curves.
 use std::{cell::RefCell, collections::HashMap};
 use windows::{
     core::Interface,
@@ -153,8 +153,8 @@ unsafe extern "system" fn popup_nonclient(
     id: usize,
     _data: usize,
 ) -> isize {
-    // This window draws its complete frame in React. A rounded HRGN disables
-    // DWM's usual frame suppression; never let classic NC paint cover the menu.
+    // React draws the entire frame. Suppress legacy non-client painting so
+    // activation never introduces a square caption over the alpha corners.
     if message == 0x0085 {
         return 0;
     } // WM_NCPAINT
@@ -167,18 +167,6 @@ unsafe extern "system" fn popup_nonclient(
     DefSubclassProc(hwnd, message, wparam, lparam)
 }
 
-#[link(name = "gdi32")]
-extern "system" {
-    fn CreateRoundRectRgn(
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-        width: i32,
-        height: i32,
-    ) -> *mut std::ffi::c_void;
-    fn DeleteObject(object: *mut std::ffi::c_void) -> i32;
-}
 #[link(name = "user32")]
 extern "system" {
     fn SetWindowRgn(hwnd: *mut std::ffi::c_void, region: *mut std::ffi::c_void, redraw: i32)
@@ -196,7 +184,7 @@ extern "system" {
     fn SetWindowLongPtrW(hwnd: *mut std::ffi::c_void, index: i32, value: isize) -> isize;
 }
 // Tao keeps caption style bits even with decorations(false), hiding the frame
-// through non-client layout. An HRGN can expose that caption on activation.
+// through non-client layout. Native activation can expose that caption.
 // This fixed-size popup needs no system caption, sizing or system-menu styles.
 fn strip_popup_frame(popup: &tauri::WebviewWindow) -> Result<(), String> {
     let hwnd = popup.hwnd().map_err(|e| e.to_string())?;
@@ -226,36 +214,13 @@ fn strip_popup_frame(popup: &tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 fn clip_popup(popup: &tauri::WebviewWindow) -> Result<(), String> {
-    let scale = popup.scale_factor().map_err(|e| e.to_string())?;
-    let size = popup.inner_size().map_err(|e| e.to_string())?;
     let hwnd = popup.hwnd().map_err(|e| e.to_string())?;
-    unsafe {
-        let region = CreateRoundRectRgn(
-            0,
-            0,
-            size.width as i32 + 1,
-            size.height as i32 + 1,
-            (32. * scale).round() as i32,
-            (32. * scale).round() as i32,
-        );
-        if region.is_null() {
-            return Err(format!(
-                "create rounded region: {}",
-                std::io::Error::last_os_error()
-            ));
-        }
-        if SetWindowRgn(hwnd.0, region, 1) == 0 {
-            let error = std::io::Error::last_os_error();
-            DeleteObject(region);
-            return Err(format!("apply rounded region: {error}"));
-        }
+    // An integer HRGN is a binary pixel cutout: it clips the smooth CSS and
+    // composition edges a second time. Both visible layers already own the
+    // same rounded geometry; retain their per-pixel alpha at the boundary.
+    if unsafe { SetWindowRgn(hwnd.0, std::ptr::null_mut(), 1) } == 0 {
+        return Err(format!("clear hard menu region: {}", std::io::Error::last_os_error()));
     }
-    eprintln!(
-        "native clip: radius={} size={}x{}",
-        16. * scale,
-        size.width,
-        size.height
-    );
     Ok(())
 }
 pub fn prepare(window: &tauri::WebviewWindow) -> Result<(), String> {

@@ -238,6 +238,8 @@ export const DevToolsModal: React.FC = () => {
     isDevModalOpen,
     setDevModalOpen,
     legacyGeneration,
+    experimentalTools,
+    setExperimentalTools,
     setLegacyGeneration,
     experimentalDocumentDock, setExperimentalDocumentDock,
     showBatchCornerButton,
@@ -577,7 +579,13 @@ export const DevToolsModal: React.FC = () => {
             <input type="checkbox" checked={legacyGeneration}
               onChange={event => setLegacyGeneration(event.target.checked)} />
             Show legacy generation architectures and candidate inspection
-            <span style={{ display: 'block', color: '#94a3b8', marginTop: 4 }}>Legacy options are shown by default for now. Changes to this setting apply for this session only.</span>
+          </label>
+
+          <label style={{ color: '#cbd5e1', fontSize: 12 }}>
+            <input type="checkbox" checked={experimentalTools}
+              onChange={event => setExperimentalTools(event.target.checked)} />
+            Show experimental tools
+            <span style={{ display: 'block', color: '#94a3b8', marginTop: 4 }}>Cookie Cutter, experimental mesh settings, and printer discovery.</span>
           </label>
 
           <label style={{ color: '#cbd5e1', fontSize: 12 }}>

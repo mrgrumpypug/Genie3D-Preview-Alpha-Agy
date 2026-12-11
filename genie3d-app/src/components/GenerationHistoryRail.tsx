@@ -12,7 +12,7 @@ export interface HistoryPreview {
   label: string;
   isLoading?: boolean;
   progress?: number;
-  /** Optional 1-based item number for upper-left badge. */
+  /** Optional 1-based item number for muted bottom-left badge inside the thumbnail. */
   itemNumber?: number;
   /** Optional dead-center status text inside the thumbnail (e.g. "Queued", "Failed"). */
   statusText?: string;

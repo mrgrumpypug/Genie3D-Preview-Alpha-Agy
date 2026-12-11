@@ -22,6 +22,17 @@ function setup(fetch, oldEntries = []) {
   return { library: library.useProjectLibraryStore, project: exports.useProjectStore, storage };
 }
 
+test('last-opened activity persists through background refresh without changing file timestamps', async () => {
+  const entry = { id: 'a', path: 'C:/fixture/a.genie3d', name: 'A', createdAt: 1, modifiedAt: 2 };
+  const { library, storage } = setup(async () => ({ ok: true, json: async () => ({ projects: [entry] }) }));
+  library.setState({ projects: [entry] }); library.getState().touch(entry.path);
+  const opened = library.getState().projects[0].lastOpenedAt;
+  assert.ok(opened > 2); await library.getState().refresh();
+  assert.equal(library.getState().projects[0].lastOpenedAt, opened);
+  assert.equal(library.getState().projects[0].modifiedAt, 2);
+  assert.equal(JSON.parse(storage.get('genie3d:project_library_v2'))[0].lastOpenedAt, opened);
+});
+
 test('group collections remain one library entry when their editable children are opened', async () => {
   const path = 'C:\\Projects\\Groups\\00000000-0000-0000-0000-000000000001\\group.genie3d-group.json';
   const entry = { id: path.toLowerCase(), path, kind: 'group', groupId: '00000000-0000-0000-0000-000000000001', name: 'Dataset' };

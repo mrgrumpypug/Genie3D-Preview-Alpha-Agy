@@ -7,7 +7,7 @@ Also maintains 100% backward-compatible wrappers for remove_background, regulari
 import io
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .engine_registry import (
     segment_image,
@@ -72,7 +72,8 @@ def remove_background(
     bbox : dict
         {"x": int, "y": int, "w": int, "h": int, "imgW": int, "imgH": int}
     """
-    input_img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    with Image.open(io.BytesIO(image_bytes)) as opened:
+        input_img = ImageOps.exif_transpose(opened).convert("RGB")
     output_img, bbox = segment_image(
         input_img,
         engine_id=engine_id,
@@ -94,7 +95,8 @@ def apply_manual_mask(image_bytes: bytes, mask_png_bytes: bytes) -> tuple[bytes,
     Apply a user-drawn binary mask (white = keep, black = remove) to the image.
     Used when the user switches to the Manual Brush tool.
     """
-    input_img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    with Image.open(io.BytesIO(image_bytes)) as opened:
+        input_img = ImageOps.exif_transpose(opened).convert("RGBA")
     mask_img = Image.open(io.BytesIO(mask_png_bytes)).convert("L")
 
     # Resize mask to match image if needed

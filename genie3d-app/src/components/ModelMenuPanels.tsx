@@ -234,7 +234,6 @@ export function ModelPanel({ snapshot, onAction }: { snapshot: MenuSnapshot; onA
                 }}
                 onClick={event => onAction({ type: 'open', panel: 'instructions', anchor: rectOf(event.currentTarget), keyboard: event.detail === 0 })}
                 onMouseEnter={event => onAction({ type: 'open', panel: 'instructions', anchor: rectOf(event.currentTarget) })}
-                onMouseLeave={() => onAction({ type: 'leave', panel: 'model' })}
                 style={{
                   padding: '6px 8px',
                   minHeight: 44,

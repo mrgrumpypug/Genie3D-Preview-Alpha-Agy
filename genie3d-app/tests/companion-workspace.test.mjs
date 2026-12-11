@@ -52,7 +52,10 @@ test('desktop edits during preflight are rejected before submission; received by
   assert.equal(staged, file); assert.equal(await staged.text(), 'exact bytes');
 });
 
-test('encrypted workspace dispatch rejects relay ingress and revoked peers; previews are bounded direct chunks', async () => {
+import { PeerDesktop } from '../src/features/phone/peerDesktop.ts';
+import { PEER_SERVICE } from '../src/features/phone/peerDiscovery.ts';
+
+test('encrypted workspace dispatch allows relay ingress unless directOnly is true, rejects revoked peers, and bounds preview chunks', async () => {
   const workspace = new CompanionWorkspace(); workspace.publish({ view: view() });
   const identity = await createIdentity(), phone = await createIdentity();
   const trust = { service: 'peer://genie3d-v1', desktopId: 'desktop', desktopToken: '', identity, devices: { phone: { name: 'Phone', publicKey: phone.publicKey } } };
@@ -62,7 +65,8 @@ test('encrypted workspace dispatch rejects relay ingress and revoked peers; prev
     const payload = await encrypt(phone, identity.publicKey, 'phone', id, 'request', { ...command, sentAt: Date.now() });
     return decrypt(phone, identity.publicKey, 'phone', id, 'response', await engine.handle('phone', id, payload, direct));
   };
-  assert.match((await send(false)).error, /direct peer/);
+  assert.equal((await send(false)).workspace.project, 'Real project');
+  assert.match((await send(false, undefined, { type: 'workspace_get', directOnly: true })).error, /direct peer/);
   assert.equal((await send(true)).workspace.project, 'Real project');
   const blob = new Blob([new Uint8Array(20000).fill(123)], { type: 'image/png' }); workspace.asset('preview', async () => blob);
   const part = await send(true, undefined, { type: 'workspace_asset', asset: 'preview', offset: 0 });
@@ -72,12 +76,60 @@ test('encrypted workspace dispatch rejects relay ingress and revoked peers; prev
   delete trust.devices.phone; await assert.rejects(send(true), /trusted/); engine.stop();
 });
 
-test('workspace commands cannot use discovery RPC when WebRTC is unavailable', async t => {
+test('workspace commands use discovery RPC relay when WebRTC is unavailable, while explicit directOnly rejects without relay sockets', async t => {
   const original = globalThis.RTCPeerConnection, originalSocket = globalThis.WebSocket; let sockets = 0;
-  globalThis.RTCPeerConnection = undefined; globalThis.WebSocket = class { constructor() { sockets++; throw new Error('Unexpected relay socket'); } };
-  t.after(() => { globalThis.RTCPeerConnection = original; globalThis.WebSocket = originalSocket; });
-  await assert.rejects(remoteCommand({ service: 'peer://genie3d-v1', deviceId: 'phone', identity: {}, desktopPublicKey: 'key' }, { type: 'workspace_get' }), /Direct peer connection unavailable/);
+  class RelayMemorySocket {
+    static OPEN = 1;
+    static all = new Set();
+    readyState = 0;
+    constructor() {
+      sockets++;
+      RelayMemorySocket.all.add(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(text) {
+      const msg = JSON.parse(text);
+      if (msg[0] === 'REQ') {
+        this.sub = msg[1]; this.filter = msg[2];
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(['EOSE', this.sub]) }));
+      }
+      if (msg[0] === 'EVENT') {
+        for (const s of RelayMemorySocket.all) {
+          if (s.readyState === 1 && s.filter?.authors.includes(msg[1].pubkey)) {
+            queueMicrotask(() => s.onmessage?.({ data: JSON.stringify(['EVENT', s.sub, msg[1]]) }));
+          }
+        }
+      }
+    }
+    close() { this.readyState = 3; RelayMemorySocket.all.delete(this); this.onclose?.(); }
+  }
+  globalThis.RTCPeerConnection = undefined;
+  globalThis.WebSocket = RelayMemorySocket;
+  t.after(() => { globalThis.RTCPeerConnection = original; globalThis.WebSocket = originalSocket; RelayMemorySocket.all.clear(); });
+
+  await assert.rejects(remoteCommand({ service: 'peer://genie3d-v1', deviceId: 'phone', identity: {}, desktopPublicKey: 'key' }, { type: 'workspace_get', directOnly: true }), /Direct peer connection unavailable/);
   assert.equal(sockets, 0);
+
+  const workspace = new CompanionWorkspace(); workspace.publish({ view: view() });
+  const trust = await PeerDesktop.register();
+  const phoneIdentity = await createIdentity();
+  trust.devices['phone-relay'] = { name: 'Relay Phone', publicKey: phoneIdentity.publicKey };
+  const desktop = new PeerDesktop(trust, async () => {}, async () => {}, () => {}, () => {});
+  desktop.setWorkspaceHandler((device, command) => workspace.command(device, command));
+  desktop.start();
+  t.after(() => desktop.stop());
+  for (let i = 0; i < 50 && desktop.rooms.size === 0; i++) await new Promise(resolve => setTimeout(resolve, 10));
+
+  const reply = await remoteCommand({
+    service: PEER_SERVICE,
+    deviceId: 'phone-relay',
+    deviceToken: '',
+    identity: phoneIdentity,
+    desktopPublicKey: trust.identity.publicKey,
+    name: 'Desktop',
+  }, { type: 'workspace_get' });
+  assert.equal(reply.workspace.project, 'Real project');
+  assert.ok(sockets > 0);
 });
 
 test('long action admission leaves authenticated reads responsive and presentation-only busy updates do not invalidate reviewed input', async () => {
@@ -177,4 +229,84 @@ test('long transfers retain retry safety without exhausting the 1024-command rep
   await send(begin, beginId); // An old begin replay must not reset the active buffer.
   assert.equal((await send({ type: 'finish', transfer: 'long-photo' })).stored, true);
   assert.equal(received, 'A'.repeat(1030)); engine.stop();
+});
+
+test('workspace_download honors command.length on direct and clamps to 12288 on relay; RemoteDesktop forwards direct and R4 metadata', async () => {
+  const workspace = new CompanionWorkspace();
+  workspace.publish({ view: view() });
+  const bytes = crypto.getRandomValues(new Uint8Array(40000));
+  await workspace.prepareDownload(new Blob([bytes]), 'clamped.glb', () => true);
+  const dl = workspace.snapshot().download;
+
+  const identity = await createIdentity();
+  const phone = await createIdentity();
+  const trust = { service: 'peer://genie3d-v1', desktopId: 'desktop', desktopToken: '', identity, devices: { phone: { name: 'Phone', publicKey: phone.publicKey } } };
+  const receivedTransfers = [];
+  const seenDirectFlags = [];
+  const engine = new RemoteDesktop(
+    trust,
+    async () => {},
+    async (file, device, transfer, metadata) => {
+      receivedTransfers.push({ name: file.name, size: file.size, device, transfer, metadata });
+    },
+    () => {},
+    () => {},
+  );
+  engine.setWorkspaceHandler((device, command, direct) => {
+    seenDirectFlags.push(direct);
+    return workspace.dispatch(device, command, { direct });
+  });
+
+  const send = async (direct, command, id = crypto.randomUUID()) => {
+    const payload = await encrypt(phone, identity.publicKey, 'phone', id, 'request', { ...command, sentAt: Date.now() });
+    return decrypt(phone, identity.publicKey, 'phone', id, 'response', await engine.handle('phone', id, payload, direct));
+  };
+
+  // Direct DataChannel honors up to 24576 B and smaller custom length
+  const direct24k = await send(true, { type: 'workspace_download', asset: dl.id, offset: 0, length: 24576 });
+  assert.equal(Buffer.from(direct24k.asset.bytes, 'base64').length, 24576);
+  const direct8k = await send(true, { type: 'workspace_download', asset: dl.id, offset: 0, length: 8192 });
+  assert.equal(Buffer.from(direct8k.asset.bytes, 'base64').length, 8192);
+
+  // Relay clamps omitted length and oversized length (24576) down to 12288 B
+  const relayOmitted = await send(false, { type: 'workspace_download', asset: dl.id, offset: 0 });
+  assert.equal(Buffer.from(relayOmitted.asset.bytes, 'base64').length, 12288);
+  const relayOversized = await send(false, { type: 'workspace_download', asset: dl.id, offset: 12288, length: 24576 });
+  assert.equal(Buffer.from(relayOversized.asset.bytes, 'base64').length, 12288);
+  assert.deepEqual(seenDirectFlags, [true, true, false, false]);
+
+  // R4 metadata from begin is forwarded to onFile and stored in companionWorkspace
+  const imgBytes = new Uint8Array(128).fill(7);
+  const digest = Buffer.from(await crypto.subtle.digest('SHA-256', imgBytes)).toString('base64');
+  await send(false, {
+    type: 'begin',
+    transfer: 'tx-r4-desktop',
+    name: 'photo.jpg',
+    mime: 'image/jpeg',
+    size: imgBytes.length,
+    digest,
+    uploadMode: 'compressed',
+    originalWidth: 4032,
+    originalHeight: 3024,
+    originalBytes: 3800000,
+    encodedWidth: 1600,
+    encodedHeight: 1200,
+    encodedBytes: 128,
+    exifBaked: true,
+  });
+  await send(false, { type: 'chunk', transfer: 'tx-r4-desktop', offset: 0, bytes: Buffer.from(imgBytes).toString('base64') });
+  await send(false, { type: 'finish', transfer: 'tx-r4-desktop' });
+
+  assert.equal(receivedTransfers.length, 1);
+  assert.deepEqual(receivedTransfers[0].metadata, {
+    uploadMode: 'compressed',
+    originalWidth: 4032,
+    originalHeight: 3024,
+    originalBytes: 3800000,
+    encodedWidth: 1600,
+    encodedHeight: 1200,
+    encodedBytes: 128,
+    exifBaked: true,
+  });
+  engine.stop();
 });

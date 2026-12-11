@@ -123,6 +123,15 @@ class ModelDownloads:
             with self.lock:
                 self.jobs[model_id].update(state=state, message=message)
                 self.active = None
+            from genie3d_api.notifications_store import emit_notification
+            display_name = (manifest.get('display') or {}).get('name') or model_id
+            emit_notification(
+                category='model',
+                severity='success' if state == 'complete' else 'error',
+                title=f'{display_name} installed' if state == 'complete' else f'{display_name} installation failed',
+                message=message,
+                dedupe_key=f'model-install:{model_id}:{state}',
+            )
 
 
 downloads = ModelDownloads()

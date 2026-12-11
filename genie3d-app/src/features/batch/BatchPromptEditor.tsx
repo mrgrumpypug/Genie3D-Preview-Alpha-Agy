@@ -1,20 +1,31 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import './batchPromptEditor.css';
+import { useBatchPopupBounds } from './useBatchPopupBounds';
+import { useProjectNavigationGuard } from '../../store/useProjectExplorer';
 
-export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolbar, notice, rowActions, busy = false }: {
+export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolbar, notice, rowActions, title, generationSettings, busy = false }: {
   prompts: string[];
   onChange: (prompts: string[]) => void;
   onClose: () => void;
-  onProceed: (prompts: string[]) => void;
+  onProceed: (prompts: string[]) => void | Promise<void>;
+  generationSettings?: ReactNode;
   toolbar?: ReactNode;
   notice?: ReactNode;
   rowActions?: (index: number) => ReactNode;
   busy?: boolean;
+  title?: ReactNode;
 }) {
+  const popupBounds = useBatchPopupBounds();
   const panel = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [editing, setEditing] = useState<{ index: number; value: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submittingRef = useRef(false);
+  useProjectNavigationGuard(async () => {
+    if (submittingRef.current) throw new Error('Wait for the batch to be added to the queue.');
+  }, submitting ? 'Wait for the batch to be added to the queue.' : '', submitting);
   const editingIndex = editing?.index;
   const readyPrompts = prompts.map((prompt, index) => editing?.index === index ? editing.value : prompt).map(prompt => prompt.trim()).filter(Boolean);
 
@@ -37,16 +48,24 @@ export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolb
     setEditing(null);
     if (restoreFocus) requestAnimationFrame(() => panel.current?.querySelector<HTMLButtonElement>(`[data-prompt-index="${index}"]`)?.focus());
   };
-  const close = () => { finishEdit(true); onClose(); };
+  const close = () => { if (!submittingRef.current) { finishEdit(true); onClose(); } };
+  const proceed = async () => {
+    if (busy || submittingRef.current || !readyPrompts.length) return;
+    submittingRef.current = true; setSubmitting(true); setSubmitError('');
+    finishEdit(true);
+    try { await onProceed(readyPrompts); }
+    catch (reason) { setSubmitError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { submittingRef.current = false; setSubmitting(false); }
+  };
 
   return createPortal(
-    <div className="batch-prompt-layer" onPointerDown={event => {
+    <div className="batch-prompt-layer" style={popupBounds} onPointerDown={event => {
       if (event.target === event.currentTarget) close();
     }} onContextMenu={event => event.stopPropagation()} onPaste={event => event.stopPropagation()} onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape') { event.preventDefault(); close(); return; }
       if (event.key !== 'Tab') return;
-      const nodes = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea:not(:disabled), select:not(:disabled), input:not(:disabled)') || []);
+      const nodes = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), textarea:not(:disabled), select:not(:disabled), input:not(:disabled)') || []).filter(node => node.getClientRects().length > 0);
       const first = nodes[0], last = nodes[nodes.length - 1];
       if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
         event.preventDefault(); last?.focus();
@@ -54,16 +73,17 @@ export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolb
         event.preventDefault(); first?.focus();
       }
     }}>
-      <div ref={panel} className="popup-glass-surface batch-prompt-dialog" role="dialog" aria-modal="true" aria-label="Customize each prompt" tabIndex={-1}>
+      <div ref={panel} className={`popup-glass-surface batch-prompt-dialog${busy ? ' is-loading' : ''}`} role="dialog" aria-modal="true" aria-label="Customize each prompt" aria-busy={busy || submitting} tabIndex={-1}>
         <header className="batch-prompt-header">
-          <h2>Customize each prompt</h2>
-          {toolbar}
-          <button type="button" className="batch-prompt-close" aria-label="Close custom prompts" onClick={close}>
+          <h2 aria-live="polite">{title ?? 'Customize each prompt'}</h2>
+          <span inert={submitting}>{toolbar}</span>
+          <button type="button" className="batch-prompt-close" aria-label="Close custom prompts" disabled={submitting} onClick={close}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M6 18 18 6" /></svg>
           </button>
         </header>
         {notice}
-        <ol className="batch-prompt-list" aria-label="Batch prompts">
+        {submitError && <p role="alert" className="batch-auto-message batch-iterations-error">{submitError}</p>}
+        <ol className="batch-prompt-list" aria-label="Batch prompts" inert={submitting}>
           {prompts.map((prompt, index) => <li key={index} className={rowActions ? 'batch-auto-row' : undefined}>
             {editing?.index === index ? <div className="batch-prompt-row batch-prompt-row-editing">
               <span className="batch-prompt-number" aria-hidden="true">{index + 1}</span>
@@ -86,14 +106,16 @@ export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolb
             {rowActions?.(index)}
           </li>)}
         </ol>
+        {!busy && generationSettings && <div className="batch-generation-options" inert={submitting}>{generationSettings}</div>}
         <footer className="batch-prompt-footer">
-          <button type="button" className="batch-prompt-add" disabled={busy} onClick={() => {
+          <button type="button" className="batch-prompt-add" disabled={busy || submitting} onClick={() => {
             onChange([...prompts, '']);
             setEditing({ index: prompts.length, value: '' });
           }}><span aria-hidden="true">+</span> Add prompt</button>
-          <button type="button" className="batch-prompt-proceed" aria-label="Proceed to batch review" disabled={busy || !readyPrompts.length}
-            data-tooltip="Proceed to batch review" data-tooltip-align="right"
-            onClick={() => { if (readyPrompts.length) { finishEdit(true); onProceed(readyPrompts); } }}>
+          <button type="button" className="batch-prompt-proceed batch-prompt-enqueue" aria-label="Add to queue" disabled={busy || submitting || !readyPrompts.length}
+            data-tooltip={`${readyPrompts.length} concepts`} data-tooltip-align="right"
+            onClick={() => void proceed()}>
+            <span>{submitting ? 'Adding…' : 'Add to queue'}</span>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
             </svg>

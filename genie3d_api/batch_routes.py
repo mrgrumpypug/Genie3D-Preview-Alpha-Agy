@@ -249,6 +249,12 @@ def cancel_batch(identity: str):
     return get_manager().store.summary(identity)
 
 
+@router.post('/{identity}/pause')
+def pause_batch(identity: str):
+    guarded(lambda: get_manager().pause(identity))
+    return get_manager().store.summary(identity)
+
+
 @router.post('/{identity}/retry')
 def retry_batch(identity: str):
     guarded(lambda: get_manager().start(identity, retry_failed=True))

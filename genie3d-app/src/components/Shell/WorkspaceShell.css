@@ -334,6 +334,10 @@
 }
 
 .project-hub-content {
+  --project-hub-actions-height: 42px;
+  /* Keep the blur's backing at the sidebar tone, including in a transparent
+     native window. Re-compositing translucent material can leave a dark band. */
+  background: #13151e;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -344,20 +348,72 @@
 
 /* ── Project Hub Drawer Contents (ChatGPT-style Sidebar) ────────── */
 .project-hub-actions {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 6fr) repeat(2, minmax(28px, 1fr));
   align-items: stretch;
   gap: 4px;
   flex-shrink: 0;
-  margin-bottom: 4px;
+  padding: 16px 20px 12px 14px;
+}
+
+/* Untinted blur and the narrow light divider are separate layers, keeping
+   the controls crisp without filling the header with a rectangular shade. */
+.project-hub-actions::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.project-hub-actions::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(230, 238, 255, 0.03) 14%,
+    rgba(235, 242, 255, 0.12) 30%,
+    rgba(244, 248, 255, 0.28) 50%,
+    rgba(235, 242, 255, 0.12) 70%,
+    rgba(230, 238, 255, 0.03) 86%,
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.project-hub-actions.is-scrolled::before,
+.project-hub-actions.is-scrolled::after { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .project-hub-actions::before, .project-hub-actions::after { transition: none; }
 }
 
 .project-hub-actions .drawer-new-project-btn {
   min-width: 0;
+  height: 30px;
   margin-bottom: 0;
 }
 
+.project-hub-actions .drawer-new-project-btn > svg { width: 16px; height: 16px; }
+
 .project-hub-icon-btn {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -368,6 +424,17 @@
   color: var(--text-primary, #E2E8F0);
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
+}
+
+.project-hub-notify-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #60A5FA;
+  pointer-events: none;
 }
 
 .project-hub-icon-btn:not([aria-disabled="true"]):hover {
@@ -551,9 +618,20 @@
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 6px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  /* Full-width scroll surface; compensate the old inset without moving rows.
+     The reserved 8px rail has 12px separation from the list and a 2px thumb inset. */
+  margin: 0 -14px -16px -14px;
+  padding: var(--project-hub-actions-height) 12px 16px 14px;
+  scroll-padding-top: var(--project-hub-actions-height);
+  scroll-padding-bottom: 16px;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.project-hub-scroll-area:has(+ .generation-mini-player) {
+  margin-bottom: 0;
+  padding-bottom: 8px;
+  scroll-padding-bottom: 8px;
 }
 
 /* Explorer-style disclosure rows share one scroll area with the projects. */
@@ -564,7 +642,7 @@
   gap: 8px;
   width: 100%;
   min-height: 32px;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -574,8 +652,11 @@
   text-align: left;
   cursor: pointer;
 }
-.sidebar-section-toggle:hover { background: rgba(255, 255, 255, 0.06); }
-.sidebar-section-toggle > svg { flex-shrink: 0; }
+.sidebar-section-toggle:not(:disabled):hover { background: rgba(255, 255, 255, 0.06); }
+.sidebar-section-toggle > svg { flex-shrink: 0; width: 16px; height: 16px; }
+.sidebar-section-toggle[aria-expanded="true"] { background: rgba(255,255,255,.06); color: #f1f5f9; }
+.sidebar-section-placeholder { cursor: default; }
+.sidebar-section-placeholder .sidebar-section-label { color: #94a3b8; }
 .sidebar-section-label { flex: 1; min-width: 0; }
 .sidebar-section-count {
   padding: 1px 6px;
@@ -629,16 +710,41 @@
 .sidebar-submenu-scroll-area::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.22);
 }
-.project-hub-scroll-area.has-fade-bottom,
+.library-search-results.has-fade-bottom,
 .sidebar-submenu-scroll-area.has-fade-bottom {
   mask-image: linear-gradient(to bottom, black calc(100% - 44px), transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 44px), transparent 100%);
 }
-.sidebar-submenu-scroll-area.has-fade-both {
+/* .project-hub-actions is a sibling overlay outside the scroller, so a true
+   alpha mask on the scroller dissolves rows cleanly into any sidebar backing
+   without color seams while preserving header backdrop-filter blur. */
+.project-hub-scroll-area.has-fade-bottom {
+  mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black calc(100% - 64px),
+    rgba(0, 0, 0, 0.72) calc(100% - 44px),
+    rgba(0, 0, 0, 0.28) calc(100% - 24px),
+    rgba(0, 0, 0, 0.06) calc(100% - 10px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black calc(100% - 64px),
+    rgba(0, 0, 0, 0.72) calc(100% - 44px),
+    rgba(0, 0, 0, 0.28) calc(100% - 24px),
+    rgba(0, 0, 0, 0.06) calc(100% - 10px),
+    transparent 100%
+  );
+}
+.sidebar-submenu-scroll-area.has-fade-both,
+.library-search-results.has-fade-both {
   mask-image: linear-gradient(to bottom, transparent 0%, black 28px, black calc(100% - 44px), transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 28px, black calc(100% - 44px), transparent 100%);
 }
-.sidebar-submenu-scroll-area.has-fade-top {
+.sidebar-submenu-scroll-area.has-fade-top,
+.library-search-results.has-fade-top {
   mask-image: linear-gradient(to bottom, transparent 0%, black 28px, black 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 28px, black 100%);
 }
@@ -660,6 +766,7 @@
 .sidebar-media-item:focus-visible,
 .sidebar-submenu button:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }
 .sidebar-navigation > .projects-header-row { margin-top: 18px; }
+.sidebar-navigation .project-folder-icon { width: 16px; height: 16px; }
 
 /* Media Library items - List View (Matches Projects list aesthetic) */
 .sidebar-media-row {
@@ -876,8 +983,10 @@
 
 .project-hub-scroll-area::-webkit-scrollbar-track {
   background: transparent;
-  margin: 4px 0;
+  margin: var(--project-hub-actions-height) 0 4px;
 }
+
+.project-hub-scroll-area::-webkit-scrollbar-button { display: none; }
 
 .project-hub-scroll-area::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.12);
@@ -897,6 +1006,63 @@
   text-align: center;
   font-size: 12px;
   color: #64748B;
+}
+
+.projects-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 36px 12px 32px;
+  text-align: center;
+  user-select: none;
+}
+
+.projects-empty-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: #64748B;
+}
+
+.projects-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(147, 197, 253, 0.28);
+  background: linear-gradient(135deg, #3B82F6, #2563EB);
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.projects-empty-cta:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.projects-empty-cta:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.projects-empty-cta:focus-visible {
+  outline: 2px solid #93C5FD;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .projects-empty-cta { transition: none; }
+  .projects-empty-cta:hover, .projects-empty-cta:active { transform: none; }
 }
 
 /* ── List View (Default ChatGPT Style) ─────────────────────────── */
@@ -954,7 +1120,7 @@
   position: relative;
 }
 
-.project-session-row { width: 100%; border: 0; font: inherit; text-align: left; background: transparent; gap: 6px; }
+.project-session-row { width: 100%; border: 0; font-family: inherit; font-size: 13px; text-align: left; background: transparent; gap: 6px; }
 .project-generation-spinner {
   display: inline-block; width: 12px; height: 12px; flex-shrink: 0; box-sizing: border-box;
   border: 1.5px solid rgba(148, 163, 184, .25); border-top-color: #93c5fd; border-radius: 50%;
@@ -1542,19 +1708,29 @@
 .expanded-search-clear:focus-visible { outline: 2px solid #60a5fa; outline-offset: 3px; }
 .projects-browser-area { flex: 1; min-height: 0; overflow-y: auto; }
 .media-library-dialog .library-search-header {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center; gap: 16px; flex-shrink: 0; margin-bottom: 22px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 12px 16px; flex-shrink: 0; margin-bottom: 20px;
 }
-.library-search-field { width: min(240px, 100%); min-width: 0; margin: 0; box-sizing: border-box; }
+.library-search-field {
+  display: flex; align-items: center; gap: 12px;
+  min-width: 0; min-height: 44px; color: #94a3b8;
+}
 .library-search-field > svg { flex-shrink: 0; }
-.library-search-field input { min-width: 0; }
+.library-search-field input { min-width: 0; width: 100%; font-size: 24px; line-height: 1.3; }
+.library-search-field input::placeholder { font-size: inherit; color: #94a3b8; }
+.library-search-navigation {
+  grid-column: 1 / -1; grid-row: 2;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px;
+}
+.library-search-view-controls { grid-column: 3; justify-self: end; }
 .media-library-dialog .library-search-segments {
-  display: flex; align-items: center; padding: 3px; gap: 2px;
+  grid-column: 2;
+  display: flex; align-items: center; padding: 2px; gap: 2px;
   border-radius: 999px; border: 1px solid rgba(210,225,255,.12); background: rgba(255,255,255,.045);
 }
 .media-library-dialog .library-search-segments button {
-  border: 0; border-radius: 999px; padding: 7px 16px;
-  font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap;
+  border: 0; border-radius: 999px; padding: 5px 12px;
+  font: inherit; font-size: 11px; line-height: 16px; white-space: nowrap;
   color: #94a3b8; background: transparent; cursor: pointer;
 }
 .media-library-dialog .library-search-segments button:hover { color: #e2e8f0; background: rgba(255,255,255,.06); }
@@ -1562,9 +1738,16 @@
   background: rgba(210,225,255,.13); color: #f1f5f9; box-shadow: 0 1px 4px #0003;
 }
 .library-search-segments button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
-.library-search-header .library-dialog-close { justify-self: end; line-height: 1; }
+.library-search-view-controls button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+@media (max-width: 480px) {
+  .library-search-navigation { display: flex; justify-content: space-between; gap: 4px; }
+  .media-library-dialog .library-search-segments button { padding-inline: 6px; }
+}
+.library-search-header .library-dialog-close { grid-column: 2; grid-row: 1; justify-self: end; line-height: 1; }
 .media-library-dialog .library-search-field .expanded-search-clear { font-size: 18px; line-height: 1; }
-.library-search-results { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.library-search-results { --library-scroll-inset: 4px; flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.library-search-results:has(> .library-search-media > .library-search-section-heading) { --library-scroll-inset: 28px; }
+.library-search-results::-webkit-scrollbar-track { margin-top: var(--library-scroll-inset); margin-bottom: 4px; }
 .library-search-section { position: relative; min-width: 0; margin-bottom: 24px; }
 .library-search-section:last-child { margin-bottom: 0; }
 .library-search-content-toolbar { flex-shrink: 0; padding-bottom: 24px; padding-right: 4px; }
@@ -1572,17 +1755,25 @@
 .library-search-content-toolbar h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: #cbd5e1; }
 .library-search-section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .library-search-section-heading h3 { margin: 0; }
+.library-search-results .library-search-section-heading { padding-inline: 8px; }
+.library-search-media > .library-search-section-heading { padding-inline: 10px; }
+.library-search-media > .library-search-section-heading h3 { line-height: 16px; }
 .library-search-results .sidebar-submenu-scroll-area { overflow: visible; max-height: none; }
-.library-search-results .sidebar-submenu-scroll-area.media-selection-surface { padding-top: 0; }
+.library-search-results .sidebar-submenu-scroll-area.media-selection-surface { padding-top: 4px; }
 .library-search-results .sidebar-media-grid { padding-top: 0; }
-/* Keep each row's total padding while placing the image at the scroll track's top. */
-.library-search-results .sidebar-media-grid-tile { padding-top: 0; padding-bottom: 12px; }
-@media (max-width: 760px) {
-  .media-library-dialog .library-search-header { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
-  .library-search-header .library-search-segments { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
-  .library-search-header .library-dialog-close { grid-column: 2; grid-row: 1; }
-  .media-library-dialog .library-search-segments button { padding: 6px 12px; }
+.library-search-results .library-media-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; align-content: start;
 }
+.library-media-grid > .sidebar-media-grid { display: contents; }
+.library-media-grid > .drawer-empty-search,
+.library-media-grid::after { grid-column: 1 / -1; }
+.library-media-import { width: 100%; border: 0; color: #94a3b8; font: inherit; text-align: left; }
+.library-media-import .sidebar-media-grid-thumb { background: rgba(255,255,255,.025); }
+.library-media-import:hover { color: #e2e8f0; }
+.library-media-import:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }
+.library-media-import.sidebar-media-row .sidebar-media-thumbnail { display: flex; align-items: center; justify-content: center; }
+/* Image gutters also define the category-heading alignment. */
+.library-search-results .sidebar-media-grid-tile { padding-top: 0; padding-bottom: 12px; }
 .library-sort-menu { font-size: 12px; }
 .library-sort-menu button { background: transparent; border: 0; font: inherit; text-align: left; }
 .library-sort-menu button:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }

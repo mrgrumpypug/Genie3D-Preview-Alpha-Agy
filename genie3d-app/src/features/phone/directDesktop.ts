@@ -90,11 +90,32 @@ export class DirectDesktop extends RemoteDesktop {
     this.approval = true;
     try {
       if (approved) {
+        const normalizedName = item.name.trim().toLowerCase();
+        const removedEntries: Array<[string, { name: string; publicKey: string }]> = [];
+        if (normalizedName) {
+          for (const [otherId, otherDevice] of Object.entries(this.trust.devices)) {
+            if (otherId !== item.id && otherDevice.name.trim().toLowerCase() === normalizedName) {
+              removedEntries.push([otherId, otherDevice]);
+              delete this.trust.devices[otherId];
+            }
+          }
+        }
         this.trust.devices[item.id] = { name: item.name, publicKey: item.publicKey };
-        try { await this.save(this.trust); } catch (error) { delete this.trust.devices[item.id]; throw error; }
+        try { await this.save(this.trust); } catch (error) {
+          delete this.trust.devices[item.id];
+          for (const [otherId, otherDevice] of removedEntries) this.trust.devices[otherId] = otherDevice;
+          throw error;
+        }
         // Never approve after stop/refresh/revoke changed the invitation during persistence.
         if (this.stopped || item.epoch !== this.epoch || this.trust.devices[item.id]?.publicKey !== item.publicKey) {
-          delete this.trust.devices[item.id]; await this.save(this.trust); throw new Error('Pairing invitation changed. Try again.');
+          delete this.trust.devices[item.id];
+          for (const [otherId, otherDevice] of removedEntries) this.trust.devices[otherId] = otherDevice;
+          await this.save(this.trust);
+          throw new Error('Pairing invitation changed. Try again.');
+        }
+        for (const [otherId] of removedEntries) {
+          this.verifiedDevices.delete(otherId);
+          this.dropDeviceRuntime(otherId);
         }
         this.currentCode = '';
         for (const other of this.pending.values()) if (other.id !== item.id) other.status = 'declined';

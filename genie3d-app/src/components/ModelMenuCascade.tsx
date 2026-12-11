@@ -8,11 +8,35 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { menuKeys, menuPanels, menuPanelStyle } from './ModelMenuPanels';
 import { actionGate, panelWidths, rectOf, serialMenuStarts } from './modelMenuProtocol';
 import type { MenuAction, MenuMessage, MenuPanel, MenuRect, MenuSnapshot } from './modelMenuProtocol';
+import {
+  collapseCascadeToRoot,
+  createCascadeState,
+  getCascadeDepth,
+  getCascadeParent,
+  getCascadeSuffix,
+  getDeepestCascadePanel,
+  isCascadePanelOpen,
+  openCascadePanel,
+  stepCascadeBack,
+} from './cascadeHierarchy';
+import type { CascadeState, CascadeTransition } from './cascadeHierarchy';
 
 type Anchor = { rect: MenuRect; caller: string; keyboard: boolean; focusToken?: string };
 type Session = { id: string; native: boolean; caller: string; sequence: { current: number } };
-const order: MenuPanel[] = ['model', 'instructions', 'view'];
+const order: readonly MenuPanel[] = ['model', 'instructions', 'view'];
 const beginMenuSession = serialMenuStarts();
+
+function sameAnchor(a: Anchor, b: Anchor): boolean {
+  return (
+    a.caller === b.caller &&
+    a.keyboard === b.keyboard &&
+    a.focusToken === b.focusToken &&
+    a.rect.left === b.rect.left &&
+    a.rect.top === b.rect.top &&
+    a.rect.right === b.rect.right &&
+    a.rect.bottom === b.rect.bottom
+  );
+}
 
 export function containedMenuPosition(panel: MenuPanel, anchor: MenuRect, width: number, height: number,
   viewport: { width: number; height: number }, placement: 'top' | 'bottom', alignRight: boolean) {
@@ -27,8 +51,9 @@ export function containedMenuPosition(panel: MenuPanel, anchor: MenuRect, width:
     top: Math.max(8, Math.min(top, viewport.height - height - 8)) };
 }
 
-function HostedPanel({ panel, anchor, session, snapshot, forceNative, placement, alignRight, active, onMode, onPending, onFailure, onAction }: {
-  panel: MenuPanel; anchor: Anchor; session: Session; snapshot: MenuSnapshot; forceNative: boolean;
+function HostedPanel({ panel, anchor, activeDepth, isStillOpen, session, snapshot, forceNative, placement, alignRight, active, onMode, onPending, onFailure, onAction }: {
+  panel: MenuPanel; anchor: Anchor; activeDepth: number; isStillOpen: () => boolean;
+  session: Session; snapshot: MenuSnapshot; forceNative: boolean;
   placement: 'top' | 'bottom'; alignRight: boolean;
   active: boolean;
   onFailure: (error: unknown) => void;
@@ -43,17 +68,25 @@ function HostedPanel({ panel, anchor, session, snapshot, forceNative, placement,
   const modeRef = useRef(onMode);
   const pendingRef = useRef(onPending);
   const failureRef = useRef(onFailure);
+  const openCheckRef = useRef(isStillOpen);
   const focusedAnchor = useRef<Anchor | null>(null);
-  useLayoutEffect(() => { actionRef.current = onAction; modeRef.current = onMode; pendingRef.current = onPending; failureRef.current = onFailure; });
+  useLayoutEffect(() => {
+    actionRef.current = onAction;
+    modeRef.current = onMode;
+    pendingRef.current = onPending;
+    failureRef.current = onFailure;
+    openCheckRef.current = isStillOpen;
+  });
   const width = panelWidths[panel];
   // Measure the real shared content before choosing containment. No viewport
   // clamping is allowed to turn a required native escape into a false fit.
   useLayoutEffect(() => {
+    if (!openCheckRef.current()) return;
     let cancelled = false;
     pendingRef.current(panel, true);
     const height = (element.current?.scrollHeight ?? 44) + 2;
     const contained = () => {
-      if (cancelled) return;
+      if (cancelled || !openCheckRef.current()) return;
       setPosition(containedMenuPosition(panel, anchor.rect, width, height,
         { width: window.innerWidth, height: window.innerHeight }, placement, alignRight));
       setHost('contained'); modeRef.current(panel, false);
@@ -61,15 +94,15 @@ function HostedPanel({ panel, anchor, session, snapshot, forceNative, placement,
     };
     if (!session.native) { contained(); pendingRef.current(panel, false); }
     else void invoke<boolean>('model_menu_present', {
-      session: session.id, sequence: ++session.sequence.current, panel, anchor: anchor.rect, caller: anchor.caller, width, height,
+      session: session.id, sequence: ++session.sequence.current, panel, activeDepth, anchor: anchor.rect, caller: anchor.caller, width, height,
       placement, alignRight, forceNative, keyboard: anchor.keyboard, focusRequest: anchor.focusToken, snapshot: JSON.parse(serialized),
     }).then(native => {
-      if (cancelled) return;
+      if (cancelled || !openCheckRef.current()) return;
       if (!native) contained();
       else { setHost('native'); modeRef.current(panel, true); }
     }).catch(error => { if (!cancelled) { console.error(`Model menu ${panel} native fallback:`, error); failureRef.current(error); } }).finally(() => { if (!cancelled) pendingRef.current(panel, false); });
     return () => { cancelled = true; pendingRef.current(panel, false); };
-  }, [session, panel, anchor, width, serialized, forceNative, placement, alignRight]);
+  }, [session, panel, anchor, activeDepth, width, serialized, forceNative, placement, alignRight]);
   const Panel = menuPanels[panel];
   return createPortal(<motion.div ref={element} role="menu" aria-label={panel === 'model' ? 'Model' : panel === 'view' ? 'View' : 'Instructions'}
     aria-hidden={!active || host !== 'contained'}
@@ -94,25 +127,67 @@ export function ModelMenuCascade({ anchor, snapshot, placement, align, onClose, 
 }) {
   const [isPresent, safeToRemove] = usePresence();
   const [session, setSession] = useState<Session | null>(null);
-  const [anchors, setAnchors] = useState<Partial<Record<MenuPanel, Anchor>>>({});
+  const sessionRef = useRef<Session | null>(null);
+  const cascadeRef = useRef<CascadeState<MenuPanel, Anchor>>(createCascadeState(order));
+  const [cascade, setCascade] = useState<CascadeState<MenuPanel, Anchor>>(() => createCascadeState(order));
   const [native, setNative] = useState<Partial<Record<MenuPanel, boolean>>>({});
+  const nativeRef = useRef<Partial<Record<MenuPanel, boolean>>>({});
   const closeRef = useRef(onClose);
   const callbackRef = useRef(onAction);
-  useLayoutEffect(() => { closeRef.current = onClose; callbackRef.current = onAction; });
+  useLayoutEffect(() => {
+    closeRef.current = onClose;
+    callbackRef.current = onAction;
+    sessionRef.current = session;
+    nativeRef.current = native;
+  });
   const dispatchRef = useRef<(action: MenuAction, caller: string) => void>(() => {});
   const terminalTaken = useRef(false);
   const pendingPanels = useRef(new Set<MenuPanel>());
+  const hoveredPanels = useRef(new Set<MenuPanel>());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cancelGrace = () => { clearTimeout(timer.current); timer.current = undefined; };
+
+  const hideNativeBranch = (panel: MenuPanel) => {
+    for (const kind of getCascadeSuffix(order, panel)) {
+      hoveredPanels.current.delete(kind);
+      pendingPanels.current.delete(kind);
+    }
+    setNative(previous => {
+      let dirty = false;
+      const next = { ...previous };
+      for (const kind of getCascadeSuffix(order, panel)) {
+        if (kind in next) { delete next[kind]; dirty = true; }
+      }
+      if (dirty) nativeRef.current = next;
+      return dirty ? next : previous;
+    });
+    const current = sessionRef.current;
+    if (current?.native) {
+      void invoke('model_menu_hide', { session: current.id, sequence: ++current.sequence.current, panel }).catch(console.error);
+    }
+  };
+
+  // Single authoritative transition gateway enforcing the prefix-only cascade
+  // hierarchy rule synchronously before React re-renders.
+  const commitTransition = (transition: CascadeTransition<MenuPanel, Anchor>) => {
+    if (!transition.changed) return transition;
+    cascadeRef.current = transition.state;
+    setCascade(transition.state);
+    if (transition.hiddenFrom) hideNativeBranch(transition.hiddenFrom);
+    return transition;
+  };
+
   useEffect(() => {
     if (isPresent) return;
     clearTimeout(timer.current);
-    if (session?.native) void invoke('model_menu_end', { session: session.id }).catch(console.error);
+    const current = sessionRef.current;
+    if (current?.native) void invoke('model_menu_end', { session: current.id }).catch(console.error);
     // Hidden measurement portals must never hold native resources/listeners
     // alive while AnimatePresence waits for an invisible exit animation.
     const exit = setTimeout(() => safeToRemove?.(), 160);
     return () => clearTimeout(exit);
-  }, [isPresent, safeToRemove, session]);
+  }, [isPresent, safeToRemove]);
+
   useEffect(() => {
     let disposed = false;
     const id = crypto.randomUUID();
@@ -131,14 +206,35 @@ export function ModelMenuCascade({ anchor, snapshot, placement, align, onClose, 
         supported = await beginMenuSession(() => disposed ? Promise.resolve(false) : invoke<boolean>('model_menu_begin', { session: id }));
       }
       if (disposed) { if (supported) await invoke('model_menu_end', { session: id }); unlisten?.(); return; }
-      setSession({ id, native: supported, caller, sequence: { current: 0 } });
-      if (anchor.current) setAnchors({ model: { rect: rectOf(anchor.current), caller, keyboard: document.activeElement === anchor.current.querySelector('button'), focusToken: id } });
+      const nextSession: Session = { id, native: supported, caller, sequence: { current: 0 } };
+      sessionRef.current = nextSession;
+      setSession(nextSession);
+      if (anchor.current) {
+        const initial = createCascadeState<MenuPanel, Anchor>(order, {
+          rect: rectOf(anchor.current),
+          caller,
+          keyboard: document.activeElement === anchor.current.querySelector('button'),
+          focusToken: id,
+        });
+        cascadeRef.current = initial;
+        setCascade(initial);
+      }
     };
     void start().catch(error => {
       console.error('Model menu owner readiness:', error);
       if (!disposed) {
-        setSession({ id, native: false, caller, sequence: { current: 0 } });
-        if (anchor.current) setAnchors({ model: { rect: rectOf(anchor.current), caller, keyboard: false } });
+        const fallbackSession: Session = { id, native: false, caller, sequence: { current: 0 } };
+        sessionRef.current = fallbackSession;
+        setSession(fallbackSession);
+        if (anchor.current) {
+          const initial = createCascadeState<MenuPanel, Anchor>(order, {
+            rect: rectOf(anchor.current),
+            caller,
+            keyboard: false,
+          });
+          cascadeRef.current = initial;
+          setCascade(initial);
+        }
       }
     });
     const outside = (event: MouseEvent) => {
@@ -172,33 +268,61 @@ export function ModelMenuCascade({ anchor, snapshot, placement, align, onClose, 
     };
   }, [anchor]);
 
-  const hideFrom = (panel: MenuPanel) => {
-    if (session?.native) void invoke('model_menu_hide', { session: session.id, panel }).catch(console.error);
-  };
   const focusTrigger = (panel: MenuPanel) => {
-    const parent = panel === 'view' ? 'instructions' : 'model';
-    if (native[parent] && session) void invoke('model_menu_focus', { session: session.id, panel: parent, trigger: panel }).catch(console.error);
-    else requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-menu-session="${session?.id}"][data-model-submenu="${parent}"] [data-menu-trigger="${panel}"]`)?.focus());
+    const parent = getCascadeParent(order, panel);
+    if (!parent) return;
+    const current = sessionRef.current;
+    if (nativeRef.current[parent] && current) {
+      void invoke('model_menu_focus', { session: current.id, panel: parent, trigger: panel }).catch(console.error);
+    } else {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-menu-session="${current?.id}"][data-model-submenu="${parent}"] [data-menu-trigger="${panel}"]`)?.focus());
+    }
   };
+
   const dispatch = (action: MenuAction, caller: string) => {
     if (!isPresent) return;
-    if (action.type === 'enter') { cancelGrace(); return; }
-    if (action.type === 'leave') { cancelGrace(); const expire = () => { if (pendingPanels.current.size) timer.current = setTimeout(expire, 350); else { hideFrom('instructions'); setAnchors(value => ({ model: value.model })); } }; timer.current = setTimeout(expire, 350); return; }
+    if (action.type === 'enter') {
+      if (isCascadePanelOpen(cascadeRef.current, action.panel)) {
+        hoveredPanels.current.add(action.panel);
+        cancelGrace();
+      }
+      return;
+    }
+    if (action.type === 'leave') {
+      hoveredPanels.current.delete(action.panel);
+      cancelGrace();
+      // Native IPC from different windows can arrive out of order. A late
+      // parent's leave must never close the child the pointer already entered.
+      if (hoveredPanels.current.size) return;
+      const expire = () => {
+        if (hoveredPanels.current.size) return;
+        if (pendingPanels.current.size) timer.current = setTimeout(expire, 350);
+        else commitTransition(collapseCascadeToRoot(cascadeRef.current));
+      };
+      timer.current = setTimeout(expire, 350);
+      return;
+    }
     cancelGrace();
     if (action.type === 'open' && action.anchor && action.panel !== 'model') {
       const next: Anchor = { rect: action.anchor, caller, keyboard: !!action.keyboard, focusToken: action.keyboard ? crypto.randomUUID() : undefined };
-      setAnchors(value => {
-        const old = value[action.panel];
-        if (old && JSON.stringify(old) === JSON.stringify(next)) return value;
-        return action.panel === 'instructions' ? { model: value.model, instructions: next } : { ...value, view: next };
-      });
+      commitTransition(openCascadePanel(cascadeRef.current, action.panel, next, sameAnchor));
       return;
     }
-    if (action.type === 'trim') { hideFrom('instructions'); setAnchors(value => ({ model: value.model })); return; }
+    if (action.type === 'trim') {
+      commitTransition(collapseCascadeToRoot(cascadeRef.current));
+      return;
+    }
     if (action.type === 'back') {
-      const deepest = anchors.view ? 'view' : anchors.instructions ? 'instructions' : 'model';
-      if (deepest === 'model') { if (session?.native) void invoke('model_menu_focus_owner', { session: session.id }).catch(console.error); closeRef.current(); anchor.current?.querySelector('button')?.focus(); }
-      else { hideFrom(deepest); setAnchors(value => deepest === 'view' ? { model: value.model, instructions: value.instructions } : { model: value.model }); focusTrigger(deepest); }
+      const deepest = getDeepestCascadePanel(cascadeRef.current) ?? 'model';
+      if (deepest === 'model') {
+        const current = sessionRef.current;
+        if (current?.native) void invoke('model_menu_focus_owner', { session: current.id }).catch(console.error);
+        closeRef.current();
+        anchor.current?.querySelector('button')?.focus();
+      } else {
+        commitTransition(stepCascadeBack(cascadeRef.current));
+        focusTrigger(deepest);
+      }
       return;
     }
     // Rust uses a scoped back/model message for owner deactivation/geometry.
@@ -208,17 +332,53 @@ export function ModelMenuCascade({ anchor, snapshot, placement, align, onClose, 
     callbackRef.current(action);
   };
   useLayoutEffect(() => { dispatchRef.current = dispatch; });
-  const currentSnapshot = { ...snapshot, instructionsOpen: !!anchors.instructions, viewOpen: !!anchors.view };
-  return <>{session && order.map(panel => anchors[panel] && <HostedPanel key={panel} panel={panel} anchor={anchors[panel]!}
+
+  const activeDepth = getCascadeDepth(cascade);
+  const currentSnapshot = {
+    ...snapshot,
+    instructionsOpen: isCascadePanelOpen(cascade, 'instructions'),
+    viewOpen: isCascadePanelOpen(cascade, 'view'),
+  };
+
+  return <>{session && cascade.entries.map(({ panel, value }) => <HostedPanel
+    key={panel}
+    panel={panel}
+    anchor={value}
+    activeDepth={activeDepth}
+    isStillOpen={() => isCascadePanelOpen(cascadeRef.current, panel)}
     active={isPresent}
-    session={session} snapshot={currentSnapshot} placement={placement} alignRight={align === 'right' || (!align && placement === 'top')}
+    session={session}
+    snapshot={currentSnapshot}
+    placement={placement}
+    alignRight={align === 'right' || (!align && placement === 'top')}
     forceNative={panel === 'view' ? !!native.instructions : panel === 'instructions' ? !!native.model : false}
     onFailure={error => {
-      if (session.native) void invoke('model_menu_end', { session: session.id }).catch(console.error);
-      if (/stale|closed|superseded/.test(String(error))) { closeRef.current(); return; }
-      setSession({ ...session, native: false }); setNative({}); setAnchors(value => ({ model: value.model }));
+      // A newer branch transition already invalidated this pending show.
+      if (/superseded/.test(String(error))) return;
+      const current = sessionRef.current;
+      if (current?.native) void invoke('model_menu_end', { session: current.id }).catch(console.error);
+      if (/stale|closed/.test(String(error))) { closeRef.current(); return; }
+      if (current) {
+        const fallback = { ...current, native: false };
+        sessionRef.current = fallback;
+        setSession(fallback);
+      }
+      nativeRef.current = {};
+      setNative({});
+      commitTransition(collapseCascadeToRoot(cascadeRef.current));
     }}
-    onPending={(kind, pending) => { if (pending) pendingPanels.current.add(kind); else pendingPanels.current.delete(kind); }}
-    onMode={(kind, value) => setNative(previous => previous[kind] === value ? previous : { ...previous, [kind]: value })}
+    onPending={(kind, pending) => {
+      if (pending && isCascadePanelOpen(cascadeRef.current, kind)) pendingPanels.current.add(kind);
+      else pendingPanels.current.delete(kind);
+    }}
+    onMode={(kind, isNative) => {
+      if (!isCascadePanelOpen(cascadeRef.current, kind)) return;
+      setNative(previous => {
+        if (previous[kind] === isNative) return previous;
+        const next = { ...previous, [kind]: isNative };
+        nativeRef.current = next;
+        return next;
+      });
+    }}
     onAction={(action, caller) => dispatchRef.current(action, caller)} />)}</>;
 }

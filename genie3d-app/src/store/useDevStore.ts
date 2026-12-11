@@ -36,6 +36,8 @@ export interface DevStoreState {
   setShowBatchCornerButton: (visible: boolean) => void;
   legacyGeneration: boolean;
   setLegacyGeneration: (enabled: boolean) => void;
+  experimentalTools: boolean;
+  setExperimentalTools: (enabled: boolean) => void;
   experimentalFusionAssembly: boolean;
   setExperimentalFusionAssembly: (enabled: boolean) => void;
   fluidEraser: boolean;
@@ -95,8 +97,10 @@ export const useDevStore = create<DevStoreState>((set) => ({
   setExperimentalDocumentDock: enabled => { saveDocumentPreferences({ dock: enabled }); set({ experimentalDocumentDock: enabled }); },
   showBatchCornerButton: false,
   setShowBatchCornerButton: (visible) => set({ showBatchCornerButton: visible }),
-  legacyGeneration: true,
+  legacyGeneration: false,
   setLegacyGeneration: (enabled) => set({ legacyGeneration: enabled }),
+  experimentalTools: false,
+  setExperimentalTools: enabled => set({ experimentalTools: enabled }),
   experimentalFusionAssembly: false,
   setExperimentalFusionAssembly: (enabled) => set({ experimentalFusionAssembly: enabled }),
   fluidEraser: false,

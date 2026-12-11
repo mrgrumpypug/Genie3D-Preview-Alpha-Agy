@@ -131,3 +131,48 @@ test('remembered phone reconnects after network loss and foreground without losi
   assert.equal(node('#connection span').textContent, 'Not paired');
   assert.equal(calls, 4);
 });
+
+test('GenieLinkPanel unifies on RemotePairing with honest Windows Phone Link home button states', () => {
+  const panel = read('../src/components/GenieLinkPanel.tsx');
+  assert.doesNotMatch(panel, /Same Wi-Fi Only/);
+  assert.doesNotMatch(panel, /Anywhere \(Remote/);
+  assert.match(panel, /<RemotePairing target=\{remoteTarget\} visible=\{open && remotePairingConfigured\} \/>/);
+  assert.match(panel, /Connect your phone/);
+  assert.match(panel, /Scan with your phone camera or enter the code in Companion\./);
+  assert.match(panel, /'Connect phone'/);
+  assert.match(panel, /'Connecting…'/);
+  assert.match(panel, /'Remote online'/);
+  assert.match(panel, /'Remote offline'/);
+  assert.doesNotMatch(panel, /['"`](?:Unavailable|Failed)['"`]/);
+});
+
+test('RemotePairing uses calm status labels, tight layout, and deduplicates paired devices by name', () => {
+  const remote = read('../src/features/phone/RemotePairing.tsx');
+  assert.match(remote, /pairedDeviceCount/);
+  assert.match(remote, /'Remote online'/);
+  assert.match(remote, /'Confirm matching code'/);
+  assert.match(remote, /'Connecting…'/);
+  assert.match(remote, /'Remote offline · Waiting for phone'/);
+  assert.match(remote, /'Ready to pair'/);
+  assert.match(remote, /Confirm & Pair/);
+  assert.match(remote, /for \(const id of ids\)\s*\{\s*await engine\.revoke\(id\);/);
+  assert.doesNotMatch(remote, /['"`](?:Unavailable|Failed)['"`]/);
+  assert.doesNotMatch(remote, /Code expired/);
+  assert.doesNotMatch(remote, /Ready for a new code/);
+  assert.match(remote, /seconds <= 1/);
+
+  const match = remote.match(/export function groupPairedDevices\(devices:[^)]*\):[^{]*\{([\s\S]*?)\n\}/);
+  assert.ok(match, 'Expected groupPairedDevices helper in RemotePairing.tsx');
+  const fnBody = match[1].replace(/new Map<[^>]+>\(\)/, 'new Map()');
+  const groupPairedDevices = vm.runInNewContext(`(function groupPairedDevices(devices) {${fnBody}\n})`);
+  const grouped = JSON.parse(JSON.stringify(groupPairedDevices({
+    'id-1': { name: 'Genie3D Companion', publicKey: 'pk-1' },
+    'id-2': { name: '  genie3d companion ', publicKey: 'pk-2' },
+    'id-3': { name: 'iPad Pro', publicKey: 'pk-3' },
+  })));
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].name, 'Genie3D Companion');
+  assert.deepEqual(grouped[0].ids, ['id-1', 'id-2']);
+  assert.equal(grouped[1].name, 'iPad Pro');
+  assert.deepEqual(grouped[1].ids, ['id-3']);
+});

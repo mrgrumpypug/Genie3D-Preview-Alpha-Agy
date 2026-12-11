@@ -1,16 +1,19 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { BatchPromptEditor } from './BatchPromptEditor';
 import { batchRequest } from './batchApi';
 import { newVariationSeed, regenerateVariations, rerollVariation, sampleVariations, type AutoBatchDraft } from './autoBatchPlan';
 import { requestVariationPlan } from './autoBatchPlannerApi';
 
-export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed }: {
+export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed, generationSettings }: {
   draft: AutoBatchDraft;
   onChange: (update: (current: AutoBatchDraft) => AutoBatchDraft) => void;
   onClose: () => void;
-  onProceed: (prompts: string[]) => void;
+  onProceed: (prompts: string[]) => void | Promise<void>;
+  generationSettings?: ReactNode;
 }) {
   const [busy, setBusy] = useState(!draft.plan);
+  const [stage, setStage] = useState('Checking the local planner');
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const [needsInstall, setNeedsInstall] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -24,7 +27,8 @@ export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed }: {
   const generate = async (install = false) => {
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setElapsed(0);
+    setStage(install ? 'Downloading and verifying the local planner' : 'Checking the local planner');
     try {
       const status = install
         ? await batchRequest<{ ready: boolean }>('/prompt-planner/install', { method: 'POST', signal: abort.signal })
@@ -34,8 +38,10 @@ export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed }: {
       if (!status.ready) return;
       const { source, count } = initial.current;
       const seed = attempts.current++ === 0 ? initial.current.seed : newVariationSeed();
+      setStage('Planning attributes and choices on this device');
       const plan = await requestVariationPlan(source, count, seed, abort.signal);
       if (abort.signal.aborted || !mounted.current) return;
+      setStage('Building the editable prompt list');
       const rows = sampleVariations(plan, count, seed);
       onChange(current => ({ ...current, seed, plan, choices: {}, rows }));
     } catch (reason) {
@@ -51,6 +57,12 @@ export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed }: {
     // One request per opened source/count draft; StrictMode cleanup aborts its first request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!busy) return;
+    const started = Date.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
 
   const mutate = (update: (current: AutoBatchDraft) => AutoBatchDraft) => {
     // Evaluate outside the React updater so an invalid setting becomes a visible
@@ -61,17 +73,18 @@ export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed }: {
   const close = () => { controller.current?.abort(); onClose(); };
 
   return <BatchPromptEditor prompts={draft.rows.map(row => row.prompt)} busy={busy || !draft.plan}
-    onClose={close} onProceed={onProceed}
+    title={busy ? <>Creating prompt variations<span className="batch-auto-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></> : undefined}
+    onClose={close} onProceed={onProceed} generationSettings={generationSettings}
     onChange={prompts => onChange(current => ({ ...current, count: prompts.length,
       rows: prompts.map((prompt, index) => current.rows[index]?.prompt === prompt ? current.rows[index] : {
         id: current.rows[index]?.id ?? crypto.randomUUID(), prompt, selections: current.rows[index]?.selections ?? null, locked: true,
       }),
     }))}
-    toolbar={<button ref={menuButton} type="button" className="batch-prompt-add batch-auto-settings-trigger"
+    toolbar={draft.plan && !busy && <button ref={menuButton} type="button" className="batch-auto-settings-trigger"
       aria-expanded={settingsOpen} aria-controls={settingsId} disabled={!draft.plan || busy}
-      onClick={() => setSettingsOpen(open => !open)}>Variations <span aria-hidden="true">⌄</span></button>}
+      onClick={() => setSettingsOpen(open => !open)}><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--bg-card, #151c2b)"/><circle cx="15" cy="17" r="3" fill="var(--bg-card, #151c2b)"/></svg>Variations <svg className="batch-auto-chevron" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m6 9 6 6 6-6"/></svg></button>}
     notice={<>
-      {busy && <p className="batch-auto-message" role="status">{needsInstall ? 'Downloading the local planner…' : 'Creating prompt variations…'}</p>}
+      {busy && <p className="batch-auto-message" role="status">{stage}<span className="batch-auto-elapsed">{elapsed > 0 ? ` · ${elapsed}s` : ''}</span></p>}
       {needsInstall && !busy && <div className="batch-auto-message"><p>Create variations privately on this device.</p>
         <button type="button" className="batch-prompt-add" onClick={() => { setNeedsInstall(true); void generate(true); }}>Download local planner · 2.5 GB</button></div>}
       {error && <div className="batch-auto-message batch-iterations-error" role="alert"><p>{error}</p>

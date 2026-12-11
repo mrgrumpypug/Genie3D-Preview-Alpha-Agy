@@ -13,8 +13,15 @@ import {
   type ProjectItem,
 } from '../../store/useProjectLibraryStore';
 import { useProjectStore } from '../../store/useProjectStore';
-import { generationQueue, useProjectSessions } from '../../features/projects/projectSessions';
+import { useProjectSessions } from '../../features/projects/projectSessions';
 import type { ProjectSession } from '../../features/projects/projectSessions';
+import { projectEntries } from '../../features/projects/projectEntries';
+import { GenerationMiniPlayer } from '../../features/projects/GenerationMiniPlayer';
+import { NotificationsPopover } from '../../features/notifications/NotificationsPopover';
+import { useNotificationsStore } from '../../features/notifications/useNotificationsStore';
+import { ScheduledSection } from '../../features/schedules/ScheduledSection';
+import { useSchedulesStore } from '../../features/schedules/useSchedulesStore';
+import type { BatchGroup } from '../../features/batch/batchApi';
 import type { BatchItem } from '../../features/batch/batchApi';
 import {
   resolveLiveProjectPreview,
@@ -264,18 +271,11 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const activeProjectName = useProjectStore((s) => s.projectName);
   const sessions = useProjectSessions(s => s.sessions);
   const activeSessionId = useProjectSessions(s => s.activeId);
-  const [queueExpanded, setQueueExpanded] = useState(false);
-  const queued = sessions.filter(session => session.status === 'queued').sort((a, b) => a.queueOrder - b.queueOrder);
   const selectSession = (id: string) => window.dispatchEvent(new CustomEvent('genie:open-project-session', { detail: id }));
   const sessionForPath = (path: string) => sessions.find(session => session.project.getState().projectFilePath.toLowerCase() === path.toLowerCase());
   const activity = (session?: ProjectSession) => session?.status === 'running'
     ? <span className="project-generation-spinner" role="status" aria-label="Generating" />
     : session?.status === 'queued' ? <span className="project-generation-queued">On hold</span> : null;
-  const liveProjects = sessions.filter(session => {
-    const document = session.project.getState();
-    return !document.projectFilePath && (sessions.length > 1 || session.status !== 'idle' || document.sourceAsset || document.multiFiles?.length
-      || document.meshVersionsCount || document.cutterProject || session.workspace.composerPrompt?.trim());
-  });
   const activePath = useProjectStore((s) => s.projectFilePath);
   const projectFolder = useProjectStore((s) => s.projectPath);
   const meshVersionsCount = useProjectStore((s) => s.meshVersionsCount);
@@ -289,6 +289,10 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const [drilledGroupId, setDrilledGroupId] = useState<string | null>(null);
   const [activeGroupItemId, setActiveGroupItemId] = useState<string | null>(null);
   const [groupEntries, setGroupEntries] = useState<Record<string, { group?: SidebarBatchGroup; loading: boolean; error?: string }>>({});
+  const updateQueueGroup = useCallback((updated: BatchGroup) => setGroupEntries(previous => ({
+    ...previous,
+    [updated.id]: { ...previous[updated.id], group: { ...previous[updated.id]?.group, ...updated, items: updated.items ?? previous[updated.id]?.group?.items }, loading: false },
+  })), []);
   const fetchGroupDetails = useCallback(async (groupId: string, silent = false) => {
     if (!silent) {
       setGroupEntries(prev => ({
@@ -317,11 +321,53 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
       }));
     }
   }, []);
+  const inspectQueueGroup = useCallback((id: string) => fetchGroupDetails(id, true), [fetchGroupDetails]);
+  const hasGroups = projects.some(project => project.kind === 'group');
+  useEffect(() => {
+    if (!hasGroups) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const response = await fetch('http://127.0.0.1:8765/batches?limit=200', { signal: controller.signal });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted && Array.isArray(data.groups)) setGroupEntries(previous => {
+          const next = { ...previous };
+          for (const group of data.groups as BatchGroup[]) next[group.id] = { ...previous[group.id], group: { ...previous[group.id]?.group, ...group }, loading: false };
+          return next;
+        });
+      } catch { /* Existing per-folder fetch exposes errors when opened. */ }
+      finally { if (!controller.signal.aborted) timer = setTimeout(poll, 5000); }
+    };
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [hasGroups]);
   const [mediaViewMode, setMediaViewMode] = useState<'list' | 'grid'>('list');
   const [searchOpen, setSearchOpen] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
   const [searchScope, setSearchScope] = useState<LibrarySearchScope>('all');
   const searchDialogRef = useRef<HTMLDivElement>(null);
+  const searchResultsRef = useRef<HTMLDivElement>(null);
+  const [searchFadeClass, setSearchFadeClass] = useState('');
+  const updateSearchScrollState = useCallback(() => {
+    const el = searchResultsRef.current;
+    if (!el) return;
+    const canUp = el.scrollTop > 4;
+    const canDown = el.scrollHeight - el.clientHeight - el.scrollTop > 4;
+    setSearchFadeClass(canUp && canDown ? 'has-fade-both' : canUp ? 'has-fade-top' : canDown ? 'has-fade-bottom' : '');
+  }, []);
+  useEffect(() => {
+    const el = searchResultsRef.current;
+    if (!el) return;
+    updateSearchScrollState();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateSearchScrollState);
+    observer.observe(el);
+    // Sections can grow after filtering, view changes or thumbnail loading.
+    for (const child of el.children) observer.observe(child);
+    return () => observer.disconnect();
+  });
   const searchOrigin = useRef<LibrarySearchScope | null>(null);
   const searchReturnFocusRef = useRef<HTMLButtonElement | null>(null);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
@@ -352,12 +398,48 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const [action, setAction] = useState<{ kind: 'rename' | 'delete'; project: ProjectItem } | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [expandedSection, setExpandedSection] = useState<'media' | 'trash' | null>(null);
+  const [expandedSection, setExpandedSection] = useState<'media' | 'scheduled' | 'trash' | null>(null);
   const showMediaLibrary = expandedSection === 'media';
+  const showScheduled = expandedSection === 'scheduled';
   const showRecentlyDeleted = expandedSection === 'trash';
   const toggleSection = (section: NonNullable<typeof expandedSection>) => {
     setExpandedSection(current => current === section ? null : section);
   };
+  const notificationsButtonRef = useRef<HTMLButtonElement>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const unreadNotifications = useNotificationsStore(state => state.unreadCount);
+  const schedules = useSchedulesStore(state => state.schedules);
+  const activeScheduleCount = useMemo(
+    () => schedules.filter(item => item.enabled || item.status === 'RUNNING').length,
+    [schedules],
+  );
+  const batchGroups = useMemo(
+    () => Object.values(groupEntries).flatMap(entry => (entry.group ? [entry.group] : [])),
+    [groupEntries],
+  );
+  useEffect(() => {
+    if (isPreview || !showScheduled) return;
+    void useSchedulesStore.getState().refresh();
+    const timer = window.setInterval(() => void useSchedulesStore.getState().refresh(), 10_000);
+    return () => window.clearInterval(timer);
+  }, [isPreview, showScheduled]);
+  useEffect(() => {
+    if (isPreview) return;
+    const store = useNotificationsStore.getState();
+    store.acquireStream();
+    void useSchedulesStore.getState().refresh();
+    const onFocus = () => {
+      void useNotificationsStore.getState().refresh();
+      void useSchedulesStore.getState().refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('genie3d:api-reconnected', onFocus);
+    return () => {
+      store.releaseStream();
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('genie3d:api-reconnected', onFocus);
+    };
+  }, [isPreview]);
   const submenuId = useId();
   const mediaFileInputRef = useRef<HTMLInputElement>(null);
   const mediaSelectionAnchorRef = useRef<string | null>(null);
@@ -397,10 +479,12 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   const mediaScrollRef = useRef<HTMLDivElement>(null);
   const hubScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollHubDown, setCanScrollHubDown] = useState(false);
+  const [canScrollHubUp, setCanScrollHubUp] = useState(false);
   const updateHubScrollState = useCallback(() => {
     const el = hubScrollRef.current;
     if (!el) return;
     setCanScrollHubDown(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
+    setCanScrollHubUp(el.scrollTop > 0);
   }, []);
 
   useEffect(() => {
@@ -658,8 +742,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
 
   // Filter and sort projects
   const projectQuery = searchOpen ? librarySearch : searchQuery;
-  const displayedProjects = useMemo(() => sortLibraryItems(filterLibraryItems(projects, projectQuery), sortOption), [projects, projectQuery, sortOption]);
-  const displayedLiveProjects = liveProjects.filter(session => session.project.getState().projectName.toLowerCase().includes(projectQuery.trim().toLowerCase()));
+  const displayedProjects = useMemo(() => sortLibraryItems(filterLibraryItems(projectEntries(projects, sessions), projectQuery), sortOption), [projects, sessions, projectQuery, sortOption]);
 
   const handleNewProjectClick = () => {
     if (onStartNew) {
@@ -697,6 +780,8 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   };
 
   const handleGroupChildClick = (groupId: string, group: SidebarBatchGroup | undefined, item: BatchItem) => {
+    const project = projects.find(project => resolveGroupId(project) === groupId);
+    if (project) useProjectLibraryStore.getState().touch(project.path);
     setSearchOpen(false);
     setActiveGroupItemId(item.id);
     const projectPath = resolveGroupChildProjectPath(group, item);
@@ -745,6 +830,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   };
 
   const handleProjectClick = (project: ProjectItem) => {
+    useProjectLibraryStore.getState().touch(project.path);
     if (project.kind === 'group') {
       const groupId = resolveGroupId(project);
       if (!groupId) return;
@@ -784,7 +870,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
   }, [drilledGroupEntry, projectQuery]);
 
   const hasStandaloneUnsavedProject = sessions.length === 0 && !activePath && meshVersionsCount > 0 && !projectQuery;
-  const hasVisibleProjects = displayedLiveProjects.length > 0 || hasStandaloneUnsavedProject || displayedProjects.length > 0;
+  const hasVisibleProjects = hasStandaloneUnsavedProject || displayedProjects.length > 0;
   const projectControls = <LibraryViewControls label="Projects" sort={sortOption} onSort={setSortOption} view={viewMode} onView={handleViewModeChange} expanded={searchOpen} onExpand={() => searchOpen ? closeSearch() : openSearch('projects')} expandRef={expandProjectsButtonRef} />;
   const mediaControls = <LibraryViewControls label="Media Library" sort={mediaSort} onSort={setMediaSort} view={mediaViewMode} onView={setMediaViewMode} expanded={searchOpen} onExpand={() => searchOpen ? closeSearch() : openSearch('media')} expandRef={expandMediaButtonRef} />;
   const projectsPanel = <>
@@ -863,21 +949,32 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
         </div>
       </div>}
         {!hasVisibleProjects ? (
-          <div className="drawer-empty-search">{projectQuery ? 'No projects found' : 'No saved projects yet'}</div>
+          projectQuery ? (
+            <div className="drawer-empty-search">No projects found</div>
+          ) : searchOpen ? (
+            <div className="drawer-empty-search">No projects yet</div>
+          ) : (
+            <div className="projects-empty-state">
+              <span className="projects-empty-label">No projects yet</span>
+              <button
+                type="button"
+                className="projects-empty-cta"
+                onClick={() => {
+                  setExpandedSection(null);
+                  handleNewProjectClick();
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                <span>New project</span>
+              </button>
+            </div>
+          )
         ) : viewMode === 'list' ? (
           /* ── List View (Default ChatGPT Style) ── */
           <div className="project-list-container">
-            {displayedLiveProjects.map(session => {
-              const displayName = session.project.getState().projectName || 'Untitled project';
-              return (
-                <button type="button" key={session.id}
-                  className={`project-list-row project-session-row${session.id === activeSessionId ? ' is-active' : ''}`}
-                  onClick={() => { setSearchOpen(false); selectSession(session.id); }} title={displayName}>
-                  <ProjectNameTicker name={displayName} />{activity(session)}
-                  {session.status === 'idle' && <span className="project-session-unsaved">Unsaved</span>}
-                </button>
-              );
-            })}
             {/* Active in-memory unsaved project item */}
             {hasStandaloneUnsavedProject && (
               <div
@@ -897,7 +994,19 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                 </div>
               </div>
             )}
-            {displayedProjects.map((project) => {
+            {displayedProjects.map(project => {
+              const session = project.session;
+              if (session) {
+              const displayName = session.project.getState().projectName || 'Untitled project';
+              return (
+                <button type="button" key={session.id}
+                  className={`project-list-row project-session-row${session.id === activeSessionId ? ' is-active' : ''}`}
+                  onClick={() => { setSearchOpen(false); selectSession(session.id); }} title={displayName}>
+                  <ProjectNameTicker name={displayName} />{activity(session)}
+                  {session.status === 'idle' && <span className="project-session-unsaved">Unsaved</span>}
+                </button>
+              );
+              }
               const cleanName = formatCleanName(project.name);
               if (project.kind === 'group') {
                 const groupId = resolveGroupId(project);
@@ -919,11 +1028,11 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                     >
                       <GroupFolderGlyph size={15} open={isExpanded} />
                       <ProjectNameTicker name={cleanName} />
+                      {count !== null && <span className="sidebar-section-count">{count}</span>}
+                      {actions(project)}
                       {isGroupActiveStatus(entry?.group?.status) && (
                         <span className="project-generation-spinner" role="status" aria-label="Generating" />
                       )}
-                      {count !== null && <span className="sidebar-section-count">{count}</span>}
-                      {actions(project)}
                     </div>
                     {isExpanded && groupId && (
                       <div className="project-folder-children" role="group" aria-label={`${cleanName} items`}>
@@ -971,7 +1080,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                   role="button"
                   tabIndex={0}
                 >
-                  <ProjectNameTicker name={cleanName} />{activity(sessionForPath(project.path))}{actions(project)}
+                  <ProjectNameTicker name={cleanName} />{actions(project)}{activity(sessionForPath(project.path))}
                 </div>
               );
             })}
@@ -1038,7 +1147,26 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
         ) : (
           /* ── Grid View (2-Column Futuristic Outline Folder Tiles) ── */
           <div className="project-grid-container">
-            {displayedLiveProjects.map((session) => {
+            {hasStandaloneUnsavedProject && (
+              <button
+                type="button"
+                onClick={() => { setSearchOpen(false); onSelectProject?.(activeProjectName || 'Untitled project'); }}
+                className="project-grid-tile project-session-tile is-unsaved is-active"
+                title={`${activeProjectName || 'Untitled project'} (Unsaved)`}
+              >
+                <div className="futuristic-folder-container">
+                  <div className="folder-tab" />
+                  <div className="folder-body">
+                    <StandaloneUnsavedFolderSubject name={activeProjectName || 'Untitled project'} />
+                    <span className="folder-status-badge is-unsaved">Unsaved</span>
+                  </div>
+                </div>
+                <div className="project-grid-title">{activeProjectName || 'Untitled project'}</div>
+              </button>
+            )}
+            {displayedProjects.map(project => {
+              const session = project.session;
+              if (session) {
               const document = session.project.getState();
               const displayName = document.projectName || 'Untitled project';
               const isActive = session.id === activeSessionId;
@@ -1066,25 +1194,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                   <div className="project-grid-title">{displayName}</div>
                 </button>
               );
-            })}
-            {hasStandaloneUnsavedProject && (
-              <button
-                type="button"
-                onClick={() => { setSearchOpen(false); onSelectProject?.(activeProjectName || 'Untitled project'); }}
-                className="project-grid-tile project-session-tile is-unsaved is-active"
-                title={`${activeProjectName || 'Untitled project'} (Unsaved)`}
-              >
-                <div className="futuristic-folder-container">
-                  <div className="folder-tab" />
-                  <div className="folder-body">
-                    <StandaloneUnsavedFolderSubject name={activeProjectName || 'Untitled project'} />
-                    <span className="folder-status-badge is-unsaved">Unsaved</span>
-                  </div>
-                </div>
-                <div className="project-grid-title">{activeProjectName || 'Untitled project'}</div>
-              </button>
-            )}
-            {displayedProjects.map((project) => {
+              }
               const cleanName = formatCleanName(project.name);
               const isGroup = project.kind === 'group';
               const groupId = isGroup ? resolveGroupId(project) : null;
@@ -1124,8 +1234,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
         )}
   </>;
 
-  const mediaImportControls = <>
-<input ref={mediaFileInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp" hidden
+  const mediaFileInput = <input ref={mediaFileInputRef} type="file" multiple accept=".png,.jpg,.jpeg,.webp" hidden
               onChange={async (event) => {
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
@@ -1134,7 +1243,9 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
                   await importMediaFiles(files);
                   showToast(`Imported ${files.length} images to library`);
                 } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
-              }} />
+              }} />;
+  const mediaImportControls = <>
+            {mediaFileInput}
             <button type="button" onClick={() => mediaFileInputRef.current?.click()}>+ Import images</button>
   </>;
 
@@ -1220,14 +1331,21 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
               </div>
             )}
             </div>
-          <div className="sidebar-submenu-toolbar">{mediaImportControls}{mediaControls}</div>
+          {!searchOpen && <div className="sidebar-submenu-toolbar">{mediaImportControls}{mediaControls}</div>}
             </div>;
   const mediaPanel = <>
+            {searchOpen && mediaFileInput}
             <div
               ref={mediaScrollRef}
-              className={`sidebar-submenu-scroll-area media-selection-surface ${mediaSelectedIds.length ? 'has-media-selection' : ''} ${mediaFadeClass}`.trim()}
+              className={`sidebar-submenu-scroll-area media-selection-surface ${searchOpen && mediaViewMode === 'grid' ? 'library-media-grid' : ''} ${mediaSelectedIds.length ? 'has-media-selection' : ''} ${mediaFadeClass}`.trim()}
               onScroll={updateMediaScrollState}
             >
+              {searchOpen && <button type="button" className={`library-media-import ${mediaViewMode === 'grid' ? 'sidebar-media-grid-tile' : 'sidebar-media-row'}`} aria-label="Import images" title="Import images" onClick={() => mediaFileInputRef.current?.click()}>
+                <span className={mediaViewMode === 'grid' ? 'sidebar-media-grid-thumb' : 'sidebar-media-thumbnail'}>
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                </span>
+                <span className={mediaViewMode === 'grid' ? 'sidebar-media-grid-title' : 'sidebar-media-name'}>Import images</span>
+              </button>}
               {mediaItems.length === 0 ? (
                 <div className="drawer-empty-search" style={{ lineHeight: 1.5 }}>
                   Media library is empty<br />
@@ -1428,7 +1546,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
       }}
     >
       {!searchOpen && marquee && <div className="media-marquee" style={marquee} />}
-      <div className="project-hub-actions">
+      <div className={`project-hub-actions${canScrollHubUp ? ' is-scrolled' : ''}`}>
       <button
         type="button"
         onClick={() => {
@@ -1468,36 +1586,33 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
           <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
         </svg>
       </button>
-      <button type="button" className="project-hub-icon-btn" aria-label="Notifications" aria-disabled="true" title="Notifications (coming soon)">
+      <button
+        ref={notificationsButtonRef}
+        type="button"
+        className="project-hub-icon-btn"
+        aria-label="Notifications"
+        aria-haspopup="dialog"
+        aria-expanded={notificationsOpen}
+        title={unreadNotifications > 0 ? `Notifications (${unreadNotifications} unread)` : 'Notifications'}
+        onClick={() => setNotificationsOpen(open => !open)}
+      >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
         </svg>
+        {unreadNotifications > 0 && <span className="project-hub-notify-dot" aria-hidden="true" />}
       </button>
       </div>
+      <NotificationsPopover
+        open={notificationsOpen}
+        anchorRef={notificationsButtonRef}
+        onClose={() => setNotificationsOpen(false)}
+        onOpenScheduled={() => setExpandedSection('scheduled')}
+      />
 
       <div ref={hubScrollRef} onScroll={updateHubScrollState}
         className={`project-hub-scroll-area sidebar-navigation${canScrollHubDown ? ' has-fade-bottom' : ''}`}>
-      {queued.length > 0 && <>
-        <button type="button" className="sidebar-section-toggle" aria-expanded={queueExpanded}
-          aria-controls={`${submenuId}-queue`} onClick={() => setQueueExpanded(value => !value)}>
-          <svg className="sidebar-disclosure" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><polyline points="9 5 16 12 9 19" /></svg>
-          <span aria-hidden="true">≡</span><span className="sidebar-section-label">Queue</span><span className="sidebar-section-count">{queued.length}</span>
-        </button>
-        <SidebarFolderContent id={`${submenuId}-queue`} open={queueExpanded}>
-          {queued.map((session, index) => <div key={session.id} className="project-list-row project-queue-row">
-            <button type="button" className="project-queue-select" onClick={() => selectSession(session.id)}>
-              <span className="project-queue-position">{index + 1}</span><ProjectNameTicker name={session.project.getState().projectName} />
-            </button>
-            <button type="button" className="project-queue-cancel" aria-label={`Cancel queued generation for ${session.project.getState().projectName}`}
-              title="Cancel queued generation" onClick={() => generationQueue.cancel(session.id)}>×</button>
-          </div>)}
-        </SidebarFolderContent>
-      </>}
       <button type="button" className="sidebar-section-toggle" aria-expanded={showMediaLibrary}
         aria-controls={`${submenuId}-media`} onClick={() => toggleSection('media')}>
-        <svg className="sidebar-disclosure" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <polyline points="9 5 16 12 9 19" />
-        </svg>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
         <span className="sidebar-section-label">Media Library</span>
         <span className="sidebar-section-count">{mediaItems.length}</span>
@@ -1505,11 +1620,24 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
       <SidebarFolderContent id={`${submenuId}-media`} open={showMediaLibrary}>
         {!searchOpen && <>{mediaToolbar}{mediaPanel}</>}
       </SidebarFolderContent>
+      <button type="button" className="sidebar-section-toggle" aria-expanded={showScheduled}
+        aria-controls={`${submenuId}-scheduled`} onClick={() => toggleSection('scheduled')}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+        </svg>
+        <span className="sidebar-section-label">Scheduled</span>
+        {activeScheduleCount > 0 && <span className="sidebar-section-count">{activeScheduleCount}</span>}
+      </button>
+      <SidebarFolderContent id={`${submenuId}-scheduled`} open={showScheduled}>
+        {!searchOpen && (
+          <ScheduledSection
+            groups={batchGroups}
+            onToast={message => showToast(message)}
+          />
+        )}
+      </SidebarFolderContent>
       <button type="button" className="sidebar-section-toggle" aria-expanded={showRecentlyDeleted}
         aria-controls={`${submenuId}-trash`} onClick={() => toggleSection('trash')}>
-        <svg className="sidebar-disclosure" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <polyline points="9 5 16 12 9 19" />
-        </svg>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14H5V6m3 0V3h8v3" /></svg>
         <span className="sidebar-section-label">Recently deleted</span>
         <span className="sidebar-section-count">{trashCount}</span>
@@ -1573,16 +1701,18 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
       </div>
       {!searchOpen && projectsPanel}
       </div>
+      <GenerationMiniPlayer groups={batchGroups}
+        onGroupChange={updateQueueGroup} onInspectGroup={inspectQueueGroup} />
       {searchOpen && <ExpandedLibraryDialog label="Search" onClose={closeSearch} dialogRef={searchDialogRef} returnFocusRef={searchReturnFocusRef}
-        headerContent={<LibrarySearchHeader query={librarySearch} onQueryChange={setLibrarySearch} scope={searchScope} onScopeChange={setSearchScope} />}>
-        <div className="library-search-content-toolbar">
-          {searchScope !== 'projects' ? <><h3>Media Library</h3>{mediaToolbar}</>
-            : <div className="library-search-section-heading"><h3>Projects</h3>{projectControls}</div>}
-        </div>
-        <div className="library-search-results">
+        headerContent={<LibrarySearchHeader query={librarySearch} onQueryChange={setLibrarySearch} scope={searchScope} onScopeChange={setSearchScope} controls={searchScope === 'projects' ? projectControls : mediaControls} />}>
+        {searchScope !== 'projects' && mediaSelectedIds.length > 0 && <div className="library-search-content-toolbar">
+          {mediaToolbar}
+        </div>}
+        <div ref={searchResultsRef} className={`library-search-results ${searchFadeClass}`.trim()} onScroll={updateSearchScrollState}>
           {searchScope !== 'projects' && <div className="library-search-section library-search-media" role="region" aria-label="Media Library results"
             onPointerDown={mediaGesture.start} onClickCapture={mediaGesture.consumeClick}
             onLostPointerCapture={event => { if (event.target === event.currentTarget) mediaGesture.cancel(); }}>
+            {searchScope === 'all' && <div className="library-search-section-heading"><h3>Media Library</h3></div>}
             {marquee && <div className="media-marquee" style={marquee} />}
             {mediaPanel}
           </div>}
