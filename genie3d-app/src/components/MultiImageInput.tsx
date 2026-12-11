@@ -39,6 +39,7 @@ export function MultiImageInput({ initialFiles, preparedSelection, onGenerate, b
 }) {
   const generationSettings = useGenerationSettings(preparedSelection?.settings, PHOTO_SETTINGS);
   const legacyGeneration = useDevStore(state => state.legacyGeneration);
+  const experimentalTools = useDevStore(state => state.experimentalTools);
   const [applyToAll, setApplyToAll] = useState(!preparedSelection?.settings.image_settings?.length);
   const [imageOverrides, setImageOverrides] = useState<Record<string, PhotoInferenceSettings>>(() => Object.fromEntries(
     (preparedSelection?.sources ?? initialFiles).flatMap((file, index) => {
@@ -366,14 +367,14 @@ export function MultiImageInput({ initialFiles, preparedSelection, onGenerate, b
             { id: `steps:${companionWorkspace.fileId(review.source)}`, label: `Image ${index + 1} inference steps`, value: values.steps, min: 10, max: 75, step: 1 },
             { id: `guidance:${companionWorkspace.fileId(review.source)}`, label: `Image ${index + 1} guidance scale`, value: values.guidance, min: 1, max: 10, step: 0.5 }]; })),
         { id: 'texture', label: 'Photo textures', value: generationSettings.generateTexture },
-        { id: 'cadfit', label: 'CADFit', value: generationSettings.cadfit }],
+        ...(experimentalTools ? [{ id: 'cadfit', label: 'CADFit', value: generationSettings.cadfit }] : [])],
       actions: [{ id: 'generate', label: 'Generate 3D', enabled: !busy && canGenerate && !manualSelectionPending.current, reason: 'Wait for all subject selections to be ready and review each image.' }],
       notice: [inputError, error, statusMessage, 'These are views of one subject. Batch processing uses individual jobs. Refine individual subject selections on desktop.'].filter(Boolean).join(' ') },
     edit: (field, value) => {
       if (busy || manualSelectionPending.current) throw new Error('Wait for the current desktop operation.');
       if (field === 'apply_all') setApplyToAll(Boolean(value));
       else if (field === 'texture') generationSettings.setGenerateTex(Boolean(value));
-      else if (field === 'cadfit') generationSettings.setCadfit(Boolean(value));
+      else if (field === 'cadfit' && experimentalTools) generationSettings.setCadfit(Boolean(value));
       else if (field === 'steps' || field === 'guidance' || field === 'octree') generationSettings.handleSliderChange(field, Number(value));
       else {
         const [setting, id] = field.split(':');

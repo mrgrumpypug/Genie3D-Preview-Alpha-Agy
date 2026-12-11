@@ -677,6 +677,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
   const isCtrlRef = useRef(false);
   const [isCtrlPressed, setIsCtrlPressed] = useState(false);
   const segEngine = useDevStore((s) => s.segEngine);
+  const experimentalTools = useDevStore(s => s.experimentalTools);
   const enableTieredSegmentation = useDevStore((s) => s.enableTieredSegmentation);
 
   useEffect(() => { toolModeRef.current = toolMode; }, [toolMode]);
@@ -1978,7 +1979,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
         { id: 'guidance', label: 'Guidance scale', value: genSettings.guidance, min: 1, max: 10, step: 0.5 },
         { id: 'octree', label: 'Octree resolution', value: genSettings.octree, min: 128, max: 512, step: 64 },
         { id: 'texture', label: 'UV Textures', value: generateTexture },
-        { id: 'cadfit', label: 'CADFit', value: cadfit },
+        ...(experimentalTools ? [{ id: 'cadfit', label: 'CADFit', value: cadfit }] : []),
         { id: 'advanced_pbr', label: 'Advanced PBR', value: advancedPbr },
         { id: 'semantic_materials', label: 'Semantic Materials (Experimental)', value: semanticMaterials }],
       actions: [{ id: 'generate', label: 'Generate 3D', enabled: !workspaceBusy && segmentDone && Boolean(activeConceptId), reason: workspaceBusy ? 'Wait for the desktop image operation.' : 'Wait for the mask to be ready and review it before generating.' },
@@ -1991,7 +1992,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       if (field === 'proposal_prompt') setEditablePrompt(String(value));
       else if (field === 'steps' || field === 'guidance' || field === 'octree') generationSettings.handleSliderChange(field, Number(value));
       else if (field === 'texture') generationSettings.setGenerateTex(Boolean(value));
-      else if (field === 'cadfit') generationSettings.setCadfit(Boolean(value));
+      else if (field === 'cadfit' && experimentalTools) generationSettings.setCadfit(Boolean(value));
       else if (field === 'advanced_pbr') generationSettings.setAdvancedPbr(Boolean(value));
       else if (field === 'semantic_materials') generationSettings.setSemanticMaterials(Boolean(value));
       else throw new Error('This setting cannot be edited in mask review.');

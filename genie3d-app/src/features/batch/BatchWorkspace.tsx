@@ -9,6 +9,7 @@ import type { BatchCapacity, BatchGroup, BatchItem, BatchSettings } from './batc
 import { batchItemHasPreview, batchItemStatusLabel } from './batchReviewModel';
 import './batch.css';
 import { SurfaceFinishToggle } from '../surfaces/SurfaceFinishToggle';
+import { useDevStore } from '../../store/useDevStore';
 import { DEFAULT_SURFACE_OPTIONS } from '../surfaces/types';
 import { useProjectNavigationGuard } from '../../store/useProjectExplorer';
 
@@ -44,6 +45,7 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
   onNotify: (message: string, warning?: boolean) => void;
   initialFiles?: File[];
 }) {
+  const experimentalTools = useDevStore(state => state.experimentalTools);
   const [groupId, setGroupId] = useState(initialGroupId);
   const [groups, setGroups] = useState<BatchGroup[]>([]);
   const [group, setGroup] = useState<BatchGroup | null>(null);
@@ -189,11 +191,11 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
             <p className="batch-save-note">Saved automatically in Documents / Genie 3D / Projects / Groups. Failed items do not discard completed projects.</p>
             <button className="batch-primary" disabled={!ready || !name.trim() || busy || (mode === 'parallel' && override && (!Number.isInteger(workers) || workers < 1 || workers > 8))} onClick={() => { void create(); }}>Create group & start</button>
           </section><aside className="batch-settings"><span className="batch-eyebrow">HUNYUAN 3D 2.1</span><h4>Settings for every model</h4><GeometrySettingsControls value={{ ...settings, octree: settings.octree_res }} onChange={(field, value) => setSettings(previous => ({ ...previous, [field === 'octree' ? 'octree_res' : field]: value }))} />
-            <SurfaceFinishToggle checked={settings.surface_finish ?? false}
+            {experimentalTools && <><SurfaceFinishToggle checked={settings.surface_finish ?? false}
               options={settings.surface_finish_options ?? DEFAULT_SURFACE_OPTIONS}
               onChange={value => setSettings(previous => ({ ...previous, surface_finish: value, cadfit: value ? false : previous.cadfit }))}
               onOptions={value => setSettings(previous => ({ ...previous, surface_finish_options: value }))} />
-            <label className="batch-check"><input type="checkbox" checked={settings.cadfit} onChange={event => setSettings(previous => ({ ...previous, cadfit: event.target.checked, surface_finish: event.target.checked ? false : previous.surface_finish }))} />CADFit finishing</label>
+            <label className="batch-check"><input type="checkbox" checked={settings.cadfit} onChange={event => setSettings(previous => ({ ...previous, cadfit: event.target.checked, surface_finish: event.target.checked ? false : previous.surface_finish }))} />CADFit finishing</label></>}
             <label className="batch-check"><input type="checkbox" checked={settings.generate_texture} onChange={event => setSettings(previous => ({ ...previous, generate_texture: event.target.checked }))} />UV textures</label>
           </aside></div>
         </> : !group ? <p role="status">Loading group project…</p> : <>

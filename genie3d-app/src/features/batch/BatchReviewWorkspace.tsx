@@ -10,6 +10,7 @@ import { generationLayout } from '../../components/generationLayout';
 import { SubjectReviewTools, SubjectReviewStatus } from '../../components/SubjectReviewChrome';
 import { SparklesIcon, LassoIcon, XIcon } from '../../components/icons/ToolIcons';
 import { useProjectLibraryStore } from '../../store/useProjectLibraryStore';
+import { useDevStore } from '../../store/useDevStore';
 import { projectSessions } from '../projects/projectSessions';
 import { useProjectNavigationGuard } from '../../store/useProjectExplorer';
 import { BATCH_API, batchRequest, childProjectPath, uploadBatchImages } from './batchApi';
@@ -45,6 +46,7 @@ interface Props {
 }
 const activeStatus = (status?: string) => ['RUNNING', 'WAITING', 'PAUSING', 'CANCELLING'].includes(status || '');
 export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify, initialGroup, initialFocusItemId, onStart3D }: Props) {
+  const experimentalTools = useDevStore(state => state.experimentalTools);
   const [group, setGroup] = useState<BatchGroup | null>(() => (initialGroup && initialGroup.id === draft.groupId ? initialGroup : null));
   const [capacity, setCapacity] = useState<BatchCapacity | null>(null);
   const [grid, setGrid] = useState(false);
@@ -367,7 +369,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
         { id: 'guidance', label: 'Guidance scale', value: draft.settings.guidance, min: 1, max: 10, step: 0.5, readOnly: Boolean(draft.groupId) && !awaiting3D },
         { id: 'octree_res', label: 'Octree resolution', value: draft.settings.octree_res, min: 128, max: 512, step: 64, readOnly: Boolean(draft.groupId) && !awaiting3D },
         { id: 'texture', label: 'UV Textures', value: draft.settings.generate_texture, readOnly: Boolean(draft.groupId) && !awaiting3D },
-        { id: 'cadfit', label: 'CADFit', value: draft.settings.cadfit, readOnly: Boolean(draft.groupId) && !awaiting3D },
+        ...(experimentalTools ? [{ id: 'cadfit', label: 'CADFit', value: draft.settings.cadfit, readOnly: Boolean(draft.groupId) && !awaiting3D }] : []),
         { id: 'manual_workers', label: 'Manual worker override', value: draft.manualOverride, readOnly: Boolean(draft.groupId) && !awaiting3D },
         { id: 'workers', label: 'Parallel workers', value: draft.workers, min: 1, max: 8, step: 1, readOnly: (Boolean(draft.groupId) && !awaiting3D) || !draft.manualOverride || draft.mode !== 'parallel' },
         { id: 'page', label: 'Review page', value: page + 1, min: 1, max: Math.max(1, Math.ceil((draft.groupId ? group?.total || 0 : draft.kind === 'images' ? draft.images.length : draft.prompts.length) / REVIEW_PAGE_SIZE)), step: 1 }],
@@ -389,7 +391,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       if ((draft.groupId && !awaiting3D) || busy) throw new Error('Batch settings are locked while running.');
       if (field === 'manual_workers') change(draft => ({ ...draft, manualOverride: Boolean(value) }));
       else if (field === 'workers') change(draft => ({ ...draft, workers: Number(value) }));
-      else if (field === 'texture' || field === 'cadfit') change(draft => ({ ...draft, settings: { ...draft.settings, [field === 'texture' ? 'generate_texture' : 'cadfit']: Boolean(value) } }));
+      else if (field === 'texture' || (field === 'cadfit' && experimentalTools)) change(draft => ({ ...draft, settings: { ...draft.settings, [field === 'texture' ? 'generate_texture' : 'cadfit']: Boolean(value) } }));
       else if (field === 'mode') change(draft => ({ ...draft, mode: value as 'tandem' | 'parallel' }));
       else if (field === 'steps' || field === 'guidance' || field === 'octree_res') change(draft => ({ ...draft, settings: { ...draft.settings, [field]: Number(value) } }));
     },

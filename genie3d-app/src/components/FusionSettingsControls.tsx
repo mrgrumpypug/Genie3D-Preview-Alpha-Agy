@@ -4,6 +4,7 @@ import type { useGenerationSettings } from './useGenerationSettings';
 import { useMaterialCapabilities } from './useMaterialCapabilities';
 import { SemanticMaterialsToggle } from './SemanticMaterialsToggle';
 import { SurfaceFinishToggle } from '../features/surfaces/SurfaceFinishToggle';
+import { useDevStore } from '../store/useDevStore';
 
 export type PhotoInferenceSettings = { steps: number; guidance: number };
 export function FusionSettingsControls({ settings, photos, applyToAll, setApplyToAll, overrides, setOverride, legacy, fusion25, setFusion25 }: {
@@ -15,6 +16,7 @@ export function FusionSettingsControls({ settings, photos, applyToAll, setApplyT
   legacy: boolean; fusion25: boolean; setFusion25: (value: boolean) => void;
 }) {
   const { capabilities, failed } = useMaterialCapabilities();
+  const experimentalTools = useDevStore(state => state.experimentalTools);
   return <>
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
       <strong style={{ fontSize: 14 }}>Genie Fusion Settings</strong>
@@ -44,9 +46,9 @@ export function FusionSettingsControls({ settings, photos, applyToAll, setApplyT
       <summary style={{ cursor: 'pointer', fontSize: 12, padding: '8px 0' }}>Pipeline options</summary>
       <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.5, marginBottom: 12 }}>Depth Anything 3 estimates cameras and depth from all photos, then Fusion combines compatible surfaces.</div>
       {legacy && <label style={{ display: 'flex', gap: 8, fontSize: 12, marginBottom: 12 }}><input type="checkbox" checked={fusion25} onChange={event => setFusion25(event.target.checked)} />Fusion 2.5 surface transfer</label>}
-      <PipelineToggle label="CADFit" description="Fit geometric structure before texturing · up to 10 min" checked={settings.cadfit} onChange={() => settings.setCadfit(value => !value)} />
+      {experimentalTools && <><PipelineToggle label="CADFit" description="Fit geometric structure before texturing · up to 10 min" checked={settings.cadfit} onChange={() => settings.setCadfit(value => !value)} />
       <SurfaceFinishToggle checked={settings.surfaceFinish} onChange={settings.setSurfaceFinish}
-        options={settings.surfaceOptions} onOptions={settings.setSurfaceOptions} />
+        options={settings.surfaceOptions} onOptions={settings.setSurfaceOptions} /></>}
       <PipelineToggle label="Photo textures" description="Project photo colour onto the reconstructed surface" checked={settings.generateTexture} onChange={() => settings.setGenerateTex(value => !value)} />
       <SemanticMaterialsToggle checked={settings.semanticMaterials} onChange={() => settings.setSemanticMaterials(value => !value)}
         capability={capabilities?.semantic_materials} failed={failed} />

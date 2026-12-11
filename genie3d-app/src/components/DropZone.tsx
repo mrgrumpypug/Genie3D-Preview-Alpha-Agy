@@ -650,12 +650,12 @@ export const DropZone: React.FC<DropZoneProps> = ({
           setSelectedImageIndices([]);
         } else if (useProjectStore.getState().saveError) throw new Error(useProjectStore.getState().saveError!);
       } else if (route === 'multiview') {
-        const accepted = await onMultipleImages(stagedFiles, multiViewModelId);
+        const accepted = await onMultipleImages(stagedFiles, legacyGeneration ? multiViewModelId : 'da3-base');
         if (accepted === false && useProjectStore.getState().saveError) throw new Error(useProjectStore.getState().saveError!);
       }
     } catch (error) { setIntakeError(`Could not retain images: ${String(error)}. Try Continue again.`); }
     finally { continuePendingRef.current = false; setPendingIntake(count => Math.max(0, count - 1)); }
-  }, [handleProcessFile, onMultipleImages, stagedFiles, pendingIntake, multiViewModelId, batchSelected, cookieCutterSelected, photogrammetrySelected, needsToolChoice, onOpenCookieCutter, onOpenBatch, setStagedFiles]);
+  }, [handleProcessFile, onMultipleImages, stagedFiles, pendingIntake, multiViewModelId, legacyGeneration, batchSelected, cookieCutterSelected, photogrammetrySelected, needsToolChoice, onOpenCookieCutter, onOpenBatch, setStagedFiles]);
 
   const onDrop = useCallback(
     (accepted: File[]) => {

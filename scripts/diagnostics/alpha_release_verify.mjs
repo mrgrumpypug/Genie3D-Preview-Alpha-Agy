@@ -15,7 +15,7 @@ const requiredBytes = modelLock.filter(model => model.default)
   .flatMap(model => model.files).reduce((total, file) => total + file.size, 0);
 process.env.VITE_GENIE_AUTO_SETUP = '1';
 
-const fixture = `import React from 'react';
+const fixture = `import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DropZone } from './components/DropZone';
 import { SetupWizard } from './components/SetupWizard';
@@ -26,8 +26,14 @@ import './styles/globals.css';
 
 function Preview() {
   const experimental = useDevStore(state => state.experimentalTools);
+  const [photoMode, setPhotoMode] = useState(false);
   return <main style={{maxWidth: 750, margin: '100px auto', padding: '0 20px'}}>
-    <DropZone onImageDropped={() => {}} onMultipleImages={() => {}}
+    <DropZone onImageDropped={() => {}} onMultipleImages={(files, model) => {
+      window.reviewedPhotos = { count: files.length, model };
+      return true;
+    }}
+      photogrammetrySelected={photoMode}
+      onSelectPhotogrammetry={() => setPhotoMode(true)} onClearPhotogrammetry={() => setPhotoMode(false)}
       onOpenCookieCutter={experimental ? () => {} : undefined} onSelectCookieCutter={experimental ? () => {} : undefined} />
     <SetupWizard />
     <SaveExportHub />
@@ -60,6 +66,7 @@ try {
   await server.listen();
   browser = await chromium.launch({ channel: 'msedge' });
   const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });
+  await page.addInitScript(() => localStorage.setItem('genie3d:multiview_model', 'vggt-omega'));
   page.on('pageerror', error => report.errors.push(error.message));
   let phase = 'required';
   let starts = 0;
@@ -127,6 +134,21 @@ try {
   await toolsButton.click();
   await toolMenu.getByText('Cookie cutter', { exact: true }).waitFor();
   report.checks.push('Cookie Cutter and printer require the developer setting while photo and slicer routes stay available.');
+  await toolsButton.click();
+  await page.locator('textarea').first().fill('');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==', 'base64');
+  await page.getByRole('button', { name: 'Add images', exact: true }).click();
+  const chooserEvent = page.waitForEvent('filechooser');
+  await page.getByText('Pick multiple images', { exact: true }).click();
+  await (await chooserEvent).setFiles([
+    { name: 'front.png', mimeType: 'image/png', buffer: png },
+    { name: 'back.png', mimeType: 'image/png', buffer: png },
+  ]);
+  await page.getByRole('menu', { name: 'Tools' }).getByText('Advanced photogrammetry', { exact: true }).click();
+  await page.getByRole('button', { name: 'Continue to Advanced photogrammetry', exact: true }).click();
+  await page.waitForFunction(() => window.reviewedPhotos);
+  assert.deepEqual(await page.evaluate(() => window.reviewedPhotos), { count: 2, model: 'da3-base' });
+  report.checks.push('Previously saved VGGT-Omega preferences route ordinary multi-photo intake through Genie Fusion.');
   assert.deepEqual(report.errors, []);
 } finally {
   writeFileSync(join(output, 'report.json'), JSON.stringify(report, null, 2));
