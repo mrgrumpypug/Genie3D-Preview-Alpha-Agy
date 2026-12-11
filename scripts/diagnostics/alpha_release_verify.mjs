@@ -136,13 +136,14 @@ try {
   report.checks.push('Cookie Cutter and printer require the developer setting while photo and slicer routes stay available.');
   await toolsButton.click();
   await page.locator('textarea').first().fill('');
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==', 'base64');
+  const front = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNQD+/6j4wZSBcAADmIIHFUQ6L6AAAAAElFTkSuQmCC', 'base64');
+  const back = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGPod1H5j4wZSBcAACHAH2FE+h1MAAAAAElFTkSuQmCC', 'base64');
   await page.getByRole('button', { name: 'Add images', exact: true }).click();
   const chooserEvent = page.waitForEvent('filechooser');
   await page.getByText('Pick multiple images', { exact: true }).click();
   await (await chooserEvent).setFiles([
-    { name: 'front.png', mimeType: 'image/png', buffer: png },
-    { name: 'back.png', mimeType: 'image/png', buffer: png },
+    { name: 'front.png', mimeType: 'image/png', buffer: front },
+    { name: 'back.png', mimeType: 'image/png', buffer: back },
   ]);
   await page.getByRole('menu', { name: 'Tools' }).getByText('Advanced photogrammetry', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue to Advanced photogrammetry', exact: true }).click();

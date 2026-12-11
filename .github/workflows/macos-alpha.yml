@@ -38,14 +38,14 @@ jobs:
           result="$(find "$out/dmg" -maxdepth 1 -name '*.dmg' -print -quit)"
           test -f "$result"
           hdiutil verify "$result"
-          shasum -a 256 "$result" > "$out/dmg/SHA256SUMS.txt"
+          (cd "$out/dmg" && shasum -a 256 "$(basename "$result")") > "$out/dmg/SHA256SUMS.txt"
           volume="$(mktemp -d)"
           trap 'hdiutil detach "$volume" -quiet || true; rmdir "$volume" || true' EXIT
           hdiutil attach "$result" -nobrowse -readonly -mountpoint "$volume" -quiet
           app="$(find "$volume" -maxdepth 1 -type d -name '*.app' -print -quit)"
           test -f "$app/Contents/Info.plist"
           executable="$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/$executable"
+          lipo "$app/Contents/MacOS/$executable" -verify_arch arm64
           codesign --verify --deep --strict "$app"
           python3 -c 'import subprocess, sys; subprocess.run([sys.argv[1], "--verify-remote-window"], timeout=45, check=True)' "$app/Contents/MacOS/$executable"
       - uses: actions/upload-artifact@v4
