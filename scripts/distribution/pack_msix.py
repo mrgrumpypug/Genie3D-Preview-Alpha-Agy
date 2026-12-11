@@ -99,12 +99,15 @@ def main() -> None:
         if args.certificate_thumbprint:
             signtool = sdk_tool("signtool")
             sign = [signtool, "sign", "/fd", "SHA256", "/sha1", args.certificate_thumbprint]
+            verify_signature = [signtool, "verify", "/pa"]
             if args.timestamp_url:
                 sign += ["/tr", args.timestamp_url, "/td", "SHA256"]
+                verify_signature.append("/tw")
             subprocess.run([*sign, package], check=True)
-            subprocess.run([signtool, "verify", "/pa", package], check=True)
+            subprocess.run([*verify_signature, package], check=True)
         with zipfile.ZipFile(package) as archive:
-            missing = EXPECTED - set(archive.namelist())
+            expected = EXPECTED | {"AppxSignature.p7x"} if args.certificate_thumbprint else EXPECTED
+            missing = expected - set(archive.namelist())
             if missing:
                 raise ValueError(f"Package is missing required files: {sorted(missing)}")
         package.rename(output)

@@ -2596,3 +2596,8 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 
 - Private workflow run 48838731053 installed under disposable runner trust, activated both versions across upgrade, confirmed each used its own bundled Python and locked model manifest, then uninstalled. The temporary certificate stayed inside the runner.
 - The production screenshot shows the retained Inter wordmark and glass action with a synthetic photo. Twenty-nine focused remote protocol checks passed. Next are a public publisher certificate, retail Windows GPU acceptance, and the Apple signing and paired-device checks.
+
+## 2026-12-12 — Codex — Certum enrollment and signing handoff
+
+- Certum's cart contains the selected one-year cloud certificate. Checkout requires the owner to sign in, review billing, pay, and verify identity directly with Certum after purchase.
+- Staged the vendor-signed installer for the signing workstation and verified the timestamp service and sealed MSIX inputs. The packer checks a requested timestamp and signed-package entry before promoting its output. Four test-double cases passed. Next action is to select the issued certificate in SimplySign and sign using its exact Windows publisher subject.
