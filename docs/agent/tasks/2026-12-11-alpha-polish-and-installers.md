@@ -12,8 +12,10 @@
 
 ## Brand and Windows publisher follow-up
 
-Filip flagged the wordmark in the screenshots and requested a Windows certificate path. The original composer uses Inter 800 at 48 px with −2 px tracking. The independent screenshots disabled the original font network request, causing a system-font fallback. Scope is to bundle the original Inter font, confirm its rendering on both releases, replace the screenshots, and document the public-trust certificate enrollment paths. The original checkout stays the typography reference. Next action is to compare the actual fonts and rebuild both test packages.
+Filip flagged the wordmark in the screenshots and requested a Windows certificate path. The original composer uses Inter 800 at 48 px with −2 px tracking. The independent screenshots disabled the original font network request, causing a system-font fallback. The release wordmark source matches the original markup exactly. The unchanged Inter v21 assets now ship locally. Chromium verified rendered Inter with both external font CDNs blocked. The rebuilt Windows MSIX is 48,398,226 bytes and the Apple Silicon DMG is 4,256,115 bytes. Apple Silicon run `48824385619` verified local Inter in the native WebView.
 
 ## Windows package lifecycle qualification
 
 The corrected screenshots and native artifacts are verified. No public Windows certificate was configured. Use an ephemeral GitHub-hosted Windows runner to build the private alpha, install two versions under a test-only identity, activate each through Windows, verify the bundled Python child and required-model manifest, then uninstall. The temporary certificate stays inside the runner. Publish only test results to the private repository. Signing for distribution and an NVIDIA-capable clean-device acceptance run remain separate.
+
+The certificate enrollment routes are in the release notes. The local packer can apply an issuer-supplied RFC 3161 SHA-256 timestamp in the same SignTool invocation as certificate signing. The command sequence and missing-certificate validation passed with a disposable test double. A real publisher's timestamped signature still requires verified credentials.

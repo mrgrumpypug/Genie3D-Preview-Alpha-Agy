@@ -68,7 +68,10 @@ def main() -> None:
     parser.add_argument("--publisher", default="CN=Genie 3D Preview")
     parser.add_argument("--version", default="0.1.0.0")
     parser.add_argument("--certificate-thumbprint", help="Trusted code-signing certificate in CurrentUser/My")
+    parser.add_argument("--timestamp-url", help="Issuer's RFC 3161 timestamp service for certificate signing")
     args = parser.parse_args()
+    if args.timestamp_url and not args.certificate_thumbprint:
+        parser.error("--timestamp-url requires --certificate-thumbprint")
 
     stage = args.stage.resolve(strict=True)
     executable = args.executable.resolve(strict=True)
@@ -95,7 +98,10 @@ def main() -> None:
             raise RuntimeError(f"MakeAppx failed:\n{result.stdout[-4000:]}\n{result.stderr[-2000:]}")
         if args.certificate_thumbprint:
             signtool = sdk_tool("signtool")
-            subprocess.run([signtool, "sign", "/fd", "SHA256", "/sha1", args.certificate_thumbprint, package], check=True)
+            sign = [signtool, "sign", "/fd", "SHA256", "/sha1", args.certificate_thumbprint]
+            if args.timestamp_url:
+                sign += ["/tr", args.timestamp_url, "/td", "SHA256"]
+            subprocess.run([*sign, package], check=True)
             subprocess.run([signtool, "verify", "/pa", package], check=True)
         with zipfile.ZipFile(package) as archive:
             missing = EXPECTED - set(archive.namelist())

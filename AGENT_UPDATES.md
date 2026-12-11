@@ -2586,3 +2586,8 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 
 - Verified the 48,398,226-byte Windows MSIX has the expected x64 executable and embedded Inter assets. Apple Silicon run 48824385619 verified Inter inside the mounted native app and produced a matching 4,256,115-byte DMG.
 - Added a manual Windows MSIX install, upgrade, and uninstall check on an ephemeral GitHub runner. The runner's private test key and package stay inside the runner. Next action is to inspect the lifecycle run for Windows AppX acceptance and bootstrap evidence.
+
+## 2026-12-11 — Codex — Windows timestamp support
+
+- The packer accepts an RFC 3161 timestamp URL for a Windows certificate. A test double verified that SignTool receives the timestamp options before signature verification and the package is hashed after signing.
+- Captured the production frontend with a staged synthetic photo and the original wordmark. The Windows lifecycle workflow is building the native candidate after sealing its payload.
