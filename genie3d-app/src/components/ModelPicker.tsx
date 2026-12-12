@@ -132,11 +132,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
 
   const visibleModels = models.filter(m => {
     if (intakeMode === 'cutter') return Boolean(m.manifest.capabilities.text_to_image);
-    const isMulti = isMultiReconstruction(m);
-    if (intakeMode === 'multi') {
-      return isMulti;
-    }
-    return !isMulti;
+    if (intakeMode === 'multi') return false;
+    return !isMultiReconstruction(m);
   });
 
   const activeModel = visibleModels.find(m => m.id === selectedModelId) || visibleModels[0];
@@ -150,14 +147,17 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
 
   useEffect(() => {
     onAvailableModels?.(legacyGeneration || intakeMode === 'cutter' ? models.filter(model => {
+      if (intakeMode === 'multi') return false;
       const multi = Boolean(model.manifest.capabilities.arbitrary_multiview_reconstruction || model.manifest.capabilities.unordered_photos_to_mesh);
-      return model.is_installed && model.status !== 'Unsupported' && (intakeMode === 'cutter' ? model.manifest.capabilities.text_to_image : intakeMode === 'multi' ? multi : !multi);
+      return model.is_installed && model.status !== 'Unsupported' && (intakeMode === 'cutter' ? model.manifest.capabilities.text_to_image : !multi);
     }).map(model => ({ id: model.id, label: model.name })) : []);
   }, [models, legacyGeneration, intakeMode, onAvailableModels]);
 
+  if (intakeMode === 'multi') return null;
+
   if (!legacyGeneration && intakeMode !== 'cutter') return <span role="status" style={{ fontSize: 12, color: 'var(--text-muted)' }}
-    title={intakeMode === 'multi' ? 'Multiple photos · one GLB generated automatically' : 'Single-image 3D generation'}>
-    {intakeMode === 'multi' ? 'Fusion 2.5 · Multiple images' : 'Hunyuan3D 2.1 · Single image'}
+    title="Single-image 3D generation">
+    Hunyuan3D 2.1 · Single image
   </span>;
 
   return (

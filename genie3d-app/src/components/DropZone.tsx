@@ -739,19 +739,18 @@ export const DropZone: React.FC<DropZoneProps> = ({
   useCompanionWorkspace({
     screen: 'drop', priority: 10,
     authority: stagedFiles,
-    view: { project: workspaceProject, mode: cookieCutterSelected ? 'Cookie cutter' : batchSelected ? 'Batch processing' : photogrammetrySelected ? 'Advanced photogrammetry' : stagedFiles.length ? 'Image to 3D' : 'Text to 3D', stage: 'Input', prompt: photogrammetrySelected ? '' : prompt,
+    view: { project: workspaceProject, mode: cookieCutterSelected ? 'Cookie cutter' : batchSelected ? 'Batch processing' : stagedFiles.length ? 'Image to 3D' : 'Text to 3D', stage: 'Input', prompt: photogrammetrySelected ? '' : prompt,
       inputs: stagedFiles.slice(0, 48).map((file, order) => ({ id: companionWorkspace.fileId(file), name: file.name, order, selected: true, role: 'staged' as const,
         preview: companionWorkspace.preview(companionWorkspace.fileId(file), file) })),
       fields: [{ id: 'model', label: 'Model', readOnly: (!legacyGeneration && !cookieCutterSelected) || companionModels.length === 0 || (cookieCutterSelected && stagedFiles.length > 0),
-        value: cookieCutterSelected ? stagedFiles.length ? 'Image outline' : selectedModelId : legacyGeneration ? (photogrammetrySelected ? multiViewModelId : selectedModelId) : photogrammetrySelected ? 'Fusion 2.5 · Advanced photogrammetry' : 'Hunyuan3D 2.1 · Single image',
+        value: cookieCutterSelected ? stagedFiles.length ? 'Image outline' : selectedModelId : legacyGeneration ? selectedModelId : 'Hunyuan3D 2.1 · Single image',
         ...((legacyGeneration || cookieCutterSelected) && companionModels.length ? { options: companionModels } : {}) },
         ...(onSelectBatch && onClearBatch ? [{ id: 'batch_mode', label: 'Batch processing', value: batchSelected }] : []),
-        ...(onSelectPhotogrammetry && onClearPhotogrammetry ? [{ id: 'photogrammetry_mode', label: 'Advanced photogrammetry', value: photogrammetrySelected }] : []),
         ...(onSelectCookieCutter && onClearCookieCutter ? [{ id: 'cookie_cutter_mode', label: 'Cookie cutter', value: cookieCutterSelected }] : []),
         ...(!stagedFiles.length && !cookieCutterSelected && !photogrammetrySelected ? [{ id: 'view_mode', label: 'View', value: viewMode, options: VIEW_OPTIONS.map(option => ({ id: option.id, label: option.label })) }] : [])],
       actions: [{ id: 'continue', label: cookieCutterSelected ? 'Create cookie cutter' : batchSelected ? 'Review batch' : stagedFiles.length ? 'Review input' : 'Generate image proposals',
-        enabled: !isGeneratingConcept && !pendingIntake && !needsToolChoice && (photogrammetrySelected ? stagedFiles.length >= 2 && stagedFiles.length <= MAX_IMAGES : stagedFiles.length > 0 || Boolean(prompt.trim())),
-        reason: pendingIntake ? 'Wait for input preparation.' : needsToolChoice ? 'Choose Batch processing or Advanced photogrammetry.' : photogrammetrySelected ? `Add 2–${MAX_IMAGES} photos of the same object.` : 'Add an image or enter a prompt.' },
+        enabled: !isGeneratingConcept && !pendingIntake && !needsToolChoice && (stagedFiles.length > 0 || Boolean(prompt.trim())),
+        reason: pendingIntake ? 'Wait for input preparation.' : needsToolChoice ? 'Choose Batch processing.' : 'Add an image or enter a prompt.' },
         ...stagedFiles.slice(0, 48).map(file => ({ id: `remove:${companionWorkspace.fileId(file)}`, label: 'Remove', enabled: !isGeneratingConcept && !pendingIntake }))],
       notice: stagedFiles.length > 48 ? 'Showing the first 48 staged inputs. Review the full collection on desktop.' : intakeError || (batchSelected ? 'Batch images are individual jobs.' : '') },
     edit: (field, value) => {
@@ -1224,28 +1223,26 @@ export const DropZone: React.FC<DropZoneProps> = ({
               const isToolPill = action === 'plug' && Boolean(selectedTool);
               const selectedToolLabel = cookieCutterSelected ? 'Cookie cutter' : photogrammetrySelected ? 'Advanced photogrammetry' : 'Batch processing';
               const label = action === 'add' ? 'Add images' : isBatchPromptChoice ? 'Batch prompt options' : 'Tools';
-              const options: { label: string; description?: string; promptMode?: 'randomized' | 'custom'; multiple?: boolean; folder?: boolean; phone?: boolean; editor?: boolean; batch?: boolean; cutter?: boolean; photo?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = isBatchPromptChoice
+              const options: { label: string; description?: string; badge?: string; promptMode?: 'randomized' | 'custom'; multiple?: boolean; folder?: boolean; phone?: boolean; editor?: boolean; batch?: boolean; cutter?: boolean; photo?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = isBatchPromptChoice
                 ? [
                     { label: 'Auto', description: 'Create a varied list from your idea', promptMode: 'randomized', icon: 'layers' },
                     { label: 'Manual', description: 'Write or edit every prompt yourself', promptMode: 'custom', icon: 'layers' },
                   ]
                 : action === 'add'
                 ? [
-                    { label: 'Pick an image', multiple: false, icon: 'image' },
+                    { label: 'Select images', multiple: !cookieCutterSelected, icon: 'images' as const },
                     ...(!cookieCutterSelected ? [
-                      { label: 'Pick multiple images', multiple: true, icon: 'images' as const },
-                      { label: 'Choose a folder', folder: true, icon: 'images' as const },
+                      { label: 'Choose a folder', folder: true, icon: 'folder' as const },
                     ] : []),
                     ...(cookieCutterSelected && onOpenCookieCutter ? [{ label: 'Open editor', editor: true, icon: 'cutter' as const }] : []),
                     { label: 'Send from phone', phone: true, icon: 'phone' },
                   ]
                 : [
                     { label: 'Batch processing', description: needsToolChoice ? 'Separate models from independent images' : undefined, batch: true, icon: 'batch' },
-                    { label: 'Advanced photogrammetry', description: needsToolChoice ? `One object from multiple angles · up to ${MAX_IMAGES} photos` : undefined, photo: true, icon: 'images' },
-                    ...(onOpenCookieCutter && !needsToolChoice ? [{ label: 'Cookie cutter', cutter: true, icon: 'cutter' as const }] : []),
+                    ...(onOpenCookieCutter && !needsToolChoice ? [{ label: 'Cookie cutter', badge: 'Experimental', cutter: true, icon: 'cutter' as const }] : []),
                   ];
               return (
-                <div key={action} style={{
+                <div key={action} className={isToolPill ? 'liquid-glass-pill' : undefined} style={{
                   position: 'relative',
                   display: 'flex',
                   alignItems: 'center',
@@ -1253,8 +1250,6 @@ export const DropZone: React.FC<DropZoneProps> = ({
                   minWidth: 0,
                   maxWidth: isToolPill ? 'calc(100% - 40px)' : undefined,
                   borderRadius: 999,
-                  background: isToolPill ? 'rgba(59, 130, 246, 0.12)' : undefined,
-                  boxShadow: isToolPill ? 'inset 0 0 0 1px rgba(96, 165, 250, 0.35)' : undefined,
                 }}>
                   {isOpen && (
                     <div
@@ -1358,7 +1353,31 @@ export const DropZone: React.FC<DropZoneProps> = ({
                             } else if (option.editor) {
                               onOpenCookieCutter?.();
                             } else if (option.folder) {
-                              folderInputRef.current?.click();
+                              if (isTauri()) {
+                                void (async () => {
+                                  try {
+                                    const picked = await invoke<{
+                                      folderPath: string;
+                                      files: Array<{ name: string; path: string; mimeType: string; bytesBase64: string }>;
+                                    } | null>('pick_folder_images');
+                                    if (!picked || !picked.files?.length) return;
+                                    const files = picked.files.map(item => {
+                                      const binary = atob(item.bytesBase64);
+                                      const bytes = new Uint8Array(binary.length);
+                                      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+                                      return new File([bytes], item.name, { type: item.mimeType || 'image/png' });
+                                    });
+                                    if (files.length > 0) {
+                                      if (!selectedTool) setUnassignedFolder(true);
+                                      void stageImages(files);
+                                    }
+                                  } catch (error) {
+                                    setIntakeError(`Could not open folder: ${String(error)}`);
+                                  }
+                                })();
+                              } else {
+                                folderInputRef.current?.click();
+                              }
                             } else if (fileInputRef.current) {
                               fileInputRef.current.multiple = Boolean(option.multiple);
                               fileInputRef.current.click();
@@ -1369,7 +1388,25 @@ export const DropZone: React.FC<DropZoneProps> = ({
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                               {option.promptMode === 'randomized' ? <><path d="m17 3 4 4-4 4M3 17h3c5 0 7-10 12-10h3M17 13l4 4-4 4M3 7h3c1.5 0 2.8.9 4 2.3M14 14.7c1.2 1.4 2.5 2.3 4 2.3h3" /></> : <><path d="m14 5 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z" /><path d="M12 20h8" /></>}
                             </svg> : <ConnectionIcon variant={option.icon} />}</span>
-                          <span className="omnibox-tool-option-text"><span>{option.label}</span>{option.description && <small>{option.description}</small>}</span>
+                          <span className="omnibox-tool-option-text">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <span>{option.label}</span>
+                              {option.badge && (
+                                <span style={{
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  letterSpacing: '0.02em',
+                                  padding: '2px 7px',
+                                  borderRadius: 9999,
+                                  background: 'rgba(167, 139, 250, 0.16)',
+                                  border: '1px solid rgba(167, 139, 250, 0.35)',
+                                  color: '#C4B5FD',
+                                  lineHeight: 1.3,
+                                }}>{option.badge}</span>
+                              )}
+                            </span>
+                            {option.description && <small>{option.description}</small>}
+                          </span>
                           {optionSelected && <span aria-hidden="true" style={{ marginLeft: 'auto', paddingLeft: 16, color: '#93C5FD' }}>✓</span>}
                         </button>
                       );})}
@@ -1392,7 +1429,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                       setActiveActionMenu(action);
                       requestAnimationFrame(() => addMenuRef.current?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled)')?.focus());
                     }}
-                    data-tooltip={isToolPill ? selectedToolLabel : action === 'add' ? 'Choose image' : 'Tools'}
+                    data-tooltip={isToolPill ? selectedToolLabel : action === 'add' ? 'Select images' : 'Tools'}
                     data-tooltip-align="left"
                     style={{
                       position: 'relative',
@@ -1447,6 +1484,20 @@ export const DropZone: React.FC<DropZoneProps> = ({
                       </svg>
                     )}
                     {isToolPill && <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{selectedToolLabel}</span>}
+                    {isToolPill && cookieCutterSelected && (
+                      <span style={{
+                        fontSize: 10,
+                        fontWeight: 600,
+                        letterSpacing: '0.02em',
+                        padding: '1px 6px',
+                        borderRadius: 9999,
+                        background: 'rgba(167, 139, 250, 0.18)',
+                        border: '1px solid rgba(167, 139, 250, 0.36)',
+                        color: '#C4B5FD',
+                        lineHeight: 1.35,
+                        flexShrink: 0,
+                      }}>Experimental</span>
+                    )}
                   </button>
                   {isToolPill && (
                     <button
@@ -1487,9 +1538,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative', zIndex: 60, marginLeft: 'auto' }}>
             {(!cookieCutterSelected || !hasImageIntake) && <ModelPicker
               onAvailableModels={updateCompanionModels}
-              intakeMode={cookieCutterSelected ? 'cutter' : photogrammetrySelected ? 'multi' : 'single'}
-              selectedModelId={photogrammetrySelected ? multiViewModelId : selectedModelId}
-              onSelectModel={photogrammetrySelected ? handleSelectMultiViewModel : handleSelectModel}
+              intakeMode={cookieCutterSelected ? 'cutter' : 'single'}
+              selectedModelId={selectedModelId}
+              onSelectModel={handleSelectModel}
               viewMode={viewMode}
               onSelectViewMode={handleSelectViewMode}
               disabled={isGeneratingConcept}
@@ -1500,7 +1551,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
               type="button"
               className="glass-action"
               onClick={hasImageIntake ? handleContinueImages : handleSubmitPrompt}
-              aria-label={needsToolChoice ? 'Choose a tool to continue' : photogrammetrySelected ? 'Continue to Advanced photogrammetry' : cookieCutterSelected ? hasImageIntake ? 'Create cookie cutter from image' : 'Generate cookie cutter from prompt' : batchSelected ? hasImageIntake ? 'Proceed to batch review' : 'Choose batch prompt options' : hasImageIntake ? 'Review photos' : 'Generate reference image'}
+              aria-label={needsToolChoice ? 'Choose a tool to continue' : cookieCutterSelected ? hasImageIntake ? 'Create cookie cutter from image' : 'Generate cookie cutter from prompt' : batchSelected ? hasImageIntake ? 'Proceed to batch review' : 'Choose batch prompt options' : hasImageIntake ? 'Review photos' : 'Generate reference image'}
               aria-haspopup={batchSelected && !hasImageIntake ? 'menu' : undefined}
               aria-expanded={batchSelected && !hasImageIntake ? activeActionMenu === 'batch-prompt' : undefined}
               disabled={!hasAction || isGeneratingConcept || pendingIntake > 0 || (photogrammetrySelected && stagedFiles.length < 2)}
@@ -1520,7 +1571,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                   : stagedFiles.length === 1
                   ? "Continue with standard Hunyuan"
                   : stagedFiles.length > 1
-                  ? "Reconstruct from unordered photos"
+                  ? "Choose a tool for these images"
                   : hasText
                   ? "Generate concept (Enter)"
                   : "Enter prompt or upload image"

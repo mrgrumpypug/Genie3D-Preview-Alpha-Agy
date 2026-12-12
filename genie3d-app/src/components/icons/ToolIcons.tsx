@@ -379,3 +379,148 @@ export const XIcon: React.FC<ToolIconProps> = ({
     <line x1="6" y1="6" x2="18" y2="18" />
   </svg>
 );
+
+export const FolderIcon: React.FC<ToolIconProps> = ({
+  size = 20,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+  </svg>
+);
+
+export const FolderOpenIcon: React.FC<ToolIconProps> = ({
+  size = 20,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <path d="M3 18V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1" />
+    <path d="M3 18l2.2-6.6A2 2 0 0 1 7.1 10h12.6a1.5 1.5 0 0 1 1.4 2l-1.9 6a2 2 0 0 1-1.9 1.4H5a2 2 0 0 1-2-1.4Z" />
+  </svg>
+);
+
+export const SelectImagesIcon: React.FC<ToolIconProps> = ({
+  size = 20,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="3" y="4" width="15" height="15" rx="2" />
+    <circle cx="7.5" cy="8.5" r="1.2" />
+    <path d="m18 15-3.5-3.5L7 19" />
+    <path d="M19 3v5M16.5 5.5h5" />
+  </svg>
+);
+
+export const BatchGridIcon: React.FC<ToolIconProps> = ({
+  size = 20,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+    <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+    <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+  </svg>
+);
+
+export const AutoBatchIcon: React.FC<ToolIconProps> = ({
+  size = 20,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="4" y="7" width="12" height="13" rx="2" />
+    <path d="M8 7V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2" />
+    <path d="M10 11v4M8 13h4" />
+  </svg>
+);
+
+export const SheetIntakeIcon: React.FC<ToolIconProps> = ({
+  size = 20,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 9.5h18M9.5 9.5V20M15 9.5V20" />
+  </svg>
+);
+
+export const ProjectOpenIcon: React.FC<ToolIconProps> = ({
+  size = 16,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <path d="M14 4h6v6M20 4 10 14" />
+    <path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
+  </svg>
+);
+
+export const TransportPlayIcon: React.FC<ToolIconProps> = ({
+  size = 16,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <path d="M7 5.5 18 12 7 18.5Z" />
+  </svg>
+);
+
+export const TransportPauseIcon: React.FC<ToolIconProps> = ({
+  size = 16,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="6.5" y="5" width="3.5" height="14" rx="1" />
+    <rect x="14" y="5" width="3.5" height="14" rx="1" />
+  </svg>
+);
+
+export const TransportStopIcon: React.FC<ToolIconProps> = ({
+  size = 16,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+  </svg>
+);
+
+export const ReviewFilmstripIcon: React.FC<ToolIconProps> = ({
+  size = 20,
+  color = 'currentColor',
+  strokeWidth = 1.6,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="M7.5 5v14M16.5 5v14M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21" />
+  </svg>
+);

@@ -407,7 +407,6 @@ export default function App() {
   const explorerProject = useProjectStore(s => s.activeConceptId);
   const explorerMesh = useProjectStore(s => s.activeMeshId);
   const legacyGeneration = useDevStore(state => state.legacyGeneration);
-  const experimentalTools = useDevStore(state => state.experimentalTools);
   projectSessions.initialize({
     view: 'drop',
     selectedModelId: localStorage.getItem('genie3d:selected_model') || 'flux2-klein-4b',
@@ -434,7 +433,6 @@ export default function App() {
   const cutterProject = useProjectStore(s => s.cutterProject);
   const selectCookieCutter = useCallback(() => { setBatchSelected(false); setPhotogrammetrySelected(false); setCookieCutterSelected(true); }, []);
   const clearCookieCutter = useCallback(() => setCookieCutterSelected(false), []);
-  const selectPhotogrammetry = useCallback(() => { setBatchSelected(false); setCookieCutterSelected(false); setPhotogrammetrySelected(true); }, []);
   const clearPhotogrammetry = useCallback(() => setPhotogrammetrySelected(false), []);
   const batchSelected = activeSession.batch.selected;
   const activeBatchGroup = activeSession.batch.group;
@@ -2159,14 +2157,13 @@ export default function App() {
                 onSelectBatch={selectBatch}
                 onClearBatch={clearBatchSelection}
                 photogrammetrySelected={photogrammetrySelected}
-                onSelectPhotogrammetry={selectPhotogrammetry}
                 onClearPhotogrammetry={clearPhotogrammetry}
                 cookieCutterSelected={cookieCutterSelected}
                 initialCookieCutterFiles={cookieCutterStagedFiles}
                 onCookieCutterFilesChange={setCookieCutterStagedFiles}
-                onSelectCookieCutter={experimentalTools ? selectCookieCutter : undefined}
+                onSelectCookieCutter={selectCookieCutter}
                 onClearCookieCutter={clearCookieCutter}
-                onOpenCookieCutter={experimentalTools || cookieCutterSelected ? openCookieCutter : undefined}
+                onOpenCookieCutter={openCookieCutter}
                 onStagedFilesChange={files => setState(prev => {
                   if (prev.view !== 'drop') return prev;
                   if (prev.multiFiles === files) return prev;
