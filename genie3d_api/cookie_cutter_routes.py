@@ -39,13 +39,18 @@ async def drawing_request(image, threshold, minimum_length, ai, description=""):
         raise HTTPException(409, str(error)) from error
 
 
-@router.post("/lineart")
-async def prepare_lineart(image: UploadFile = File(...), threshold: int = Form(160), minimum_length: int = Form(8), description: str = Form("", max_length=2000)):
+def _validate_drawing_params(threshold: int, minimum_length: int) -> None:
     if not 40 <= threshold <= 220 or not 3 <= minimum_length <= 40:
         raise HTTPException(400, "Invalid drawing threshold or minimum detail length.")
+
+
+@router.post("/lineart")
+async def prepare_lineart(image: UploadFile = File(...), threshold: int = Form(160), minimum_length: int = Form(8), description: str = Form("", max_length=2000)):
+    _validate_drawing_params(threshold, minimum_length)
     return await drawing_request(image, threshold, minimum_length, True, description)
 
 
 @router.post("/trace")
 async def trace_lineart(image: UploadFile = File(...), threshold: int = Form(160), minimum_length: int = Form(8)):
+    _validate_drawing_params(threshold, minimum_length)
     return await drawing_request(image, threshold, minimum_length, False)

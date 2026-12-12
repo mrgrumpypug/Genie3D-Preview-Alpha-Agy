@@ -24,6 +24,7 @@ import { useProjectExplorer, useProjectNavigationGuard } from '../../store/usePr
 import { ProjectExplorerToggle } from '../../components/ProjectExplorer';
 import type { CutterProject } from './project';
 import { adjustmentSummary } from './printFit';
+import { commitNumericDraft, parseLiveNumericDraft, resolveSimplificationSource } from './numericInput';
 import './cookieCutter.css';
 
 function initialDraft(): { design: CutterDesign; warning: string } {
@@ -33,6 +34,45 @@ function initialDraft(): { design: CutterDesign; warning: string } {
 }
 const LABELS: Record<keyof CutterSettings, string> = { size: 'Cookie size', height: 'Cutter height', wall: 'Wall thickness', edge: 'Cutting edge', rim: 'Grip width' };
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function NumericDraftInput({ ariaLabel, min, max, step, value, disabled, onCheckpoint, onChangeValue }: {
+  ariaLabel: string; min: number; max: number; step: number; value: number; disabled?: boolean;
+  onCheckpoint?: () => void; onChangeValue: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return <input
+    aria-label={ariaLabel}
+    type="number"
+    min={min}
+    max={max}
+    step={step}
+    value={draft !== null ? draft : (Number.isFinite(value) ? String(value) : '')}
+    disabled={disabled}
+    onPointerDown={() => onCheckpoint?.()}
+    onFocus={() => { onCheckpoint?.(); setDraft(Number.isFinite(value) ? String(value) : ''); }}
+    onChange={event => {
+      const nextRaw = event.target.value;
+      setDraft(nextRaw);
+      const live = parseLiveNumericDraft(nextRaw, min, max);
+      if (live !== null) onChangeValue(live);
+    }}
+    onBlur={() => {
+      if (draft === null) return;
+      onChangeValue(commitNumericDraft(draft, value, min, max));
+      setDraft(null);
+    }}
+    onKeyDown={event => {
+      if (event.key === 'Enter' && draft !== null) {
+        onChangeValue(commitNumericDraft(draft, value, min, max));
+        setDraft(null);
+        event.currentTarget.blur();
+      } else if (event.key === 'Escape') {
+        setDraft(null);
+        event.currentTarget.blur();
+      }
+    }}
+  />;
+}
 export interface CutterWorkspaceNavigation {
   preview: boolean;
   details: boolean;
@@ -113,6 +153,7 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
   const replaceDetails = (paths: DetailPath[]) => updateDetails({ paths }, false);
   const prompt = projectInitial?.prompt || (initialInput?.kind === 'prompt' ? initialInput.prompt : '');
   const preparedInput = !!initialInput || !!projectInitial?.images.original;
+  const simplificationSource = resolveSimplificationSource(raw, design.points);
   useLayoutEffect(() => {
     if (!projectManaged || useProjectStore.getState().documentSessionId !== session) return;
     const project: CutterProject = { schema_version: 1, design, sourceName, prompt,
@@ -149,10 +190,10 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
     return () => { dispose(); document.removeEventListener('keydown', keys, true); previous?.focus(); };
   }, [projectManaged, active]);
   useEffect(() => {
-    if (!image || preparedInput) return;
+    if (!image) return;
     const url = URL.createObjectURL(image.blob); if (sourcePreview.current) sourcePreview.current.src = url;
     return () => URL.revokeObjectURL(url);
-  }, [image, preparedInput]);
+  }, [image]);
   useEffect(() => {
     if (validation) return;
     const timer = setTimeout(() => {
@@ -256,7 +297,7 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
       const prepared = await prepareCutterDrawing(source.blob, ai, active.signal, detailThreshold, minimumLength, prompt);
       if (!alive.current || request.current !== id || active.signal.aborted) return;
       checkpoint(); setDesign(current => ({ ...current, points: prepared.points, curvature: DEFAULT_CURVATURE, cornerPoints: prepared.corners, details: { ...DEFAULT_DETAILS, ...current.details, mode: 'combined', paths: prepared.paths } }));
-      setImage(prepared.image); setDrawingImage(prepared.image); setRaw(null); setEditDetails(true); setPreview(false);
+      setImage(prepared.image); setDrawingImage(prepared.image); setRaw(prepared.points.length >= 3 ? prepared.points : null); setEditDetails(true); setPreview(false);
       setNotice(`${prepared.paths.length} clean impression strokes${prepared.direct ? ' traced directly from your image' : ''}. Check the 3D preview.${prepared.discarded ? ` Omitted ${prepared.discarded} excess strokes.` : ''}`);
     } catch (e) { if (alive.current && request.current === id && !active.signal.aborted) setError(message(e)); }
     finally { if (alive.current && request.current === id) setBusy(''); }
@@ -266,7 +307,7 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
     try {
       if (file.size > 100_000) throw new Error('This cutter design is too large.');
       const next = parseDesign(await file.text()); if (!alive.current || request.current !== id) return;
-      setDesign(next); changeHistory({ type: 'clear' }); setRaw(null); setImage(null); setOriginal(null); setDrawingImage(null); setSourceName(''); setNotice('Cutter design opened.'); setEditDetails(!!next.details?.paths.length); setPreview(false);
+      setDesign(next); changeHistory({ type: 'clear' }); setRaw(next.points.length >= 3 ? next.points : null); setImage(null); setOriginal(null); setDrawingImage(null); setSourceName(''); setNotice('Cutter design opened.'); setEditDetails(!!next.details?.paths.length); setPreview(false);
     } catch (e) { if (alive.current && request.current === id) setError(message(e)); }
     finally { if (alive.current && request.current === id) setBusy(''); }
   };
@@ -297,10 +338,10 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
     onPaste={event => { const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/')); if (files.length) { event.preventDefault(); if (files.length === 1) void loadImage(files[0]); else setError('Paste one image at a time.'); } }}>
     <nav className={`cutter-navbar${projectManaged ? ' project-workflow-toolbar' : ''}`} aria-label="Cookie cutter navigation" style={generationLayout.toolbar}>
       {projectManaged && <ProjectExplorerToggle />}
-      <div className="cutter-tabs" role="group" aria-label="Cutter view"><button className={`btn btn-ghost${!preview ? ' is-active' : ''}`} type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Outline</button><button className={`btn btn-ghost${preview ? ' is-active' : ''}`} type="button" aria-pressed={preview} disabled={!mesh} onClick={() => setPreview(true)}>3D preview</button></div>
-
+      <div className="cutter-tabs" role="group" aria-label="Cutter view"><button className={`btn btn-ghost liquid-glass-pill${!preview ? ' is-active' : ''}`} type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Outline</button><button className={`btn btn-ghost liquid-glass-pill${preview ? ' is-active' : ''}`} type="button" aria-pressed={preview} disabled={!mesh} onClick={() => setPreview(true)}>3D preview</button></div>
+      <span className="cutter-experimental-badge liquid-glass-pill">Experimental</span>
       {projectManaged && <span className="cutter-project-title" title={projectName}>{projectName}</span>}
-      <div className="cutter-save-button"><button type="button" disabled={!!busy || !!projectSaving} onClick={projectManaged ? () => void saveProject() : openSaveMenu} aria-label={projectManaged ? 'Save project' : 'Save cutter design'} title="Save (Ctrl+S)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>{projectManaged ? 'Save project' : 'Save design'}</span></button><button type="button" onClick={openSaveMenu} aria-label="Save & Export" aria-haspopup="dialog" aria-expanded={saveMenuOpen} title="Save & Export"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg></button></div>
+      <div className="cutter-save-button liquid-glass-btn-primary"><button type="button" disabled={!!busy || !!projectSaving} onClick={projectManaged ? () => void saveProject() : openSaveMenu} aria-label={projectManaged ? 'Save project' : 'Save cutter design'} title="Save (Ctrl+S)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>{projectManaged ? 'Save project' : 'Save design'}</span></button><button type="button" onClick={openSaveMenu} aria-label="Save & Export" aria-haspopup="dialog" aria-expanded={saveMenuOpen} title="Save & Export"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg></button></div>
     </nav>
     <input type="file" accept="image/png,image/jpeg,image/webp,image/bmp" ref={fileInput} hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void loadImage(file); }} />
     <input type="file" accept=".json,application/json" ref={designInput} hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void loadDesign(file); }} />
@@ -308,8 +349,8 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
       <main className="cutter-main">
         <div className="cutter-toolbar" role="toolbar" aria-label="Cookie cutter editing tools">
       <div className="cutter-history-controls">
-        <button type="button" className="btn-icon cutter-history-button" aria-label="Undo outline" data-tooltip="Undo" disabled={!history.length || !!busy} onClick={() => changeHistory({ type: 'undo' })}><span aria-hidden="true">←</span></button>
-        <button type="button" className="btn-icon cutter-history-button" aria-label="Redo outline" data-tooltip="Redo" disabled={!redoHistory.length || !!busy} onClick={() => changeHistory({ type: 'redo' })}><span aria-hidden="true">→</span></button>
+        <button type="button" className="btn-icon cutter-history-button liquid-glass-btn" aria-label="Undo outline" data-tooltip="Undo" disabled={!history.length || !!busy} onClick={() => changeHistory({ type: 'undo' })}><span aria-hidden="true">←</span></button>
+        <button type="button" className="btn-icon cutter-history-button liquid-glass-btn" aria-label="Redo outline" data-tooltip="Redo" disabled={!redoHistory.length || !!busy} onClick={() => changeHistory({ type: 'redo' })}><span aria-hidden="true">→</span></button>
         <span className="cutter-history-divider" aria-hidden="true" />
       </div>
           <div className="cutter-editor-tools" ref={setEditorToolbar} />
@@ -325,9 +366,9 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
         </div>
       </main>
       <aside className="cutter-settings" aria-label="Cookie cutter settings">
-        <section><h3>{preparedInput ? 'Image preparation' : 'Start with an image'}</h3>{!preparedInput && <div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => fileInput.current?.click()}>Choose image</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => designInput.current?.click()}>Open design</button></div>}
-          {initialInput?.kind === 'prompt' && <><p className="cutter-help">From prompt: {initialInput.prompt}</p><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => void generatePrompt(initialInput)}>Generate again</button></>}
-          {!preparedInput && image && <div className="cutter-source"><img ref={sourcePreview} alt="Current tracing reference" /><span>{sourceName}</span></div>}
+        <section><h3>{preparedInput ? 'Image preparation' : 'Start with an image'}</h3><div className="cutter-actions"><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!!busy} onClick={() => fileInput.current?.click()}>{image ? 'Replace image' : 'Choose image'}</button><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!!busy} onClick={() => designInput.current?.click()}>Open design</button></div>
+          {initialInput?.kind === 'prompt' && <><p className="cutter-help">From prompt: {initialInput.prompt}</p><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!!busy} onClick={() => void generatePrompt(initialInput)}>Generate again</button></>}
+          {image && <div className="cutter-source"><img ref={sourcePreview} alt="Current tracing reference" /><span>{sourceName || 'Current image'}</span></div>}
           <p className="cutter-help">Use a solid silhouette or a transparent PNG. Check the outline before you export.</p>
           <details className="cutter-image-options">
             <summary>Photo tools</summary>
@@ -336,20 +377,20 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
           <div className="cutter-samples"><span>Try a shape</span>{(['heart', 'star', 'circle'] as const).map(kind => <button key={kind} type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => reset(kind)}>{kind[0].toUpperCase() + kind.slice(1)}</button>)}</div>
         </section>
         <section><h3>Impression details</h3>
-          <div className="cutter-actions"><button type="button" className="btn btn-ghost cutter-ai" disabled={!original || !!busy} onClick={() => void prepareDetails(true)}>Prepare details</button>
-            <button type="button" className="btn btn-ghost" disabled={!image || !!busy} onClick={() => void prepareDetails(false)}>Trace drawing &amp; details</button></div>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost liquid-glass-btn cutter-ai" disabled={!original || !!busy} onClick={() => void prepareDetails(true)}>Prepare details</button>
+            <button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!image || !!busy} onClick={() => void prepareDetails(false)}>Trace drawing &amp; details</button></div>
           <p className="cutter-help">Use a clean line drawing for detail strokes. Amber marks adjustments made for printing.</p>
-          <label className="cutter-field">Drawing threshold<input type="number" aria-label="Drawing threshold" min="40" max="220" value={detailThreshold} disabled={!!busy} onChange={event => setDetailThreshold(Number(event.target.value))} /></label>
-          <label className="cutter-field">Minimum detail length (pixels)<input type="number" aria-label="Minimum detail length" min="3" max="40" value={minimumLength} disabled={!!busy} onChange={event => setMinimumLength(Number(event.target.value))} /></label>
+          <label className="cutter-field">Drawing threshold<NumericDraftInput ariaLabel="Drawing threshold" min={40} max={220} step={1} value={detailThreshold} disabled={!!busy} onChangeValue={setDetailThreshold} /></label>
+          <label className="cutter-field">Minimum detail length (pixels)<NumericDraftInput ariaLabel="Minimum detail length" min={3} max={40} step={1} value={minimumLength} disabled={!!busy} onChangeValue={setMinimumLength} /></label>
           <div className="cutter-actions"><button type="button" className="btn btn-ghost" aria-pressed={!editDetails} disabled={!!busy} onClick={() => { setEditDetails(false); setPreview(false); }}>Edit outline</button>
             <button type="button" className="btn btn-ghost" aria-pressed={editDetails} disabled={!!busy || !!validation} onClick={() => { setEditDetails(true); setPreview(false); }}>Edit detail strokes</button></div>
           <p className="cutter-help">{design.details?.paths.length || 0} detail strokes · Blue lines make impressions; gold is the cutting boundary.</p>
           <label className="cutter-field cutter-name">Print part<select style={{ width: '100%' }} aria-label="Print part" value={design.details?.mode || 'outline'} disabled={!!busy} onChange={event => { checkpoint(); updateDetails({ mode: event.target.value as CutterDetails['mode'] }); }}>
             <option value="outline">Outer cutter only</option><option value="combined" disabled={!design.details?.paths.length}>Cutter + impression lines</option><option value="stamp" disabled={!design.details?.paths.length}>Separate impression stamp</option></select></label>
           {!!design.details?.paths.length && <>
-            <label className="cutter-field">Detail width (mm)<input type="number" aria-label="Detail width" min="0.6" max="2" step="0.1" value={design.details.width} disabled={!!busy} onChange={event => updateDetails({ width: Number(event.target.value) })} /></label>
-            {design.details.mode === 'combined' && <label className="cutter-field">Impression setback (mm)<input type="number" aria-label="Impression setback" min="0.5" max="4" step="0.1" value={design.details.setback} disabled={!!busy} onChange={event => updateDetails({ setback: Number(event.target.value) })} /></label>}
-            {design.details.mode === 'stamp' && <label className="cutter-field">Stamp relief (mm)<input type="number" aria-label="Stamp relief" min="1" max="6" step="0.1" value={design.details.relief} disabled={!!busy} onChange={event => updateDetails({ relief: Number(event.target.value) })} /></label>}
+            <label className="cutter-field">Detail width (mm)<NumericDraftInput ariaLabel="Detail width" min={0.6} max={2} step={0.1} value={design.details.width} disabled={!!busy} onCheckpoint={checkpoint} onChangeValue={width => updateDetails({ width }, false)} /></label>
+            {design.details.mode === 'combined' && <label className="cutter-field">Impression setback (mm)<NumericDraftInput ariaLabel="Impression setback" min={0.5} max={4} step={0.1} value={design.details.setback} disabled={!!busy} onCheckpoint={checkpoint} onChangeValue={setback => updateDetails({ setback }, false)} /></label>}
+            {design.details.mode === 'stamp' && <label className="cutter-field">Stamp relief (mm)<NumericDraftInput ariaLabel="Stamp relief" min={1} max={6} step={0.1} value={design.details.relief} disabled={!!busy} onCheckpoint={checkpoint} onChangeValue={relief => updateDetails({ relief }, false)} /></label>}
             <p className="cutter-help">A 2 mm backing connects every detail. {design.details.mode === 'stamp' ? 'The stamp fits 0.6 mm inside the cutter. Export the outer cutter and stamp separately; place the cutting face against the dough.' : 'Inner lines stop below the cutting edge, so they imprint without cutting through. Use dough thicker than the setback and thinner than the cutter’s height minus 2 mm.'} Features too close to the boundary are trimmed for clearance.</p>
           </>}
         </section>
@@ -360,20 +401,20 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
         </section>
         <section><h3>Outline</h3><label className="cutter-field">Trace mode<select aria-label="Trace mode" value={mode} disabled={!image || !!busy} onChange={event => setMode(event.target.value as TraceMode)}><option value="auto">Automatic</option><option value="alpha">Transparency</option><option value="dark">Dark on light</option><option value="light">Light on dark</option></select></label>
           <label className="cutter-range">Threshold <output>{threshold}</output><input aria-label="Threshold" type="range" min="1" max="254" value={threshold} disabled={!image || !!busy} onChange={event => setThreshold(Number(event.target.value))} /></label>
-          <label className="cutter-range">Simplification <output>{tolerance.toFixed(1)}</output><input aria-label="Simplification" type="range" min="0.5" max="20" step="0.5" value={tolerance} disabled={(!image && !raw) || !!busy} onChange={event => setTolerance(Number(event.target.value))} /></label>
-          <div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!image || !!busy} onClick={() => { try { if (image) traceImage(image); } catch (e) { setError(message(e)); } }}>Trace outline</button>
-            <button type="button" className="btn btn-ghost" disabled={!raw || !!busy} onClick={() => { try { if (raw) applyPoints(prepareOutline(raw, tolerance)); } catch (e) { setError(message(e)); } }}>Apply simplification</button></div>
+          <label className="cutter-range">Simplification <output>{tolerance.toFixed(1)}</output><input aria-label="Simplification" type="range" min="0.5" max="20" step="0.5" value={tolerance} disabled={!simplificationSource || !!busy} onChange={event => setTolerance(Number(event.target.value))} /></label>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!image || !!busy} onClick={() => { try { if (image) traceImage(image); } catch (e) { setError(message(e)); } }}>Trace outline</button>
+            <button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!simplificationSource || !!busy} onClick={() => { try { if (!simplificationSource) return; if (!raw) setRaw(simplificationSource); applyPoints(prepareOutline(simplificationSource, tolerance)); } catch (e) { setError(message(e)); } }}>Apply simplification</button></div>
           {original && image !== original && <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => { setImage(original); setDrawingImage(null); setMode('auto'); setNotice('Original image selected. Trace it to replace the outline.'); }}>Use original image</button>}
           <p className="cutter-help">Trace outline keeps one outer silhouette and clears detail strokes. Use Trace drawing &amp; details to keep interior features. {design.points.length > 0 && `${design.points.length} editable outline points.`}</p>
         </section>
         <section><h3>Dimensions <span>mm</span></h3>
-          {(Object.keys(LABELS) as (keyof CutterSettings)[]).map(key => <label className="cutter-field" key={key}>{LABELS[key]}<input aria-label={LABELS[key]} type="number" min={SETTING_LIMITS[key][0]} max={SETTING_LIMITS[key][1]} step={key === 'size' || key === 'height' ? 1 : 0.1} value={Number.isFinite(design.settings[key]) ? design.settings[key] : ''} disabled={!!busy}
-            onChange={event => { const value = event.target.value === '' ? NaN : Number(event.target.value); setDesign(current => ({ ...current, settings: { ...current.settings, [key]: value } })); }} /></label>)}
+          {(Object.keys(LABELS) as (keyof CutterSettings)[]).map(key => <label className="cutter-field" key={key}>{LABELS[key]}<NumericDraftInput ariaLabel={LABELS[key]} min={SETTING_LIMITS[key][0]} max={SETTING_LIMITS[key][1]} step={key === 'size' || key === 'height' ? 1 : 0.1} value={design.settings[key]} disabled={!!busy}
+            onCheckpoint={checkpoint} onChangeValue={value => setDesign(current => ({ ...current, settings: { ...current.settings, [key]: value } }), false)} /></label>)}
           <p className="cutter-help">Cookie size is the longest side of the cutting cavity. The grip adds width outside it.</p>
         </section>
       </aside>
     </div>
-  </div>{saveMenuOpen && <CutterSaveExport projectManaged={projectManaged} initialSaveAs={hubOpen && hubNav === 'save_project_as'} initialExport={hubOpen ? hubNav === 'send_to_slicer' ? 'slicer' : hubNav === 'stl' || hubNav === '3mf' ? hubNav : undefined : undefined} onSaveProject={saveAs => void saveProject(saveAs)} name={projectManaged ? projectName : design.name} onNameChange={name => setDesign(current => ({ ...current, name }))} mesh={mesh} validDesign={!validation}
+  </div>{saveMenuOpen && <CutterSaveExport projectManaged={projectManaged} initialSaveAs={hubOpen && hubNav === 'save_project_as'} initialExport={hubOpen ? hubNav === 'send_to_slicer' ? 'slicer' : hubNav === 'stl' || hubNav === '3mf' ? hubNav : undefined : undefined} onSaveProject={saveAs => void saveProject(saveAs)} name={projectManaged ? projectName : design.name} onNameFocus={checkpoint} onNameChange={name => { if (projectManaged) useProjectStore.getState().setProjectName(name); setDesign(current => ({ ...current, name }), false); }} mesh={mesh} validDesign={!validation}
     designIssue={validation || geometryError || ''} busy={busy || (projectSaving ? 'Saving project' : '')} error={currentError || ''} notice={notice} draftStatus={draftStatus} slicers={slicers} selectedSlicer={selectedSlicer} slicerError={slicerError}
     onSelectSlicer={setSelectedSlicer} onScanSlicers={() => void scanSlicers()} onExport={kind => void exportFile(kind)} onClose={closeSaveMenu} />}</>;
 }
