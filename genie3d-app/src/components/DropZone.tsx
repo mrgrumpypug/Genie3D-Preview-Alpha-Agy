@@ -11,6 +11,7 @@ import { useDropzone } from 'react-dropzone';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ModelPicker, VIEW_OPTIONS } from './ModelPicker';
 import { ConnectionIcon } from './ConnectionIcon';
+import { ModesIcon } from './icons/ToolIcons';
 import { appendMultiImageFiles, createBoundedPreview, imageIntakeRoute, identifyImageFiles, MAX_IMAGES } from './multiImageFiles';
 import { stageBatchImages } from '../features/batch/batchReviewModel';
 import { BatchPromptEditor } from '../features/batch/BatchPromptEditor';
@@ -1222,7 +1223,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
               const isOpen = activeActionMenu === action || isBatchPromptChoice;
               const isToolPill = action === 'plug' && Boolean(selectedTool);
               const selectedToolLabel = cookieCutterSelected ? 'Cookie cutter' : photogrammetrySelected ? 'Advanced photogrammetry' : 'Batch processing';
-              const label = action === 'add' ? 'Add images' : isBatchPromptChoice ? 'Batch prompt options' : 'Tools';
+              const label = action === 'add' ? 'Add images' : isBatchPromptChoice ? 'Batch prompt options' : 'Modes';
               const options: { label: string; description?: string; badge?: string; promptMode?: 'randomized' | 'custom'; multiple?: boolean; folder?: boolean; phone?: boolean; editor?: boolean; batch?: boolean; cutter?: boolean; photo?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = isBatchPromptChoice
                 ? [
                     { label: 'Auto', description: 'Create a varied list from your idea', promptMode: 'randomized', icon: 'layers' },
@@ -1285,7 +1286,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                         <span>Choose how to build your batch prompts</span>
                       </div>}
                       {action === 'plug' && needsToolChoice && <div className="omnibox-tool-choice-heading" role="status">
-                        <strong>Choose a tool for your images</strong>
+                        <strong>Choose a mode for your images</strong>
                         <span>{stagedFiles.length.toLocaleString()} images ready · choose how to use them</span>
                       </div>}
                       {options.map((option) => {
@@ -1432,7 +1433,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                       setActiveActionMenu(action);
                       requestAnimationFrame(() => addMenuRef.current?.querySelector<HTMLButtonElement>('button[role^="menuitem"]:not(:disabled)')?.focus());
                     }}
-                    data-tooltip={isToolPill ? selectedToolLabel : action === 'add' ? 'Select images' : 'Tools'}
+                    data-tooltip={isToolPill ? selectedToolLabel : action === 'add' ? 'Select images' : 'Modes'}
                     data-tooltip-align="left"
                     style={{
                       position: 'relative',
@@ -1477,14 +1478,12 @@ export const DropZone: React.FC<DropZoneProps> = ({
                     }}
                   >
                     {action === 'add' ? (
-                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
                         <line x1="12" y1="5" x2="12" y2="19" />
                         <line x1="5" y1="12" x2="19" y2="12" />
                       </svg>
                     ) : isToolPill ? <ConnectionIcon variant={cookieCutterSelected ? 'cutter' : photogrammetrySelected ? 'images' : 'batch'} /> : (
-                      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4" />
-                      </svg>
+                      <ModesIcon size={18} />
                     )}
                     {isToolPill && <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{selectedToolLabel}</span>}
                     {isToolPill && cookieCutterSelected && (

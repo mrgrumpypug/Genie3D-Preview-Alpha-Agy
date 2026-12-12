@@ -524,3 +524,18 @@ export const ReviewFilmstripIcon: React.FC<ToolIconProps> = ({
     <path d="M7.5 5v14M16.5 5v14M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21" />
   </svg>
 );
+
+export const ModesIcon: React.FC<ToolIconProps> = ({
+  size = 18,
+  color = 'currentColor',
+  strokeWidth = 1.75,
+  className,
+  style,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} style={{ display: 'block', ...style }} aria-hidden="true">
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.75" />
+    <rect x="3.5" y="13.5" width="7" height="7" rx="1.75" />
+    <rect x="13.5" y="13.5" width="7" height="7" rx="1.75" />
+    <rect x="14.2" y="4.2" width="5.6" height="5.6" rx="1.2" transform="rotate(45 17 7)" />
+  </svg>
+);
