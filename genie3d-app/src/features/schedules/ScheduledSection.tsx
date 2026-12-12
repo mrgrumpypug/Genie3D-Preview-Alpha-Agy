@@ -61,10 +61,10 @@ export function ScheduledSection({
   return (
     <>
       <div className="sidebar-submenu-toolbar">
-        <button type="button" className="liquid-glass-pill schedule-action-pill" disabled={unavailable} onClick={() => openNew('prompt_batch')}>
+        <button type="button" disabled={unavailable} onClick={() => openNew('prompt_batch')}>
           Schedule prompt
         </button>
-        <button type="button" className="liquid-glass-pill schedule-action-pill" disabled={unavailable || groups.length === 0}
+        <button type="button" disabled={unavailable || groups.length === 0}
           title={groups.length === 0 ? 'Save a batch to schedule it' : undefined}
           onClick={() => openNew('batch_group')}>
           Schedule saved batch

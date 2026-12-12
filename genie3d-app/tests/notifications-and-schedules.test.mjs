@@ -34,7 +34,9 @@ function loadStores(fetchImpl, options = {}) {
 
   const soundCalls = [];
   const tauriInvokes = [];
+  let desktopEnabled = options.desktopEnabled ?? true;
   const notificationSoundMock = {
+    isDesktopNotificationsEnabled: () => desktopEnabled,
     playCompletionDing: async opts => {
       soundCalls.push(opts || {});
       return true;
@@ -68,6 +70,10 @@ function loadStores(fetchImpl, options = {}) {
     notificationsApi,
     schedulesApi,
     useNotificationsStore: notificationsStoreModule.useNotificationsStore,
+    sendDesktopNotification: notificationsStoreModule.sendDesktopNotification,
+    setDesktopEnabled: val => {
+      desktopEnabled = val;
+    },
     useSchedulesStore: schedulesStoreModule.useSchedulesStore,
     soundCalls,
     tauriInvokes,
@@ -226,4 +232,22 @@ test('notification sound and desktop push dedupe across refresh, snapshot, and S
   });
   assert.equal(soundCalls.length, 1);
   assert.equal(tauriInvokes.length, 1);
+});
+
+test('sendDesktopNotification respects desktopEnabled preference unless forced', async () => {
+  const { sendDesktopNotification, setDesktopEnabled, tauriInvokes } = loadStores(
+    async () => ({ ok: true, json: async () => ({}) }),
+    { isTauri: true, desktopEnabled: false },
+  );
+
+  await sendDesktopNotification('Quiet', 'Should be skipped', 't1');
+  assert.equal(tauriInvokes.length, 0);
+
+  await sendDesktopNotification('Test', 'Forced test notification', 't2', { force: true });
+  assert.equal(tauriInvokes.length, 1);
+  assert.equal(tauriInvokes[0].cmd, 'send_desktop_notification');
+
+  setDesktopEnabled(true);
+  await sendDesktopNotification('Enabled', 'Now delivered', 't3');
+  assert.equal(tauriInvokes.length, 2);
 });

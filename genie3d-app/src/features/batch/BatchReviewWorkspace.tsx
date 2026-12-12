@@ -500,7 +500,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
     <header className="br-toolbar" style={generationLayout.toolbar} inert={!!editImage}>
       <button
         type="button"
-        className="btn btn-ghost br-back-btn liquid-glass-btn"
+        className="btn btn-ghost br-back-btn"
         style={{ ...generationLayout.toolbarButton, display: 'inline-flex', alignItems: 'center', gap: 6 }}
         disabled={busy}
         aria-label={locked && onStart3D ? 'Back to 3D viewport' : 'Close batch review'}
@@ -515,7 +515,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       {!locked && draft.kind === 'images' && <button className="btn btn-ghost" style={generationLayout.toolbarButton}
         disabled={!image?.sheetChecked || busy}
         onClick={() => { setReselectingId(null); setSheetEditorId(image.id); }}>Sheet regions</button>}
-      {!locked && draft.kind === 'images' && <button className="btn btn-primary liquid-glass-btn-primary" style={{ ...generationLayout.toolbarButton, padding: '0 14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image || image.selectionStatus === 'selecting'} onClick={() => { setReselectingId(null); if (image) preparation.current?.retry(image.id); }}><SparklesIcon size={14} />Auto Select</button>}
+      {!locked && draft.kind === 'images' && <button className="btn btn-primary" style={{ ...generationLayout.toolbarButton, padding: '0 14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image || image.selectionStatus === 'selecting'} onClick={() => { setReselectingId(null); if (image) preparation.current?.retry(image.id); }}><SparklesIcon size={14} />Auto Select</button>}
       {!locked && draft.kind === 'images' && <button className="btn btn-ghost" style={{ ...generationLayout.toolbarButton, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image?.preparedFile || image.selectionStatus === 'selecting'} aria-pressed={reselecting} onClick={() => { setGrid(false); setReselectingId(reselecting ? null : image.id); }}>{reselecting ? <XIcon size={12} /> : <LassoIcon size={14} />}{reselecting ? 'Cancel' : 'Reselect'}</button>}
       {!locked && <div className="br-input-tabs" role="group" aria-label="Batch input type">
         <button className="btn btn-ghost" aria-pressed={draft.kind === 'images'} onClick={() => setKind('images')}>Images</button>
@@ -526,7 +526,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       {locked && job?.status === 'SUCCEEDED' && job?.result?.project && (
         <button
           type="button"
-          className="btn btn-ghost br-open-project-btn liquid-glass-btn"
+          className="btn btn-ghost br-open-project-btn"
           style={{ ...generationLayout.toolbarButton, display: 'inline-flex', alignItems: 'center', gap: 6 }}
           disabled={busy}
           onClick={() => openChildProject(job)}
@@ -540,7 +540,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       {awaiting3D && job?.status === 'CONCEPT_READY' && <button className="btn btn-ghost" style={generationLayout.toolbarButton} aria-pressed={excludedFor3D.has(job.id)} onClick={() => toggleExcludedFor3D(job.id)}>{excludedFor3D.has(job.id) ? 'Include' : 'Exclude'}</button>}
       {!locked && draft.kind === 'images' && image && <button className="btn btn-ghost" style={generationLayout.toolbarButton} aria-pressed={!image.included} onClick={() => change(value => ({ ...value, images: value.images.map(item => item.id === image.id ? { ...item, included: !item.included } : item) }))}>{image.included ? 'Exclude' : 'Include'}</button>}
       <button ref={settingsRef} className="btn btn-ghost br-settings-toggle" style={generationLayout.toolbarButton} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}>Settings</button>
-      <span className="br-title liquid-glass-pill"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></svg>Batch processing</span>
+      <span className="br-title"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></svg>Batch processing</span>
     </header>
     <div className="br-layout" inert={!!editImage}>
       {!locked && draft.kind === 'images' && <SubjectReviewTools reselecting={reselecting} selecting={image?.selectionStatus === 'selecting'}

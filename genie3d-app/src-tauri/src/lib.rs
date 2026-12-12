@@ -117,6 +117,7 @@ pub fn run() {
 pub fn run() {
     #[cfg(target_os = "windows")]
     {
+        windows_notifications::init_app_user_model_id();
         let mut args_list = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
         for flag in [
             "--force-color-profile=srgb",

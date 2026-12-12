@@ -54,10 +54,13 @@ test('workspace fixes: preparedInput actions, projectManaged name sync, Experime
   assert.equal(workspace.includes('{!preparedInput && image && <div className="cutter-source">'), false);
   assert.equal(workspace.includes('if (!image || preparedInput) return;'), false);
   assert.equal(workspace.includes('useProjectStore.getState().setProjectName(name)'), true);
-  assert.equal(workspace.includes('cutter-experimental-badge'), true);
+  assert.equal(workspace.includes('cutter-experimental-badge">EXPERIMENTAL<'), true);
   assert.equal(workspace.includes('liquid-glass-btn-primary'), true);
-  assert.equal(workspace.includes('liquid-glass-pill'), true);
+  assert.equal(workspace.includes('liquid-glass-pill'), false);
+  assert.equal(workspace.includes('liquid-glass-btn '), false);
+  assert.equal(workspace.includes('liquid-glass-btn"'), false);
   assert.equal(saveExport.includes('liquid-glass-btn-primary'), true);
+  assert.equal(saveExport.includes('liquid-glass-btn"'), false);
 
   const traceSection = routes.slice(routes.indexOf('@router.post("/trace")'));
   assert.equal(traceSection.includes('_validate_drawing_params(threshold, minimum_length)'), true);

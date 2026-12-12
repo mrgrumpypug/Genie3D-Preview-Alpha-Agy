@@ -690,7 +690,7 @@ test('BatchReviewWorkspace provides Back exit, completed-item Open project actio
   assert.match(viewportSrc, /onClick=\{onOpenBatchReferences\}[\s\S]*<span>Batch<\/span>/);
 
   const reviewSrc = readFileSync(new URL('../src/features/batch/BatchReviewWorkspace.tsx', import.meta.url), 'utf8');
-  assert.match(reviewSrc, /className="btn btn-ghost br-back-btn liquid-glass-btn"/);
+  assert.match(reviewSrc, /className="btn btn-ghost br-back-btn"/);
   assert.match(reviewSrc, /onClick=\{\(\) => \{ if \(!busy\) onClose\(\); \}\}/);
   assert.match(reviewSrc, /const openChildProject = \(item: BatchItem\) =>/);
   assert.match(reviewSrc, /canOpenSelectedProject \? 'Open project →' : 'Batch complete'/);

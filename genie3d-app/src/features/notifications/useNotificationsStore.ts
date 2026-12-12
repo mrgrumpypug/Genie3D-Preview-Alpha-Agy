@@ -8,7 +8,7 @@ import {
   type AppNotification,
 } from './notificationsApi';
 import { useSchedulesStore } from '../schedules/useSchedulesStore';
-import { playCompletionDing } from '../../utils/notificationSound';
+import { isDesktopNotificationsEnabled, playCompletionDing } from '../../utils/notificationSound';
 
 interface NotificationsState {
   items: AppNotification[];
@@ -50,8 +50,14 @@ function markNotificationSeen(item: { id: string; metadata?: Record<string, unkn
   }
 }
 
-export async function sendDesktopNotification(title: string, body: string, tag?: string): Promise<void> {
+export async function sendDesktopNotification(
+  title: string,
+  body: string,
+  tag?: string,
+  options?: { force?: boolean },
+): Promise<void> {
   if (!title.trim()) return;
+  if (!options?.force && !isDesktopNotificationsEnabled()) return;
   try {
     if (isTauri()) {
       await invoke('send_desktop_notification', {

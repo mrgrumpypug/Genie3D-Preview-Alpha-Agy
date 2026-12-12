@@ -42,7 +42,7 @@ export function CutterSaveExport({ projectManaged = false, onSaveProject, initia
       style={saveExportNavItemStyle(nav === item.id)} onClick={() => setNav(item.id)}>{item.label}</button>)}</div>
   </div>)}</>}>
     <div className="cutter-export-pane">
-      <header className="cutter-export-heading"><div><h2>{option.title}</h2><p>{option.help}</p></div><button type="button" className="btn btn-ghost liquid-glass-btn" aria-label="Close Save & Export" onClick={onClose}>✕</button></header>
+      <header className="cutter-export-heading"><div><h2>{option.title}</h2><p>{option.help}</p></div><button type="button" className="btn btn-ghost" aria-label="Close Save & Export" onClick={onClose}>✕</button></header>
       <label className="cutter-field cutter-name">Name<input aria-label="Cutter name" value={name} maxLength={80} disabled={!!busy} onFocus={() => onNameFocus?.()} onChange={event => onNameChange(event.target.value)} /></label>
       {!validDesign && <p role="alert" className="cutter-help">{designIssue}{projectSave ? ' Your editable project can still be saved.' : ''}</p>}
       {needsMesh && mesh && <p className="cutter-help">{mesh.dimensions.map(value => value.toFixed(1)).join(' × ')} mm overall · {mesh.triangles.toLocaleString()} triangles</p>}
@@ -50,11 +50,11 @@ export function CutterSaveExport({ projectManaged = false, onSaveProject, initia
       {desktopOnly && !isTauri() && <p className="cutter-help">Available in the desktop app.</p>}
       {nav === 'slicer' && <>
         <label className="cutter-field">Slicer<select aria-label="Slicer" value={selectedSlicer} disabled={!!busy} onChange={event => onSelectSlicer(event.target.value)}><option value="">Choose a slicer</option>{slicers.filter(item => item.installed).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!!busy} onClick={onScanSlicers}>Rescan</button>
+        <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={onScanSlicers}>Rescan</button>
         {slicerError && <p role="alert">{slicerError}</p>}
       </>}
       <div className="cutter-export-feedback" aria-live="polite">{error ? <p role="alert">{error}</p> : <p>{busy ? `${busy}…` : notice || draftStatus}</p>}</div>
-      <footer className="cutter-export-footer"><button type="button" className="btn btn-ghost liquid-glass-btn" onClick={onClose}>Close</button><button type="button" className="btn btn-primary liquid-glass-btn-primary" disabled={disabled} onClick={() => projectSave ? onSaveProject?.(nav === 'project_as') : onExport(nav as CutterExportKind)}>{nav === 'json' ? 'Save design' : option.title}</button></footer>
+      <footer className="cutter-export-footer"><button type="button" className="btn btn-ghost" onClick={onClose}>Close</button><button type="button" className="btn btn-primary liquid-glass-btn-primary" disabled={disabled} onClick={() => projectSave ? onSaveProject?.(nav === 'project_as') : onExport(nav as CutterExportKind)}>{nav === 'json' ? 'Save design' : option.title}</button></footer>
     </div>
   </SaveExportDialog>;
 }

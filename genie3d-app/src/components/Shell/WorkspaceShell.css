@@ -691,8 +691,8 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 4px;
   padding: 4px 0 8px 0;
   flex-shrink: 0;
 }
@@ -760,17 +760,19 @@
   mask-image: linear-gradient(to bottom, transparent 0%, black 28px, black 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 28px, black 100%);
 }
-.sidebar-submenu-toolbar button:not(.liquid-glass-pill) {
-  border: 0;
-  border-radius: 4px;
-  padding: 4px 6px;
+.sidebar-submenu-toolbar button {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
   background: transparent;
   color: #94a3b8;
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
 }
-.sidebar-submenu-toolbar button:not(.liquid-glass-pill):hover { background: rgba(255, 255, 255, 0.06); color: #e2e8f0; }
+.sidebar-submenu-toolbar button:not(:disabled):hover { background: rgba(255, 255, 255, 0.06); color: #e2e8f0; }
 .sidebar-submenu-toolbar button.is-destructive { color: #f87171; }
 .sidebar-submenu .project-list-row { padding: 6px 8px; gap: 6px; }
 .sidebar-submenu .drawer-empty-search { padding: 12px 6px; text-align: left; }

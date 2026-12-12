@@ -1239,10 +1239,10 @@ export const DropZone: React.FC<DropZoneProps> = ({
                   ]
                 : [
                     { label: 'Batch processing', description: needsToolChoice ? 'Separate models from independent images' : undefined, batch: true, icon: 'batch' },
-                    ...(onOpenCookieCutter && !needsToolChoice ? [{ label: 'Cookie cutter', badge: 'Experimental', cutter: true, icon: 'cutter' as const }] : []),
+                    ...(onOpenCookieCutter && !needsToolChoice ? [{ label: 'Cookie cutter', badge: 'EXPERIMENTAL', cutter: true, icon: 'cutter' as const }] : []),
                   ];
               return (
-                <div key={action} className={isToolPill ? 'liquid-glass-pill' : undefined} style={{
+                <div key={action} style={{
                   position: 'relative',
                   display: 'flex',
                   alignItems: 'center',
@@ -1250,6 +1250,8 @@ export const DropZone: React.FC<DropZoneProps> = ({
                   minWidth: 0,
                   maxWidth: isToolPill ? 'calc(100% - 40px)' : undefined,
                   borderRadius: 999,
+                  background: isToolPill ? 'rgba(59, 130, 246, 0.12)' : undefined,
+                  boxShadow: isToolPill ? 'inset 0 0 0 1px rgba(96, 165, 250, 0.35)' : undefined,
                 }}>
                   {isOpen && (
                     <div
@@ -1393,11 +1395,12 @@ export const DropZone: React.FC<DropZoneProps> = ({
                               <span>{option.label}</span>
                               {option.badge && (
                                 <span style={{
-                                  fontSize: 10,
-                                  fontWeight: 600,
-                                  letterSpacing: '0.02em',
-                                  padding: '2px 7px',
-                                  borderRadius: 9999,
+                                  fontSize: 9.5,
+                                  fontWeight: 700,
+                                  textTransform: 'uppercase',
+                                  letterSpacing: '0.06em',
+                                  padding: '2px 6px',
+                                  borderRadius: 4,
                                   background: 'rgba(167, 139, 250, 0.16)',
                                   border: '1px solid rgba(167, 139, 250, 0.35)',
                                   color: '#C4B5FD',
@@ -1486,17 +1489,18 @@ export const DropZone: React.FC<DropZoneProps> = ({
                     {isToolPill && <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{selectedToolLabel}</span>}
                     {isToolPill && cookieCutterSelected && (
                       <span style={{
-                        fontSize: 10,
-                        fontWeight: 600,
-                        letterSpacing: '0.02em',
-                        padding: '1px 6px',
-                        borderRadius: 9999,
+                        fontSize: 9.5,
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.06em',
+                        padding: '2px 6px',
+                        borderRadius: 4,
                         background: 'rgba(167, 139, 250, 0.18)',
                         border: '1px solid rgba(167, 139, 250, 0.36)',
                         color: '#C4B5FD',
-                        lineHeight: 1.35,
+                        lineHeight: 1.3,
                         flexShrink: 0,
-                      }}>Experimental</span>
+                      }}>EXPERIMENTAL</span>
                     )}
                   </button>
                   {isToolPill && (

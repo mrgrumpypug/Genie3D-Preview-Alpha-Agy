@@ -206,18 +206,18 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
             <label>Group name<input value={name} maxLength={120} onChange={event => setName(event.target.value)} /></label>
             <div className="batch-segments" role="group" aria-label="Batch input type">{(['images', 'prompts'] as const).map(value => <button key={value} aria-pressed={kind === value} onClick={() => setKind(value)}>{value === 'images' ? 'Images' : 'Prompts'}</button>)}</div>
             {kind === 'images' ? <div className="batch-import"><strong>One picture, one model</strong><p>Choose thousands of images. Inputs are copied one at a time; originals are kept inside the group.</p><div className="batch-row">
-              <label className="batch-file-button liquid-glass-btn">
+              <label className="batch-file-button">
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="15" height="15" rx="2"/><circle cx="7.5" cy="8.5" r="1.2"/><path d="m18 15-3.5-3.5L7 19"/><path d="M19 3v5M16.5 5.5h5"/></svg>
                 <span>Choose images</span>
                 <input type="file" accept=".png,.jpg,.jpeg,.webp" multiple onChange={event => { setFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
               </label>
               {isTauri() ? (
-                <button type="button" className="batch-file-button liquid-glass-btn" disabled={busy} onClick={() => { void pickNativeFolder(); }}>
+                <button type="button" className="batch-file-button" disabled={busy} onClick={() => { void pickNativeFolder(); }}>
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
                   <span>Choose folder</span>
                 </button>
               ) : (
-                <label className="batch-file-button liquid-glass-btn">
+                <label className="batch-file-button">
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
                   <span>Choose folder</span>
                   <input type="file" accept=".png,.jpg,.jpeg,.webp" multiple ref={node => { node?.setAttribute('webkitdirectory', ''); }} onChange={event => { setFiles(Array.from(event.target.files || []).filter(file => /\.(png|jpe?g|webp)$/i.test(file.name))); event.target.value = ''; }} />

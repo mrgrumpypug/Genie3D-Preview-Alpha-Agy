@@ -12,6 +12,7 @@ import { SidePanelIcon } from '../Shell/SidePanelIcon';
 import { NavigationHistoryControls } from '../../features/documents/NavigationHistoryControls';
 import { DocumentDockToggle } from '../../features/documents/DocumentDockToggle';
 import { BrandMark } from '../BrandMark';
+import { AppSettingsModal } from './AppSettingsModal';
 
 export interface TitleBarProps {
   onStartNew: () => void;
@@ -35,6 +36,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [helpMenuOpen, setHelpMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [isMaxHovered, setIsMaxHovered] = useState(false);
 
   const { isDevModalOpen, setDevModalOpen, showWireframe, setWireframe } = useDevStore();
@@ -160,6 +162,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
         e.preventDefault();
         setDevModalOpen(!useDevStore.getState().isDevModalOpen);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        setSettingsOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -254,6 +259,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     {
       label: 'Send to Slicer...',
       action: () => openHub('send_to_slicer'),
+    },
+    {
+      label: 'Settings…',
+      shortcut: 'Ctrl+,',
+      action: () => setSettingsOpen(true),
     },
     {
       label: 'Exit',
@@ -452,6 +462,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                       ['New Project', 'Ctrl+N'],
                       ['Save Project', 'Ctrl+S'],
                       ['Save Project As', 'Ctrl+Shift+S'],
+                      ['Settings', 'Ctrl+,'],
                       ['Developer Tools', 'Ctrl+Shift+D'],
                     ].map(([label, shortcut]) => (
                       <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
@@ -463,12 +474,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
                     <button
                       type="button"
-                      className="liquid-glass-pill"
                       onClick={() => setHelpMenuOpen(false)}
                       style={{
-                        padding: '4px 12px',
-                        fontSize: 11,
-                        color: 'var(--text-primary)',
+                        background: 'transparent',
+                        border: 0,
+                        borderRadius: 6,
+                        padding: '4px 10px',
+                        fontSize: 11.5,
+                        color: 'var(--text-muted)',
                         cursor: 'pointer',
                       }}
                     >
@@ -520,12 +533,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             </div>
           ) : isNewThread ? (
             <span className="titlebar-app-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--titlebar-fg)', fontWeight: 500 }}>
-              <BrandMark variant="small-one-ink" size={14} />
+              <BrandMark variant="shaded" size={16} />
               <span>Genie3D Preview Alpha</span>
             </span>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <BrandMark variant="small-one-ink" size={14} />
+              <BrandMark variant="shaded" size={16} />
               <button
                 type="button"
                 className="titlebar-document-title"
@@ -596,6 +609,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </svg>
         </div>
       </motion.div>
+      <AppSettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </motion.div>
   );
 };

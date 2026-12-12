@@ -338,8 +338,8 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
     onPaste={event => { const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/')); if (files.length) { event.preventDefault(); if (files.length === 1) void loadImage(files[0]); else setError('Paste one image at a time.'); } }}>
     <nav className={`cutter-navbar${projectManaged ? ' project-workflow-toolbar' : ''}`} aria-label="Cookie cutter navigation" style={generationLayout.toolbar}>
       {projectManaged && <ProjectExplorerToggle />}
-      <div className="cutter-tabs" role="group" aria-label="Cutter view"><button className={`btn btn-ghost liquid-glass-pill${!preview ? ' is-active' : ''}`} type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Outline</button><button className={`btn btn-ghost liquid-glass-pill${preview ? ' is-active' : ''}`} type="button" aria-pressed={preview} disabled={!mesh} onClick={() => setPreview(true)}>3D preview</button></div>
-      <span className="cutter-experimental-badge liquid-glass-pill">Experimental</span>
+      <div className="cutter-tabs" role="group" aria-label="Cutter view"><button className={`btn btn-ghost${!preview ? ' is-active' : ''}`} type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Outline</button><button className={`btn btn-ghost${preview ? ' is-active' : ''}`} type="button" aria-pressed={preview} disabled={!mesh} onClick={() => setPreview(true)}>3D preview</button></div>
+      <span className="cutter-experimental-badge">EXPERIMENTAL</span>
       {projectManaged && <span className="cutter-project-title" title={projectName}>{projectName}</span>}
       <div className="cutter-save-button liquid-glass-btn-primary"><button type="button" disabled={!!busy || !!projectSaving} onClick={projectManaged ? () => void saveProject() : openSaveMenu} aria-label={projectManaged ? 'Save project' : 'Save cutter design'} title="Save (Ctrl+S)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>{projectManaged ? 'Save project' : 'Save design'}</span></button><button type="button" onClick={openSaveMenu} aria-label="Save & Export" aria-haspopup="dialog" aria-expanded={saveMenuOpen} title="Save & Export"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg></button></div>
     </nav>
@@ -349,8 +349,8 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
       <main className="cutter-main">
         <div className="cutter-toolbar" role="toolbar" aria-label="Cookie cutter editing tools">
       <div className="cutter-history-controls">
-        <button type="button" className="btn-icon cutter-history-button liquid-glass-btn" aria-label="Undo outline" data-tooltip="Undo" disabled={!history.length || !!busy} onClick={() => changeHistory({ type: 'undo' })}><span aria-hidden="true">←</span></button>
-        <button type="button" className="btn-icon cutter-history-button liquid-glass-btn" aria-label="Redo outline" data-tooltip="Redo" disabled={!redoHistory.length || !!busy} onClick={() => changeHistory({ type: 'redo' })}><span aria-hidden="true">→</span></button>
+        <button type="button" className="btn-icon cutter-history-button" aria-label="Undo outline" data-tooltip="Undo" disabled={!history.length || !!busy} onClick={() => changeHistory({ type: 'undo' })}><span aria-hidden="true">←</span></button>
+        <button type="button" className="btn-icon cutter-history-button" aria-label="Redo outline" data-tooltip="Redo" disabled={!redoHistory.length || !!busy} onClick={() => changeHistory({ type: 'redo' })}><span aria-hidden="true">→</span></button>
         <span className="cutter-history-divider" aria-hidden="true" />
       </div>
           <div className="cutter-editor-tools" ref={setEditorToolbar} />
@@ -366,8 +366,8 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
         </div>
       </main>
       <aside className="cutter-settings" aria-label="Cookie cutter settings">
-        <section><h3>{preparedInput ? 'Image preparation' : 'Start with an image'}</h3><div className="cutter-actions"><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!!busy} onClick={() => fileInput.current?.click()}>{image ? 'Replace image' : 'Choose image'}</button><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!!busy} onClick={() => designInput.current?.click()}>Open design</button></div>
-          {initialInput?.kind === 'prompt' && <><p className="cutter-help">From prompt: {initialInput.prompt}</p><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!!busy} onClick={() => void generatePrompt(initialInput)}>Generate again</button></>}
+        <section><h3>{preparedInput ? 'Image preparation' : 'Start with an image'}</h3><div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => fileInput.current?.click()}>{image ? 'Replace image' : 'Choose image'}</button><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => designInput.current?.click()}>Open design</button></div>
+          {initialInput?.kind === 'prompt' && <><p className="cutter-help">From prompt: {initialInput.prompt}</p><button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => void generatePrompt(initialInput)}>Generate again</button></>}
           {image && <div className="cutter-source"><img ref={sourcePreview} alt="Current tracing reference" /><span>{sourceName || 'Current image'}</span></div>}
           <p className="cutter-help">Use a solid silhouette or a transparent PNG. Check the outline before you export.</p>
           <details className="cutter-image-options">
@@ -377,8 +377,8 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
           <div className="cutter-samples"><span>Try a shape</span>{(['heart', 'star', 'circle'] as const).map(kind => <button key={kind} type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => reset(kind)}>{kind[0].toUpperCase() + kind.slice(1)}</button>)}</div>
         </section>
         <section><h3>Impression details</h3>
-          <div className="cutter-actions"><button type="button" className="btn btn-ghost liquid-glass-btn cutter-ai" disabled={!original || !!busy} onClick={() => void prepareDetails(true)}>Prepare details</button>
-            <button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!image || !!busy} onClick={() => void prepareDetails(false)}>Trace drawing &amp; details</button></div>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost cutter-ai" disabled={!original || !!busy} onClick={() => void prepareDetails(true)}>Prepare details</button>
+            <button type="button" className="btn btn-ghost" disabled={!image || !!busy} onClick={() => void prepareDetails(false)}>Trace drawing &amp; details</button></div>
           <p className="cutter-help">Use a clean line drawing for detail strokes. Amber marks adjustments made for printing.</p>
           <label className="cutter-field">Drawing threshold<NumericDraftInput ariaLabel="Drawing threshold" min={40} max={220} step={1} value={detailThreshold} disabled={!!busy} onChangeValue={setDetailThreshold} /></label>
           <label className="cutter-field">Minimum detail length (pixels)<NumericDraftInput ariaLabel="Minimum detail length" min={3} max={40} step={1} value={minimumLength} disabled={!!busy} onChangeValue={setMinimumLength} /></label>
@@ -402,8 +402,8 @@ export function CookieCutterWorkspace({ onClose, initialInput, projectManaged = 
         <section><h3>Outline</h3><label className="cutter-field">Trace mode<select aria-label="Trace mode" value={mode} disabled={!image || !!busy} onChange={event => setMode(event.target.value as TraceMode)}><option value="auto">Automatic</option><option value="alpha">Transparency</option><option value="dark">Dark on light</option><option value="light">Light on dark</option></select></label>
           <label className="cutter-range">Threshold <output>{threshold}</output><input aria-label="Threshold" type="range" min="1" max="254" value={threshold} disabled={!image || !!busy} onChange={event => setThreshold(Number(event.target.value))} /></label>
           <label className="cutter-range">Simplification <output>{tolerance.toFixed(1)}</output><input aria-label="Simplification" type="range" min="0.5" max="20" step="0.5" value={tolerance} disabled={!simplificationSource || !!busy} onChange={event => setTolerance(Number(event.target.value))} /></label>
-          <div className="cutter-actions"><button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!image || !!busy} onClick={() => { try { if (image) traceImage(image); } catch (e) { setError(message(e)); } }}>Trace outline</button>
-            <button type="button" className="btn btn-ghost liquid-glass-btn" disabled={!simplificationSource || !!busy} onClick={() => { try { if (!simplificationSource) return; if (!raw) setRaw(simplificationSource); applyPoints(prepareOutline(simplificationSource, tolerance)); } catch (e) { setError(message(e)); } }}>Apply simplification</button></div>
+          <div className="cutter-actions"><button type="button" className="btn btn-ghost" disabled={!image || !!busy} onClick={() => { try { if (image) traceImage(image); } catch (e) { setError(message(e)); } }}>Trace outline</button>
+            <button type="button" className="btn btn-ghost" disabled={!simplificationSource || !!busy} onClick={() => { try { if (!simplificationSource) return; if (!raw) setRaw(simplificationSource); applyPoints(prepareOutline(simplificationSource, tolerance)); } catch (e) { setError(message(e)); } }}>Apply simplification</button></div>
           {original && image !== original && <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => { setImage(original); setDrawingImage(null); setMode('auto'); setNotice('Original image selected. Trace it to replace the outline.'); }}>Use original image</button>}
           <p className="cutter-help">Trace outline keeps one outer silhouette and clears detail strokes. Use Trace drawing &amp; details to keep interior features. {design.points.length > 0 && `${design.points.length} editable outline points.`}</p>
         </section>

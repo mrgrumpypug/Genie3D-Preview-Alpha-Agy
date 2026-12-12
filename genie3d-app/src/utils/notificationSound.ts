@@ -1,6 +1,7 @@
 export type DingSeverity = 'info' | 'success' | 'warning' | 'error';
 
 const MUTE_STORAGE_KEY = 'genie3d.notifications.soundMuted';
+const DESKTOP_ENABLED_STORAGE_KEY = 'genie3d.notifications.desktopEnabled';
 
 let sharedAudioContext: AudioContext | null = null;
 
@@ -35,6 +36,24 @@ export function setNotificationSoundMuted(muted: boolean): void {
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(MUTE_STORAGE_KEY, muted ? 'true' : 'false');
+  } catch {
+    // Ignore storage quota or sandbox restrictions.
+  }
+}
+
+export function isDesktopNotificationsEnabled(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    return localStorage.getItem(DESKTOP_ENABLED_STORAGE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setDesktopNotificationsEnabled(enabled: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(DESKTOP_ENABLED_STORAGE_KEY, enabled ? 'true' : 'false');
   } catch {
     // Ignore storage quota or sandbox restrictions.
   }
