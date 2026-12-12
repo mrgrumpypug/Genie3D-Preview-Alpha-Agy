@@ -250,6 +250,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       action: onStartNew,
     },
     {
+      label: 'New Empty 3D Scene',
+      action: () => window.dispatchEvent(new CustomEvent('genie:new-empty-scene')),
+    },
+    {
       label: 'Save Project',
       shortcut: 'Ctrl+S',
       action: () => saveProject(false),
@@ -316,7 +320,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
           <button
             type="button"
-            data-guide-anchor="project-hub"
             onClick={onToggleNavigation}
             onMouseEnter={onHoverNavigationEnter}
             onMouseLeave={onHoverNavigationLeave}

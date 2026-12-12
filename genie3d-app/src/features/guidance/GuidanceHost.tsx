@@ -7,12 +7,16 @@ import type { GuidanceCardSpec, GuidanceSurface } from './types';
 
 interface GuidanceHostProps {
   activeSurface: GuidanceSurface;
+  sidebarOpen?: boolean;
+  hoverPreviewOpen?: boolean;
   onOpenTutorialModel?: () => void;
   onExitTutorialModel?: () => void;
 }
 
 export const GuidanceHost: React.FC<GuidanceHostProps> = ({
   activeSurface,
+  sidebarOpen = false,
+  hoverPreviewOpen = false,
   onOpenTutorialModel,
   onExitTutorialModel,
 }) => {
@@ -83,6 +87,7 @@ export const GuidanceHost: React.FC<GuidanceHostProps> = ({
         <FloatingGuidanceCard
           spec={activeSeriousNotice}
           motionLoopsEnabled={motionLoopsEnabled}
+          sidebarOpen={sidebarOpen}
           onPrimary={() => confirmSeriousNotice()}
           onSecondary={() => cancelSeriousNotice()}
         />
@@ -129,6 +134,7 @@ export const GuidanceHost: React.FC<GuidanceHostProps> = ({
         <FloatingGuidanceCard
           spec={prefsSpec}
           motionLoopsEnabled={motionLoopsEnabled}
+          sidebarOpen={sidebarOpen}
           onPrimary={() => setPreferencesOpen(false)}
           onSecondary={() => resetDismissedTips()}
           onDismiss={() => setPreferencesOpen(false)}
@@ -184,6 +190,11 @@ export const GuidanceHost: React.FC<GuidanceHostProps> = ({
     );
   }
 
+  // Suppress non-modal guidance while the user hovers to peek at the Project Hub sidebar
+  if (hoverPreviewOpen) {
+    return tutorialRefPill;
+  }
+
   // 4. Explicit centered banner announcement
   if (activeBanner && (activeBanner.surface === 'global' || activeBanner.surface === activeSurface)) {
     return (
@@ -192,6 +203,7 @@ export const GuidanceHost: React.FC<GuidanceHostProps> = ({
         <FloatingGuidanceCard
           spec={activeBanner}
           motionLoopsEnabled={motionLoopsEnabled}
+          sidebarOpen={sidebarOpen}
           onPrimary={(forever) => {
             dismissCard(activeBanner.id, forever);
             closeBanner();
@@ -215,6 +227,7 @@ export const GuidanceHost: React.FC<GuidanceHostProps> = ({
           <FloatingGuidanceCard
             spec={activeTourCard}
             motionLoopsEnabled={motionLoopsEnabled}
+            sidebarOpen={sidebarOpen}
             onPrimary={() => {
               const nextCard = FIRST_RUN_TOUR_CARDS[tourStepIndex + 1];
               if (activeTourCard.surface === 'drop' && nextCard?.surface === 'viewport') {
@@ -230,10 +243,13 @@ export const GuidanceHost: React.FC<GuidanceHostProps> = ({
     }
   }
 
-  // 6. Contextual feature tips (at most one per surface, supports "Don't show this message again")
+  // 6. Contextual feature tips (at most one per surface; sidebar tips only show when sidebar is open)
   if (guidedUseEnabled && hasCompletedFirstRun) {
     const nextTip = FEATURE_TIP_CARDS.find(
-      (card) => card.surface === activeSurface && isVisible(card.id)
+      (card) =>
+        card.surface === activeSurface &&
+        isVisible(card.id) &&
+        (card.requiresSidebarOpen ? sidebarOpen : !sidebarOpen || card.surface !== 'drop')
     );
     if (nextTip) {
       return (
@@ -242,6 +258,7 @@ export const GuidanceHost: React.FC<GuidanceHostProps> = ({
           <FloatingGuidanceCard
             spec={nextTip}
             motionLoopsEnabled={motionLoopsEnabled}
+            sidebarOpen={sidebarOpen}
             onPrimary={(forever) => dismissCard(nextTip.id, forever)}
             onDismiss={(forever) => dismissCard(nextTip.id, forever)}
           />

@@ -29,6 +29,7 @@ export const NavigationUnderlay: React.FC<NavigationUnderlayProps> = ({
 
   return (
     <aside
+      data-guide-anchor="project-hub-panel"
       className={`navigation-underlay ${className}`}
       style={{
         ...style,

@@ -1,4 +1,4 @@
-// Playwright visual & functional verification for Floating Guidance, Tutorial & Banner Cards.
+// Playwright visual & overlap verification for Floating Guidance Cards at 1280x760.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -26,43 +26,49 @@ import { useGuidanceStore } from './src/features/guidance/useGuidanceStore';
 
 function Fixture() {
   const [surface, setSurface] = useState('drop');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [hoverPreviewOpen, setHoverPreviewOpen] = useState(false);
   const store = useGuidanceStore();
 
   window.__guidanceQa = {
     setSurface,
-    openPreferences: () => store.setPreferencesOpen(true),
-    openGallery: () => store.setShowcaseOpen(true),
+    setSidebarOpen,
+    setHoverPreviewOpen,
     skipTour: () => store.skipTutorial(),
     restartTour: () => store.restartGuidedTour(),
   };
 
   return (
     <div style={{ width: '100vw', height: '100vh', background: '#07070E', color: '#E2E8F0', position: 'relative', display: 'flex', flexDirection: 'column' }}>
-      <header style={{ height: 42, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-        <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
-          <span>Genie3D Preview Alpha</span>
-          <button type="button" onClick={() => store.setPreferencesOpen(true)} style={{ background: 'transparent', border: 'none', color: '#93C5FD', cursor: 'pointer' }}>Help</button>
-        </div>
-        <button data-guide-anchor="save-export" type="button" style={{ padding: '6px 12px', borderRadius: 8, background: '#2563EB', color: '#fff', border: 'none' }}>Save Project</button>
+      <header className="titlebar-container" style={{ height: 38, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <span>Genie3D Preview Alpha</span>
+        <span style={{ fontSize: 12, color: '#94A3B8' }}>Help</span>
       </header>
-      <div style={{ flex: 1, position: 'relative', display: 'grid', placeItems: 'center' }}>
-        {surface === 'drop' && (
-          <>
-            <button data-guide-anchor="new-empty-scene" type="button" style={{ position: 'absolute', top: 16, right: 16, padding: '7px 14px', borderRadius: 10, background: 'rgba(15,23,42,0.78)', color: '#E2E8F0', border: '1px solid rgba(255,255,255,0.14)' }}>+ New Empty 3D Scene</button>
-            <div data-guide-anchor="omnibox" style={{ width: 620, height: 140, borderRadius: 22, background: 'rgba(14,14,26,0.78)', border: '1px solid rgba(96,165,250,0.28)', padding: 18, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94A3B8' }}>Drop an image or describe your 3D model</span>
-              <button data-guide-anchor="modes" type="button" style={{ alignSelf: 'flex-start', padding: '4px 10px', borderRadius: 999, background: 'rgba(59,130,246,0.15)', color: '#93C5FD', border: 'none' }}>Modes</button>
-            </div>
-          </>
+      <div style={{ flex: 1, position: 'relative', display: 'flex', overflow: 'hidden' }}>
+        {sidebarOpen && (
+          <aside data-guide-anchor="project-hub-panel" style={{ width: 288, height: '100%', background: '#0B0F1A', borderRight: '1px solid rgba(255,255,255,0.08)', padding: 14 }}>
+            Project Hub Sidebar
+          </aside>
         )}
-        {surface === 'viewport' && (
-          <div style={{ width: '100%', height: '100%', position: 'relative' }}>
-            <div data-guide-anchor="modeling-context" style={{ height: 44, borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', padding: '0 16px' }}>Undo · Redo · Contextual Bar</div>
-            <div data-guide-anchor="modeling-rail" style={{ position: 'absolute', top: 58, left: 14, width: 46, height: 260, borderRadius: 14, background: 'rgba(15,23,42,0.78)', border: '1px solid rgba(255,255,255,0.12)' }} />
-          </div>
-        )}
+        <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+          {surface === 'drop' && (
+            <>
+              <div data-guide-anchor="wordmark" style={{ fontSize: 44, fontWeight: 800, color: '#93C5FD', marginBottom: 18 }}>Genie 3D</div>
+              <div data-guide-anchor="omnibox" style={{ width: 620, height: 148, borderRadius: 22, background: 'rgba(14,14,26,0.78)', border: '1px solid rgba(96,165,250,0.28)', padding: 18, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <span style={{ color: '#94A3B8' }}>Drop an image or describe your 3D model</span>
+                <button data-guide-anchor="modes" type="button" style={{ alignSelf: 'flex-start', padding: '4px 10px', borderRadius: 999, background: 'rgba(59,130,246,0.15)', color: '#93C5FD', border: 'none' }}>Modes</button>
+              </div>
+              <div data-guide-anchor="phone-pairing" style={{ marginTop: 24, padding: '8px 16px', borderRadius: 12, background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(255,255,255,0.1)', fontSize: 12 }}>
+                Remote offline
+              </div>
+            </>
+          )}
+        </div>
       </div>
-      <GuidanceHost activeSurface={surface} />
+      <div data-guide-anchor="status-bar" style={{ height: 24, borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0 12px', fontSize: 11, color: '#64748B' }}>
+        Backend online
+      </div>
+      <GuidanceHost activeSurface={surface} sidebarOpen={sidebarOpen} hoverPreviewOpen={hoverPreviewOpen} />
     </div>
   );
 }
@@ -102,36 +108,50 @@ createRoot(document.getElementById('root')).render(<Fixture />);
   const browser = await chromium.launch({ headless: true, channel: 'msedge' });
   const pageErrors = [];
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
     page.on('pageerror', (e) => pageErrors.push(e.message));
 
     await page.goto(url, { waitUntil: 'domcontentloaded' });
-    await page.locator('[data-testid="guidance-card-tour-welcome"]').waitFor({ state: 'visible' });
-    await page.waitForTimeout(280);
-    const welcomePath = join(SCREENSHOT_DIR, 'guidance-welcome-banner.png');
-    await page.screenshot({ path: welcomePath, animations: 'disabled' });
+    // Skip tour so we test the repeating bottom Quick Tip banner & Project Hub gating
+    await page.evaluate(() => window.__guidanceQa.skipTour());
+    await page.waitForTimeout(300);
 
-    // Advance to anchored omnibox card
-    await page.getByRole('button', { name: 'Get started' }).click();
-    await page.locator('[data-testid="guidance-card-tour-omnibox"]').waitFor({ state: 'visible' });
-    const omniboxPath = join(SCREENSHOT_DIR, 'guidance-anchored-omnibox.png');
-    await page.screenshot({ path: omniboxPath, animations: 'disabled' });
+    // 1. Assert no stray New Empty 3D Scene button on first screen
+    assert.equal(await page.locator('[data-testid="new-empty-scene-btn"]').count(), 0);
 
-    // Skip tour, switch to viewport, verify video-slot anchored tip with Don't show again
-    await page.getByRole('button', { name: 'Skip tutorial' }).click();
-    await page.evaluate(() => window.__guidanceQa.setSurface('viewport'));
-    await page.locator('[data-testid="guidance-card-tip-viewport-rail"]').waitFor({ state: 'visible' });
-    const viewportTipPath = join(SCREENSHOT_DIR, 'guidance-viewport-video-tip.png');
-    await page.screenshot({ path: viewportTipPath, animations: 'disabled' });
+    // 2. Assert bottom Quick Tip banner fits cleanly in whitespace (no clipping Phone Pairing or StatusBar)
+    const tipBanner = page.locator('[data-testid="guidance-card-tip-first-page-banner"]');
+    await tipBanner.waitFor({ state: 'visible' });
+    const tipBox = await tipBanner.boundingBox();
+    const phoneBox = await page.locator('[data-guide-anchor="phone-pairing"]').boundingBox();
+    const statusBox = await page.locator('[data-guide-anchor="status-bar"]').boundingBox();
+    assert.ok(tipBox.y >= phoneBox.y + phoneBox.height + 6, `Banner top ${tipBox.y} overlaps phone pairing bottom ${phoneBox.y + phoneBox.height}`);
+    assert.ok(tipBox.y + tipBox.height <= statusBox.y - 6, `Banner bottom ${tipBox.y + tipBox.height} clips status bar top ${statusBox.y}`);
+    const compactTipPath = join(SCREENSHOT_DIR, 'guidance-first-page-clean.png');
+    await page.screenshot({ path: compactTipPath, animations: 'disabled' });
 
-    // Open Gallery showing normal, mini-video, and timed_serious monochrome countdown circle
-    await page.evaluate(() => window.__guidanceQa.openGallery());
-    await page.locator('[data-testid="guidance-countdown-ring"]').waitFor({ state: 'visible' });
-    const galleryPath = join(SCREENSHOT_DIR, 'guidance-gallery-and-timer.png');
-    await page.screenshot({ path: galleryPath, animations: 'disabled' });
+    // 3. Assert tip-project-hub does NOT appear when sidebar is closed
+    assert.equal(await page.locator('[data-testid="guidance-card-tip-project-hub"]').count(), 0);
+
+    // 4. Assert hoverPreviewOpen suppresses cards completely
+    await page.evaluate(() => window.__guidanceQa.setHoverPreviewOpen(true));
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator('.guidance-card').count(), 0);
+    await page.evaluate(() => window.__guidanceQa.setHoverPreviewOpen(false));
+
+    // 5. Open sidebar -> tip-project-hub appears strictly to the RIGHT of the sidebar
+    await page.evaluate(() => window.__guidanceQa.setSidebarOpen(true));
+    const hubTip = page.locator('[data-testid="guidance-card-tip-project-hub"]');
+    await hubTip.waitFor({ state: 'visible' });
+    await page.waitForTimeout(250);
+    const hubBox = await hubTip.boundingBox();
+    const sidebarBox = await page.locator('[data-guide-anchor="project-hub-panel"]').boundingBox();
+    assert.ok(hubBox.x >= sidebarBox.x + sidebarBox.width + 8, `Project Hub card (${hubBox.x}) overlaps open sidebar right (${sidebarBox.x + sidebarBox.width})`);
+    const sidebarTipPath = join(SCREENSHOT_DIR, 'guidance-project-hub-right.png');
+    await page.screenshot({ path: sidebarTipPath, animations: 'disabled' });
 
     assert.deepEqual(pageErrors, []);
-    console.log(JSON.stringify({ passed: true, screenshots: [welcomePath, omniboxPath, viewportTipPath, galleryPath] }, null, 2));
+    console.log(JSON.stringify({ passed: true, screenshots: [compactTipPath, sidebarTipPath] }, null, 2));
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));

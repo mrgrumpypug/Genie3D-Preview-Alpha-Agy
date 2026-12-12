@@ -337,6 +337,7 @@ const StatusBar: React.FC<{
 
   return (
     <div
+      data-guide-anchor="status-bar"
       style={{
         height: 24,
         width: '100%',
@@ -1310,9 +1311,14 @@ export default function App() {
 
   React.useEffect(() => {
     const onOpenTutorial = () => handleOpenTutorialModel();
+    const onNewEmptyScene = () => handleNewEmptyScene();
     window.addEventListener('genie:open-tutorial-model', onOpenTutorial);
-    return () => window.removeEventListener('genie:open-tutorial-model', onOpenTutorial);
-  }, [handleOpenTutorialModel]);
+    window.addEventListener('genie:new-empty-scene', onNewEmptyScene);
+    return () => {
+      window.removeEventListener('genie:open-tutorial-model', onOpenTutorial);
+      window.removeEventListener('genie:new-empty-scene', onNewEmptyScene);
+    };
+  }, [handleOpenTutorialModel, handleNewEmptyScene]);
   const handleStartNew = useCallback(() => {
     if (useProjectStore.getState().isSaving) {
       setState(previous => ({ ...previous, error: 'Wait for the project to finish saving.' }));
@@ -2197,35 +2203,9 @@ export default function App() {
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={{ duration: 0.3 }}
             >
-              <button
-                type="button"
-                data-testid="new-empty-scene-btn"
-                data-guide-anchor="new-empty-scene"
-                onClick={handleNewEmptyScene}
-                style={{
-                  position: 'absolute',
-                  top: 16,
-                  right: 16,
-                  zIndex: 40,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '7px 14px',
-                  borderRadius: 10,
-                  border: '1px solid rgba(255, 255, 255, 0.14)',
-                  background: 'rgba(15, 23, 42, 0.78)',
-                  backdropFilter: 'blur(12px)',
-                  color: '#E2E8F0',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
-                }}
-              >
-                + New Empty 3D Scene
-              </button>
               <DropZone
                 initialPrompt={state.composerPrompt}
+                onOpenEmptyScene={handleNewEmptyScene}
                 onPromptDraftChange={retainComposerPrompt}
                 onImageDropped={handleImageDropped}
                 onMultipleImages={handleMultipleImages}
@@ -2562,6 +2542,8 @@ export default function App() {
             ? 'drop'
             : 'global'
         }
+        sidebarOpen={isNavigationOpen}
+        hoverPreviewOpen={isHoverPreviewOpen && !isNavigationOpen}
         onOpenTutorialModel={() => {
           useGuidanceStore.getState().startInteractiveTutorial(4);
           handleOpenTutorialModel();

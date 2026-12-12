@@ -55,6 +55,7 @@ interface DropZoneProps {
   onSelectCookieCutter?: () => void;
   onClearCookieCutter?: () => void;
   onOpenCookieCutter?: (input?: CutterInput) => void;
+  onOpenEmptyScene?: () => void;
 }
 
 const ACCEPTED_TYPES = { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] };
@@ -98,6 +99,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
   onCookieCutterFilesChange,
   onSelectCookieCutter,
   onClearCookieCutter,
+  onOpenEmptyScene,
   initialPrompt = '',
   onPromptDraftChange,
 }) => {
@@ -902,6 +904,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
         style={{ marginBottom: 36, textAlign: 'center', position: 'relative', zIndex: 1 }}
       >
         <motion.div
+          data-guide-anchor="wordmark"
           animate={isIntro ? {
             filter: [
               'drop-shadow(0 0 35px rgba(96,165,250,0.9)) drop-shadow(0 0 70px rgba(167,139,250,0.6))',
@@ -1225,7 +1228,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
               const isToolPill = action === 'plug' && Boolean(selectedTool);
               const selectedToolLabel = cookieCutterSelected ? 'Cookie cutter' : photogrammetrySelected ? 'Advanced photogrammetry' : 'Batch processing';
               const label = action === 'add' ? 'Add images' : isBatchPromptChoice ? 'Batch prompt options' : 'Modes';
-              const options: { label: string; description?: string; badge?: string; promptMode?: 'randomized' | 'custom'; multiple?: boolean; folder?: boolean; phone?: boolean; editor?: boolean; batch?: boolean; cutter?: boolean; photo?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = isBatchPromptChoice
+              const options: { label: string; description?: string; badge?: string; promptMode?: 'randomized' | 'custom'; multiple?: boolean; folder?: boolean; phone?: boolean; editor?: boolean; batch?: boolean; cutter?: boolean; photo?: boolean; emptyScene?: boolean; icon: React.ComponentProps<typeof ConnectionIcon>['variant'] }[] = isBatchPromptChoice
                 ? [
                     { label: 'Auto', description: 'Create a varied list from your idea', promptMode: 'randomized', icon: 'layers' },
                     { label: 'Manual', description: 'Write or edit every prompt yourself', promptMode: 'custom', icon: 'layers' },
@@ -1242,6 +1245,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                 : [
                     { label: 'Batch processing', description: needsToolChoice ? 'Separate models from independent images' : undefined, batch: true, icon: 'batch' },
                     ...(onOpenCookieCutter && !needsToolChoice ? [{ label: 'Cookie cutter', badge: 'EXPERIMENTAL', cutter: true, icon: 'cutter' as const }] : []),
+                    ...(onOpenEmptyScene && !needsToolChoice ? [{ label: 'Empty 3D Scene', description: 'Model, blend & sculpt from scratch — no AI', emptyScene: true, icon: 'layers' as const }] : []),
                   ];
               return (
                 <div key={action} style={{
@@ -1350,6 +1354,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                               return;
                             }
                             setActiveActionMenu(null);
+                            if (option.emptyScene) { onOpenEmptyScene?.(); return; }
                             if (option.cutter || option.batch || option.photo) { selectTool(option.cutter ? 'cutter' : option.batch ? 'batch' : 'photogrammetry'); return; }
                             if (action === 'plug' && option.multiple === undefined) return;
                             if (option.phone) {
@@ -1615,7 +1620,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
       </motion.div>
 
       {intakeError && <div role="alert" style={{ marginTop: 12, color: 'var(--red-400)', fontSize: 12 }}>{intakeError}</div>}
-      <div style={{ marginTop: 24, position: 'relative' }}>
+      <div data-guide-anchor="phone-pairing" style={{ marginTop: 24, position: 'relative' }}>
         <GenieLinkPanel
           ref={phonePanelRef}
           disabled={isGeneratingConcept}

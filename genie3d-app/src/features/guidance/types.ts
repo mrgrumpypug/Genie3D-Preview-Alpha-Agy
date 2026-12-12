@@ -74,4 +74,6 @@ export interface GuidanceCardSpec {
   /** Optional tour step metadata ("1 of 8"). */
   stepIndex?: number;
   stepTotal?: number;
+  /** Only show this card when the Project Hub sidebar is actually open. */
+  requiresSidebarOpen?: boolean;
 }

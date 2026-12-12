@@ -458,3 +458,76 @@
 .tutorial-reference-exit:hover {
   background: rgba(255, 255, 255, 0.16);
 }
+
+/* ── Compact Horizontal Banner Mode (auto-used in tight whitespace) ─────── */
+.guidance-card.is-banner-compact {
+  width: min(500px, calc(100vw - 32px));
+  flex-direction: row;
+  align-items: center;
+  border-radius: 18px;
+}
+
+.guidance-card.is-banner-compact .guidance-hero {
+  width: 92px;
+  min-width: 92px;
+  height: 82px;
+  aspect-ratio: auto;
+  max-height: none;
+  align-self: stretch;
+}
+
+.guidance-card.is-banner-compact .guidance-body {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  gap: 4px;
+  text-align: left;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.guidance-card.is-banner-compact .guidance-copy-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guidance-card.is-banner-compact .guidance-title {
+  font-size: 13.5px;
+}
+
+.guidance-card.is-banner-compact .guidance-text {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.guidance-card.is-banner-compact .guidance-dont-show {
+  justify-content: flex-start;
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.guidance-card.is-banner-compact .guidance-actions {
+  flex-shrink: 0;
+  margin-top: 0;
+  margin-left: 10px;
+}
+
+.guidance-card.is-banner-compact .guidance-primary-btn {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+
+.guidance-card.is-banner-compact .guidance-close-btn {
+  top: 6px;
+  left: 6px;
+  right: auto;
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+}

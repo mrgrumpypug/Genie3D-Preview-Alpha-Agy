@@ -2616,3 +2616,9 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 - Created clean `C:\Genie3D-Preview-Alpha-Agy` workspace from `mrgrumpypug/Genie3D-Preview-Alpha-Agy` (`main`) with NTFS junctions to shared `models/*`, `Hunyuan3D-weights`, `Hunyuan3D`, `venv`, and `runtimes`.
 - Added pre-rendered tutorial assets (`genie3d-app/public/tutorial/tutorial-reference.svg` and `tutorial-model.glb`) and expanded `genie3d-app/src/features/guidance/` across `drop` (8-step interactive tour + whitespace banner + Project Hub), `viewport` (tool rail video slot, context bar, quick controls, surface/materials, save/export, batch filmstrip), `batch-review`, and `segment`, plus `Help` menu controls in `TitleBar.tsx` and `docs/design/FLOATING_GUIDANCE_CARDS.md`.
 - Created Desktop shortcut `Genie 3D Alpha Dev.lnk` pointing to `C:\Genie3D-Preview-Alpha-Agy\launch.ps1 -Dev` with `genie3d-app\src-tauri\icons\icon.ico`.
+
+## 2026-12-13 — Antigravity — First-screen whitespace, banner collision, and Project Hub gating fixes
+
+- Removed stray `+ New Empty 3D Scene` button from the first screen (`App.tsx`) and placed `Empty 3D Scene` inside the `Modes` menu (`DropZone.tsx`) and `File → New Empty 3D Scene` (`TitleBar.tsx`).
+- Updated `FloatingGuidanceCard.tsx`, `guidanceCards.css`, `guidanceCatalog.ts`, and `GuidanceHost.tsx` so bottom/top whitespace banners auto-compact horizontally (`is-banner-compact`) to stay strictly between `Remote offline` / Omnibox and `StatusBar` without clipping, and `tip-project-hub` only appears when the Project Hub sidebar is open (anchored to its right edge) and is suppressed during hover sneak-peek.
+- Verified at 1280×760 in `scripts/diagnostics/guidance_cards_verify.mjs` with zero overlap/clipping, `npm run build` (exit 0), `npm run lint` (0 errors), and 47/47 Node unit tests passing.
