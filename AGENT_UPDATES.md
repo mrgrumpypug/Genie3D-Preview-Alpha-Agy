@@ -2601,3 +2601,7 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 
 - Certum's cart contains the selected one-year cloud certificate. Checkout requires the owner to sign in, review billing, pay, and verify identity directly with Certum after purchase.
 - Staged the vendor-signed installer for the signing workstation and verified the timestamp service and sealed MSIX inputs. The packer checks a requested timestamp and signed-package entry before promoting its output. Four test-double cases passed. Next action is to select the issued certificate in SimplySign and sign using its exact Windows publisher subject.
+
+## 2026-12-12 — Codex — Zero-budget Windows distribution
+
+- Certum enrollment is on hold. Prepared the existing MSIX packer for Partner Center's assigned identity and documented the Microsoft Store private-audience route. Both MakeAppx fixtures passed manifest and archive inspection with the previously qualified executable. Next action is owner verification with Microsoft and review of the disclosed first-launch runtime downloads through Store certification.

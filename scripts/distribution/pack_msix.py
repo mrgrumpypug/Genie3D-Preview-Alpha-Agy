@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 import zipfile
 
 from verify_stage import verify
@@ -21,19 +21,27 @@ ICONS = ROOT / "genie3d-app" / "src-tauri" / "icons"
 EXPECTED = {"Genie3D.exe", "AppxManifest.xml", "python/python.exe",
             "payload/distribution/runtime-lock.json", "payload/distribution/model-lock.json"}
 IDENTITY = "Genie3D.DecemberAlpha"
+DISPLAY_NAME = "Genie 3D"
 
 
-def manifest(publisher: str, version: str) -> str:
+def manifest(
+    publisher: str,
+    version: str,
+    *,
+    identity_name: str = IDENTITY,
+    display_name: str = DISPLAY_NAME,
+    publisher_display_name: str = DISPLAY_NAME,
+) -> str:
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
     xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
     xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
     IgnorableNamespaces="uap rescap">
-  <Identity Name="{IDENTITY}" Publisher={quoteattr(publisher)}
+  <Identity Name={quoteattr(identity_name)} Publisher={quoteattr(publisher)}
     Version={quoteattr(version)} ProcessorArchitecture="x64"/>
   <Properties>
-    <DisplayName>Genie 3D</DisplayName>
-    <PublisherDisplayName>Genie 3D</PublisherDisplayName>
+    <DisplayName>{escape(display_name)}</DisplayName>
+    <PublisherDisplayName>{escape(publisher_display_name)}</PublisherDisplayName>
     <Logo>Assets/StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -42,7 +50,7 @@ def manifest(publisher: str, version: str) -> str:
   <Resources><Resource Language="en-us"/></Resources>
   <Applications>
     <Application Id="Genie3D" Executable="Genie3D.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Genie 3D" Description="Turn photos into 3D models"
+      <uap:VisualElements DisplayName={quoteattr(display_name)} Description="Turn photos into 3D models"
         BackgroundColor="transparent" Square150x150Logo="Assets/Square150x150Logo.png"
         Square44x44Logo="Assets/Square44x44Logo.png"/>
     </Application>
@@ -66,6 +74,9 @@ def main() -> None:
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--publisher", default="CN=Genie 3D Preview")
+    parser.add_argument("--identity-name", default=IDENTITY, help="MSIX package identity name")
+    parser.add_argument("--display-name", default=DISPLAY_NAME, help="Name shown to the user")
+    parser.add_argument("--publisher-display-name", default=DISPLAY_NAME, help="Name shown for the publisher")
     parser.add_argument("--version", default="0.1.0.0")
     parser.add_argument("--certificate-thumbprint", help="Trusted code-signing certificate in CurrentUser/My")
     parser.add_argument("--timestamp-url", help="Issuer's RFC 3161 timestamp service for certificate signing")
@@ -90,7 +101,14 @@ def main() -> None:
             shutil.copytree(stage / directory, folder / directory)
         for name in ("StoreLogo.png", "Square150x150Logo.png", "Square44x44Logo.png"):
             shutil.copy2(ICONS / name, assets / name)
-        (folder / "AppxManifest.xml").write_text(manifest(args.publisher, args.version), encoding="utf-8")
+        package_manifest = manifest(
+            args.publisher,
+            args.version,
+            identity_name=args.identity_name,
+            display_name=args.display_name,
+            publisher_display_name=args.publisher_display_name,
+        )
+        (folder / "AppxManifest.xml").write_text(package_manifest, encoding="utf-8")
         package = Path(temp) / "Genie3D.msix"
         result = subprocess.run([sdk_tool("makeappx"), "pack", "/d", folder, "/p", package],
                                 capture_output=True, text=True, errors="replace")

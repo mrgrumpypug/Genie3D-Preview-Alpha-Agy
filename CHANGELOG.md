@@ -1,5 +1,7 @@
 # Changelog
 
+- 12 December 2026: added configurable Windows MSIX manifest names for Microsoft Store submission and documented its zero-cost private audience option.
+
 - 11 December 2026: bundled the original Inter fonts for offline rendering on Windows and macOS. Verified the existing Genie 3D wordmark uses the brand font in the release build.
 
 - 11 December 2026: polished selected primary actions and first-run setup with tinted glass. Moved experimental options into Developer Tools, improved Cookie Cutter tracing, and added isolated MSIX and Apple Silicon packaging paths.
