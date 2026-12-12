@@ -29,6 +29,21 @@
   cursor: default;
 }
 
+.schedule-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary, #E2E8F0);
+  border-radius: var(--radius-full, 9999px);
+  cursor: pointer;
+}
+
+.schedule-action-pill:disabled,
 .sidebar-submenu-toolbar button:disabled {
   opacity: 0.45;
   cursor: default;

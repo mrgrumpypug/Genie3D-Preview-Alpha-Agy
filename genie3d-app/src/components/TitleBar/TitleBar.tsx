@@ -11,6 +11,7 @@ import { TitleBarMenu, type MenuItem } from './TitleBarMenu';
 import { SidePanelIcon } from '../Shell/SidePanelIcon';
 import { NavigationHistoryControls } from '../../features/documents/NavigationHistoryControls';
 import { DocumentDockToggle } from '../../features/documents/DocumentDockToggle';
+import { BrandMark } from '../BrandMark';
 
 export interface TitleBarProps {
   onStartNew: () => void;
@@ -33,6 +34,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 }) => {
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [helpMenuOpen, setHelpMenuOpen] = useState(false);
   const [isMaxHovered, setIsMaxHovered] = useState(false);
 
   const { isDevModalOpen, setDevModalOpen, showWireframe, setWireframe } = useDevStore();
@@ -322,6 +324,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               onClick={(e) => {
                 e.stopPropagation();
                 setViewMenuOpen(false);
+                setHelpMenuOpen(false);
                 setFileMenuOpen(!fileMenuOpen);
               }}
             >
@@ -358,6 +361,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               onClick={(e) => {
                 e.stopPropagation();
                 setFileMenuOpen(false);
+                setHelpMenuOpen(false);
                 setViewMenuOpen(!viewMenuOpen);
               }}
             >
@@ -371,15 +375,109 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             />
           </motion.div>
 
-          {/* Help */}
+          {/* Help Menu / About & Shortcuts Popover */}
           <motion.div
             initial={isIntro ? { opacity: 0, x: -8 } : { opacity: 1, x: 0 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.22, delay: isIntro ? 1.55 : 0, ease: 'easeOut' }}
-            className="titlebar-menu-item"
-            style={{ cursor: 'default' }}
+            style={{ position: 'relative', display: 'flex', alignItems: 'center', height: '100%' }}
           >
-            Help
+            <button
+              type="button"
+              className={`titlebar-menu-item ${helpMenuOpen ? 'active' : ''}`}
+              aria-expanded={helpMenuOpen}
+              aria-haspopup="dialog"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFileMenuOpen(false);
+                setViewMenuOpen(false);
+                setHelpMenuOpen((open) => !open);
+              }}
+              style={{
+                background: 'transparent',
+                border: 0,
+                font: 'inherit',
+                color: 'inherit',
+                cursor: 'pointer',
+              }}
+            >
+              Help
+            </button>
+
+            {helpMenuOpen && (
+              <>
+                <div
+                  style={{ position: 'fixed', inset: 0, zIndex: 900 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHelpMenuOpen(false);
+                  }}
+                />
+                <div
+                  role="dialog"
+                  aria-label="About Genie3D and Keyboard Shortcuts"
+                  className="liquid-glass-surface"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setHelpMenuOpen(false);
+                    }
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 4px)',
+                    left: 0,
+                    zIndex: 1000,
+                    minWidth: 280,
+                    borderRadius: 16,
+                    padding: 14,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottom: '1px solid rgba(210, 225, 255, 0.12)' }}>
+                    <BrandMark variant="shaded" size={28} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--white)' }}>Genie3D Preview Alpha</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Local Photo-to-3D Studio • v0.1.0</div>
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 10, fontSize: 11, fontWeight: 600, color: 'var(--titlebar-fg)', letterSpacing: '0.02em' }}>
+                    Keyboard Shortcuts
+                  </div>
+                  <div style={{ display: 'grid', gap: 6, marginTop: 6, fontSize: 12 }}>
+                    {[
+                      ['Project Hub', 'Ctrl+B'],
+                      ['Open Project', 'Ctrl+O'],
+                      ['New Project', 'Ctrl+N'],
+                      ['Save Project', 'Ctrl+S'],
+                      ['Save Project As', 'Ctrl+Shift+S'],
+                      ['Developer Tools', 'Ctrl+Shift+D'],
+                    ].map(([label, shortcut]) => (
+                      <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
+                        <span style={{ color: 'var(--text-primary)' }}>{label}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>{shortcut}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="liquid-glass-pill"
+                      onClick={() => setHelpMenuOpen(false)}
+                      style={{
+                        padding: '4px 12px',
+                        fontSize: 11,
+                        color: 'var(--text-primary)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </motion.div>
         </div>
       </div>
@@ -421,11 +519,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <span className="titlebar-app-name">– Genie3D Preview Alpha</span>
             </div>
           ) : isNewThread ? (
-            <span className="titlebar-app-name" style={{ color: 'var(--titlebar-fg)', fontWeight: 500 }}>
-              Genie3D Preview Alpha
+            <span className="titlebar-app-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--titlebar-fg)', fontWeight: 500 }}>
+              <BrandMark variant="small-one-ink" size={14} />
+              <span>Genie3D Preview Alpha</span>
             </span>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <BrandMark variant="small-one-ink" size={14} />
               <button
                 type="button"
                 className="titlebar-document-title"

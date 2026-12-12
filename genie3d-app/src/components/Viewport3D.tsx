@@ -1977,8 +1977,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             onClick={onOpenBatchReferences}
           >
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16M12 9h6M12 13h4" />
-            </svg><span>Project</span>
+              <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7.5 5v14M16.5 5v14M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21" />
+            </svg><span>Batch</span>
           </button>
         ) : (
           <ProjectExplorerToggle />

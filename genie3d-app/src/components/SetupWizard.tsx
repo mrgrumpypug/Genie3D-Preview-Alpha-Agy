@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { BrandMark } from './BrandMark';
 import './setupWizard.css';
 
 interface SetupStatus {
@@ -85,7 +86,10 @@ export function SetupWizard() {
       }
     }}>
     <section className="setup-card">
-      <h1 id="setup-title">Set up Genie 3D</h1>
+      <div className="setup-brand-header">
+        <BrandMark variant="master" size={44} />
+        <h1 id="setup-title">Set up Genie 3D</h1>
+      </div>
       <p>Download the modules for turning one photo or a set of photos into a 3D model.</p>
       <p className="setup-download-size">{gib(status.requiredBytes)} GiB of model files, plus about 2.8 GiB for the runtime.</p>
       <div className="setup-progress" role="status" aria-live="polite">
@@ -108,7 +112,7 @@ export function SetupWizard() {
         <label><input type="checkbox" checked={includeConcepts} disabled={busy}
           onChange={event => setIncludeConcepts(event.target.checked)} /> Also install text-to-image models</label>
       </details>
-      <button type="button" className="btn glass-action" disabled={busy} onClick={() => void start()}>
+      <button type="button" className="btn glass-action liquid-glass-btn-primary" disabled={busy} onClick={() => void start()}>
         {busy ? 'Setting up…' : status.phase === 'error' || requestError ? 'Retry setup' : 'Download modules'}
       </button>
       <small>Interrupted downloads resume when you retry.</small>

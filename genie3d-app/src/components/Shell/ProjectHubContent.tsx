@@ -958,7 +958,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
               <span className="projects-empty-label">No projects yet</span>
               <button
                 type="button"
-                className="projects-empty-cta"
+                className="projects-empty-cta liquid-glass-btn-primary"
                 onClick={() => {
                   setExpandedSection(null);
                   handleNewProjectClick();
@@ -1553,7 +1553,7 @@ export const ProjectHubContent: React.FC<ProjectHubContentProps> = ({
           setExpandedSection(null);
           handleNewProjectClick();
         }}
-        className="drawer-new-project-btn"
+        className="drawer-new-project-btn liquid-glass-btn-primary"
         title="Start a new project (Ctrl+N)"
       >
         <svg
