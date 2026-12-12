@@ -13,6 +13,7 @@ import { NavigationHistoryControls } from '../../features/documents/NavigationHi
 import { DocumentDockToggle } from '../../features/documents/DocumentDockToggle';
 import { BrandMark } from '../BrandMark';
 import { AppSettingsModal } from './AppSettingsModal';
+import { useGuidanceStore } from '../../features/guidance/useGuidanceStore';
 
 export interface TitleBarProps {
   onStartNew: () => void;
@@ -40,6 +41,15 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   const [isMaxHovered, setIsMaxHovered] = useState(false);
 
   const { isDevModalOpen, setDevModalOpen, showWireframe, setWireframe } = useDevStore();
+  const {
+    guidedUseEnabled,
+    setGuidedUseEnabled,
+    restartGuidedTour,
+    startInteractiveTutorial,
+    resetDismissedTips,
+    setPreferencesOpen,
+    setShowcaseOpen,
+  } = useGuidanceStore();
   const {
     projectName,
     isDirty,
@@ -306,6 +316,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
           <button
             type="button"
+            data-guide-anchor="project-hub"
             onClick={onToggleNavigation}
             onMouseEnter={onHoverNavigationEnter}
             onMouseLeave={onHoverNavigationLeave}
@@ -470,6 +481,74 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                         <span style={{ color: 'var(--text-muted)', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>{shortcut}</span>
                       </div>
                     ))}
+                  </div>
+                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(210, 225, 255, 0.12)' }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--titlebar-fg)', letterSpacing: '0.02em', marginBottom: 6 }}>
+                      Guided Use & Tutorials
+                    </div>
+                    <div style={{ display: 'grid', gap: 4 }}>
+                      {[
+                        {
+                          label: guidedUseEnabled ? '✓ Guided Use (On)' : 'Guided Use (Off)',
+                          action: () => setGuidedUseEnabled(!guidedUseEnabled),
+                        },
+                        {
+                          label: 'Try Interactive 3D Tutorial',
+                          action: () => {
+                            startInteractiveTutorial(4);
+                            window.dispatchEvent(new CustomEvent('genie:open-tutorial-model'));
+                            setHelpMenuOpen(false);
+                          },
+                        },
+                        {
+                          label: 'Restart Guided Tour',
+                          action: () => {
+                            restartGuidedTour();
+                            setHelpMenuOpen(false);
+                          },
+                        },
+                        {
+                          label: 'Guided Use Preferences…',
+                          action: () => {
+                            setPreferencesOpen(true);
+                            setHelpMenuOpen(false);
+                          },
+                        },
+                        {
+                          label: 'Reset Dismissed Tips',
+                          action: () => {
+                            resetDismissedTips();
+                            setHelpMenuOpen(false);
+                          },
+                        },
+                        {
+                          label: 'Guidance Card Gallery',
+                          action: () => {
+                            setShowcaseOpen(true);
+                            setHelpMenuOpen(false);
+                          },
+                        },
+                      ].map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={item.action}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            background: 'rgba(255, 255, 255, 0.04)',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            borderRadius: 8,
+                            padding: '6px 10px',
+                            fontSize: 12,
+                            color: 'var(--text-primary)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
                     <button

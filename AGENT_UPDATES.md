@@ -2610,3 +2610,9 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 
 - Ported the unified Single & Batch Interactive 3D Modeling & Sculpting Workspace (`FloatingToolRail`, `ModelingContextBar`, canonical `useModelingStore`, Claydash-derived `modeling_sdf.rs`/`sdfEngine.ts`, Claykit-derived `modeling_geom.rs`/`booleanEngine.ts`/`repairEngine.ts`, R3F `ModelingSceneLayer`/`SculptBrushController`/`PlaneCutController`, Workflow B scratch scene, and `THIRD_PARTY_NOTICES.md`) onto `3fe4187` while preserving all Liquid Glass, Reflector brand kit, Modes intake, and Windows Toast notification changes.
 - Task record: [2026-12-12-interactive-modeling-workspace.md](docs/agent/tasks/2026-12-12-interactive-modeling-workspace.md).
+
+## 2026-12-12 — Antigravity — Floating Guidance System, Interactive 3D Tutorial & Clean Workspace
+
+- Created clean `C:\Genie3D-Preview-Alpha-Agy` workspace from `mrgrumpypug/Genie3D-Preview-Alpha-Agy` (`main`) with NTFS junctions to shared `models/*`, `Hunyuan3D-weights`, `Hunyuan3D`, `venv`, and `runtimes`.
+- Added pre-rendered tutorial assets (`genie3d-app/public/tutorial/tutorial-reference.svg` and `tutorial-model.glb`) and expanded `genie3d-app/src/features/guidance/` across `drop` (8-step interactive tour + whitespace banner + Project Hub), `viewport` (tool rail video slot, context bar, quick controls, surface/materials, save/export, batch filmstrip), `batch-review`, and `segment`, plus `Help` menu controls in `TitleBar.tsx` and `docs/design/FLOATING_GUIDANCE_CARDS.md`.
+- Created Desktop shortcut `Genie 3D Alpha Dev.lnk` pointing to `C:\Genie3D-Preview-Alpha-Agy\launch.ps1 -Dev` with `genie3d-app\src-tauri\icons\icon.ico`.

@@ -980,6 +980,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
           transition: 'all 0.22s cubic-bezier(0.4, 0, 0.2, 1)',
           zIndex: 50,
         }}
+        data-guide-anchor="omnibox"
       >
         {/* Keep glass off the content ancestor so nested popups can blur the scene behind it. */}
         <div aria-hidden="true" style={{
@@ -1420,6 +1421,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
                     ref={action === 'plug' ? connectionsButtonRef : undefined}
                     type="button"
                     className="omnibox-action-trigger"
+                    data-guide-anchor={action === 'plug' ? 'modes' : undefined}
                     disabled={pendingIntake > 0 || isGeneratingConcept}
                     aria-label={isToolPill ? selectedToolLabel : label}
                     aria-haspopup="menu"

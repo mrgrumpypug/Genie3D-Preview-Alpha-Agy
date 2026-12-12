@@ -2404,7 +2404,7 @@ export const SegmentView: React.FC<SegmentViewProps> = ({ prompt, modelId, isGen
       <div style={{ flex: 1, width: '100%', display: 'flex', overflow: 'hidden', position: 'relative' }}>
         
         {/* Left Side Panel (ToolRail) - extends full height from top horizontal panel to bottom status bar */}
-        <div style={{
+        <div data-guide-anchor="segment-tools" style={{
           position: 'relative',
           zIndex: 100,
           display: 'flex',

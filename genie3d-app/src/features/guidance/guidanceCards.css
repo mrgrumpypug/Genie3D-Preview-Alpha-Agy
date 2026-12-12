@@ -1,0 +1,460 @@
+/* ==========================================================================
+   Genie3D Floating Guidance, Tutorial & Banner Card System
+   Glassmorphic cards inspired by clean fading hero headers, pill CTAs,
+   toggle rows, and monochrome circular confirmation timers.
+   ========================================================================== */
+
+.guidance-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 940;
+  background: rgba(3, 6, 14, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.guidance-card {
+  position: fixed;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(24, 30, 44, 0.86), rgba(11, 15, 24, 0.92));
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #F8FAFC;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  pointer-events: auto;
+  animation: guidance-card-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes guidance-card-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── Sizes ──────────────────────────────────────────────────────────────── */
+.guidance-card.is-mini {
+  width: min(264px, calc(100vw - 24px));
+}
+.guidance-card.is-normal {
+  width: min(324px, calc(100vw - 24px));
+}
+.guidance-card.is-large {
+  width: min(392px, calc(100vw - 24px));
+}
+.guidance-card.is-maxi {
+  width: min(468px, calc(100vw - 24px));
+}
+
+/* ── Centered Banner Placements ─────────────────────────────────────────── */
+.guidance-card.banner-top {
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.guidance-card.banner-center {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.guidance-card.banner-bottom {
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* ── Hero Header + Ratios + Tones ───────────────────────────────────────── */
+.guidance-hero {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.guidance-hero.ratio-compact {
+  aspect-ratio: 2.35 / 1;
+  max-height: 120px;
+}
+.guidance-hero.ratio-standard {
+  aspect-ratio: 16 / 9;
+  max-height: 164px;
+}
+.guidance-hero.ratio-square {
+  aspect-ratio: 1 / 1;
+  max-height: 220px;
+}
+.guidance-hero.ratio-wide {
+  aspect-ratio: 21 / 9;
+  max-height: 110px;
+}
+
+.guidance-hero.tone-cobalt {
+  background: linear-gradient(180deg, #0D7DF2 0%, #2794FF 65%, rgba(20, 26, 38, 0.92) 100%);
+}
+.guidance-hero.tone-lavender {
+  background: linear-gradient(180deg, rgba(167, 139, 250, 0.62) 0%, rgba(124, 58, 237, 0.25) 58%, rgba(17, 22, 34, 0.96) 100%);
+}
+.guidance-hero.tone-ocean {
+  background: radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.72), rgba(29, 78, 216, 0.45) 55%, rgba(15, 20, 32, 0.96) 100%);
+}
+.guidance-hero.tone-obsidian {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(11, 15, 24, 0.96) 100%);
+}
+
+.guidance-svg {
+  width: 86%;
+  height: 86%;
+  display: block;
+}
+
+.guidance-hero-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.guidance-video-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(248, 250, 252, 0.86);
+  background: rgba(11, 15, 24, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.guidance-close-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(11, 15, 24, 0.48);
+  color: rgba(248, 250, 252, 0.88);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  transition: background 0.15s ease;
+}
+.guidance-close-btn:hover {
+  background: rgba(11, 15, 24, 0.78);
+}
+
+/* ── Body ───────────────────────────────────────────────────────────────── */
+.guidance-body {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+.guidance-card.is-mini .guidance-body {
+  padding: 12px 14px 14px;
+  gap: 8px;
+}
+
+.guidance-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(147, 197, 253, 0.86);
+}
+
+.guidance-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #F8FAFC;
+}
+
+.guidance-card.is-mini .guidance-title {
+  font-size: 14px;
+}
+
+.guidance-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: rgba(226, 232, 240, 0.74);
+}
+
+/* ── Toggle Rows (Inspiration #3) ───────────────────────────────────────── */
+.guidance-toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  text-align: left;
+}
+
+.guidance-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.guidance-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guidance-toggle-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #F8FAFC;
+}
+
+.guidance-toggle-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(226, 232, 240, 0.62);
+}
+
+.guidance-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.guidance-switch.is-on {
+  background: #3B82F6;
+}
+
+.guidance-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  transition: transform 0.18s ease;
+}
+
+.guidance-switch.is-on .guidance-switch-knob {
+  transform: translateX(16px);
+}
+
+/* ── Don't Show Again Checkbox ──────────────────────────────────────────── */
+.guidance-dont-show {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.68);
+  cursor: pointer;
+  user-select: none;
+}
+
+.guidance-dont-show input {
+  accent-color: #FFFFFF;
+  cursor: pointer;
+}
+
+/* ── Actions & Pill CTA ─────────────────────────────────────────────────── */
+.guidance-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.guidance-primary-btn {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  border: none;
+  background: #FFFFFF;
+  color: #0B0F1A;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.guidance-card.is-mini .guidance-primary-btn {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.guidance-primary-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.guidance-primary-btn:disabled {
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(248, 250, 252, 0.65);
+  cursor: not-allowed;
+}
+
+.guidance-secondary-btn {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(226, 232, 240, 0.85);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.guidance-secondary-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ── Monochrome Countdown Ring ──────────────────────────────────────────── */
+.guidance-countdown-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.guidance-countdown-num {
+  position: absolute;
+  font-size: 9px;
+  font-weight: 700;
+  color: #FFFFFF;
+  line-height: 1;
+}
+
+/* ── Looping Placeholder Motion ─────────────────────────────────────────── */
+.guidance-orbit-blob {
+  animation: guidance-blob-float 3.2s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@keyframes guidance-blob-float {
+  0%, 100% {
+    transform: translate(0px, 0px);
+  }
+  50% {
+    transform: translate(-8px, -2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guidance-card,
+  .guidance-orbit-blob {
+    animation: none !important;
+  }
+}
+
+.guidance-hero-image {
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.tutorial-reference-pill {
+  position: fixed;
+  top: 96px;
+  right: 16px;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.82);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  color: #F8FAFC;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.tutorial-reference-thumb {
+  width: 44px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.tutorial-reference-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tutorial-reference-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #F8FAFC;
+}
+
+.tutorial-reference-sub {
+  font-size: 10.5px;
+  color: rgba(226, 232, 240, 0.65);
+}
+
+.tutorial-reference-exit {
+  margin-left: 4px;
+  padding: 4px 9px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #E2E8F0;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tutorial-reference-exit:hover {
+  background: rgba(255, 255, 255, 0.16);
+}

@@ -2422,10 +2422,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         )}
 
         {/* UV Texture toggle */}
-        <button className="btn-icon" disabled={isGenerating || switchingMesh || !batchSlotReadyMesh || Boolean(materialSource)} aria-label="Edit surface"
-          onClick={() => void openSurface()} style={{ width: 'auto', padding: '6px 10px' }}>Surface</button>
-        <button className="btn-icon" disabled={isGenerating || switchingMesh || !batchSlotReadyMesh} aria-label="Edit materials"
-          onClick={() => void openMaterials()} style={{ width: 'auto', padding: '6px 10px' }}>Materials</button>
+        <div data-guide-anchor="surface-materials" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <button className="btn-icon" disabled={isGenerating || switchingMesh || !batchSlotReadyMesh || Boolean(materialSource)} aria-label="Edit surface"
+            onClick={() => void openSurface()} style={{ width: 'auto', padding: '6px 10px' }}>Surface</button>
+          <button className="btn-icon" disabled={isGenerating || switchingMesh || !batchSlotReadyMesh} aria-label="Edit materials"
+            onClick={() => void openMaterials()} style={{ width: 'auto', padding: '6px 10px' }}>Materials</button>
+        </div>
         <label style={{ 
           display: 'flex', alignItems: 'center', gap: 8, height: 32,
           cursor: textureAvailable ? 'pointer' : 'not-allowed',
@@ -2487,6 +2489,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
         {/* Segmented Save Project Button replacing Export button */}
         <div
+          data-guide-anchor="save-export"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -2586,7 +2589,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           position: 'relative',
         }}>
           {/* Full-viewport-width Contextual Modeling Bar */}
-          <div style={{ width: '100%', flexShrink: 0 }}>
+          <div data-guide-anchor="modeling-context" style={{ width: '100%', flexShrink: 0 }}>
             <ModelingContextBar
               canUndo={unifiedCanUndo}
               canRedo={unifiedCanRedo}
@@ -2678,13 +2681,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           />
         )}
 
-        <FloatingToolRail
-          disabled={isGenerating}
-          onNewEmptyScene={onNewEmptyScene}
-          wireframe={wireframe}
-          onToggleWireframe={() => setWireframe(w => !w)}
-          onResetView={handleResetZoom}
-        />
+        <div data-guide-anchor="modeling-rail">
+          <FloatingToolRail
+            disabled={isGenerating}
+            onNewEmptyScene={onNewEmptyScene}
+            wireframe={wireframe}
+            onToggleWireframe={() => setWireframe(w => !w)}
+            onResetView={handleResetZoom}
+          />
+        </div>
 
         {batchSlotReadyMesh ? (
         <Canvas
@@ -2827,18 +2832,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         )}
 
         {batchGroup ? (
-          <GenerationHistoryRail
-            label="Batch 3D models"
-            selectedId={activeBatchItem?.id ?? null}
-            artifacts={batchRailArtifacts}
-            onSelect={id => onSelectBatchItem?.(id)}
-            style={{
-              position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
-              zIndex: 55, maxWidth: 'calc(100% - 240px)',
-              pointerEvents: (switchingMesh || isHubOpen) ? 'none' : undefined,
-              opacity: isHubOpen ? 0 : 1, transition: 'opacity 0.2s ease-out',
-            }}
-          />
+          <div data-guide-anchor="batch-filmstrip">
+            <GenerationHistoryRail
+              label="Batch 3D models"
+              selectedId={activeBatchItem?.id ?? null}
+              artifacts={batchRailArtifacts}
+              onSelect={id => onSelectBatchItem?.(id)}
+              style={{
+                position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)',
+                zIndex: 55, maxWidth: 'calc(100% - 240px)',
+                pointerEvents: (switchingMesh || isHubOpen) ? 'none' : undefined,
+                opacity: isHubOpen ? 0 : 1, transition: 'opacity 0.2s ease-out',
+              }}
+            />
+          </div>
         ) : (
           <GenerationHistoryRail label="Mesh generation history" selectedId={activeMeshId}
             artifacts={meshVersions.map(mesh => ({ id: mesh.id, previewUrl: mesh.previewUrl, label: mesh.label }))}
@@ -2882,7 +2889,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
 
         {/* Floating Viewport Quick Controls (Spin & Orientation) */}
-        {batchSlotReadyMesh && <div style={{
+        {batchSlotReadyMesh && <div data-guide-anchor="viewport-quick-controls" style={{
           position: 'absolute',
           top: 12,
           left: 72,

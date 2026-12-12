@@ -497,7 +497,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       siblings={draft.images.filter(item => (item.sheet?.id ?? item.id) === (editImage.sheet?.id ?? editImage.id))}
       modelBusy={draft.images.some(item => item.selectionStatus === 'selecting' || (item.included && !item.sheetChecked)) && !draft.images.some(item => item.selectionError?.includes('Detection paused'))}
       onApply={applyRegions} onClose={() => setSheetEditorId(null)} />}
-    <header className="br-toolbar" style={generationLayout.toolbar} inert={!!editImage}>
+    <header className="br-toolbar" data-guide-anchor="batch-review" style={generationLayout.toolbar} inert={!!editImage}>
       <button
         type="button"
         className="btn btn-ghost br-back-btn"

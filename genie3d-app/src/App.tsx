@@ -33,6 +33,9 @@ import { ProgressOverlay } from './components/ProgressOverlay';
 import { Viewport3D, type ViewportPreviewController } from './components/Viewport3D';
 import { useModelingStore } from './features/modeling/useModelingStore';
 import { SCRATCH_SCENE_ID } from './features/modeling/types';
+import { GuidanceHost } from './features/guidance/GuidanceHost';
+import { useGuidanceStore } from './features/guidance/useGuidanceStore';
+import { createResetSceneSeriousNotice } from './features/guidance/guidanceCatalog';
 import { ProjectExplorer, ProjectExplorerToggle, ProjectAssetView } from './components/ProjectExplorer';
 import { projectSources } from './components/projectExplorerTree';
 import { runProjectNavigation, useProjectExplorer, type ExplorerTarget } from './store/useProjectExplorer';
@@ -1257,17 +1260,59 @@ export default function App() {
     setNewProjectChoiceOpen(false);
   }, [prepareProjectSwitch]);
   const handleNewEmptyScene = useCallback(() => {
-    useModelingStore.getState().resetSession(SCRATCH_SCENE_ID);
-    useModelingStore.getState().setActiveSession(SCRATCH_SCENE_ID);
-    useModelingStore.getState().setActiveTool('add_shape');
+    const startScratch = () => {
+      useModelingStore.getState().resetSession(SCRATCH_SCENE_ID);
+      useModelingStore.getState().setActiveSession(SCRATCH_SCENE_ID);
+      useModelingStore.getState().setActiveTool('add_shape');
+      setState(previous => ({
+        ...previous,
+        view: 'viewport',
+        glbUrl: undefined,
+        jobId: SCRATCH_SCENE_ID,
+        error: undefined,
+      }));
+    };
+    const existingScratch = useModelingStore.getState().sessions[SCRATCH_SCENE_ID];
+    const hasUnsavedScratchNodes =
+      state.view === 'viewport' &&
+      state.jobId === SCRATCH_SCENE_ID &&
+      Boolean(existingScratch && existingScratch.nodes.length > 0);
+    if (hasUnsavedScratchNodes) {
+      useGuidanceStore.getState().showSeriousNotice(createResetSceneSeriousNotice(startScratch));
+      return;
+    }
+    startScratch();
+  }, [setState, state.view, state.jobId]);
+
+  const handleOpenTutorialModel = useCallback(() => {
+    useGuidanceStore.getState().setGuidedUseEnabled(true);
+    useModelingStore.getState().resetSession('tutorial-demo-model');
+    useModelingStore.getState().setActiveSession('tutorial-demo-model');
     setState(previous => ({
       ...previous,
       view: 'viewport',
-      glbUrl: undefined,
-      jobId: SCRATCH_SCENE_ID,
+      glbUrl: '/tutorial/tutorial-model.glb',
+      jobId: 'tutorial-demo-model',
+      generateTexture: false,
       error: undefined,
     }));
   }, [setState]);
+
+  const handleExitTutorialModel = useCallback(() => {
+    useGuidanceStore.getState().exitInteractiveTutorial();
+    setState(previous => ({
+      ...previous,
+      view: 'drop',
+      glbUrl: undefined,
+      jobId: undefined,
+    }));
+  }, [setState]);
+
+  React.useEffect(() => {
+    const onOpenTutorial = () => handleOpenTutorialModel();
+    window.addEventListener('genie:open-tutorial-model', onOpenTutorial);
+    return () => window.removeEventListener('genie:open-tutorial-model', onOpenTutorial);
+  }, [handleOpenTutorialModel]);
   const handleStartNew = useCallback(() => {
     if (useProjectStore.getState().isSaving) {
       setState(previous => ({ ...previous, error: 'Wait for the project to finish saving.' }));
@@ -2155,6 +2200,7 @@ export default function App() {
               <button
                 type="button"
                 data-testid="new-empty-scene-btn"
+                data-guide-anchor="new-empty-scene"
                 onClick={handleNewEmptyScene}
                 style={{
                   position: 'absolute',
@@ -2504,6 +2550,24 @@ export default function App() {
       </WorkspaceRevealShell>
 
       {/* VS Code style bottom status bar with Live Hardware HUD */}
+      <GuidanceHost
+        activeSurface={
+          batchReviewOpen
+            ? 'batch-review'
+            : state.view === 'viewport'
+            ? 'viewport'
+            : state.view === 'segment'
+            ? 'segment'
+            : state.view === 'drop'
+            ? 'drop'
+            : 'global'
+        }
+        onOpenTutorialModel={() => {
+          useGuidanceStore.getState().startInteractiveTutorial(4);
+          handleOpenTutorialModel();
+        }}
+        onExitTutorialModel={handleExitTutorialModel}
+      />
       <StatusBar
         isIntro={isIntro}
         onStatusChange={handleApiStatusChange}
