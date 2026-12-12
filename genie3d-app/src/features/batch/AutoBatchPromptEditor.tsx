@@ -82,7 +82,7 @@ export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed, gen
     }))}
     toolbar={draft.plan && !busy && <button ref={menuButton} type="button" className="batch-auto-settings-trigger"
       aria-expanded={settingsOpen} aria-controls={settingsId} disabled={!draft.plan || busy}
-      onClick={() => setSettingsOpen(open => !open)}><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--bg-card, #151c2b)"/><circle cx="15" cy="17" r="3" fill="var(--bg-card, #151c2b)"/></svg>Variations <svg className="batch-auto-chevron" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m6 9 6 6 6-6"/></svg></button>}
+      onClick={() => setSettingsOpen(open => !open)}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--bg-card, #151c2b)"/><circle cx="15" cy="17" r="3" fill="var(--bg-card, #151c2b)"/></svg>Variations <svg className="batch-auto-chevron" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>}
     notice={<>
       {busy && <p className="batch-auto-message" role="status">{stage}<span className="batch-auto-elapsed">{elapsed > 0 ? ` · ${elapsed}s` : ''}</span></p>}
       {needsInstall && !busy && <div className="batch-auto-message"><p>Create variations privately on this device.</p>
@@ -103,11 +103,11 @@ export function AutoBatchPromptEditor({ draft, onChange, onClose, onProceed, gen
     rowActions={index => <div className="batch-auto-row-actions">
       <button type="button" className="batch-auto-icon" aria-label={`Reroll prompt ${index + 1}`} disabled={busy || draft.rows[index].locked}
         onClick={() => mutate(current => rerollVariation(current, index, newVariationSeed()))}>
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m17 3 4 4-4 4M3 17h3c5 0 7-10 12-10h3M17 13l4 4-4 4M3 7h3c1.5 0 2.8.9 4 2.3M14 14.7c1.2 1.4 2.5 2.3 4 2.3h3" /></svg>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m17 3 4 4-4 4M3 17h3c5 0 7-10 12-10h3M17 13l4 4-4 4M3 7h3c1.5 0 2.8.9 4 2.3M14 14.7c1.2 1.4 2.5 2.3 4 2.3h3" /></svg>
       </button>
       <button type="button" className="batch-auto-icon" aria-label={`${draft.rows[index].locked ? 'Unlock' : 'Lock'} prompt ${index + 1}`}
         aria-pressed={draft.rows[index].locked} onClick={() => mutate(current => ({ ...current, rows: current.rows.map((row, position) => position === index ? { ...row, locked: !row.locked } : row) }))}>
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><rect x="5" y="10" width="14" height="11" rx="2" /><path d={draft.rows[index].locked ? 'M8 10V6a4 4 0 0 1 8 0v4' : 'M8 10V6a4 4 0 0 1 8 0'} /></svg>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="10" width="14" height="11" rx="2" /><path d={draft.rows[index].locked ? 'M8 10V6a4 4 0 0 1 8 0v4' : 'M8 10V6a4 4 0 0 1 8 0'} /></svg>
       </button>
     </div>} />;
 }

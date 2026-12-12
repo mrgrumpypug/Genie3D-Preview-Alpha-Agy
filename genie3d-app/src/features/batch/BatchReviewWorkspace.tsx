@@ -2,7 +2,6 @@ import { companionWorkspace } from '../phone/workspaceDesktop';
 import { useCompanionWorkspace } from '../phone/useCompanionWorkspace';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BatchGenerationSettings } from './BatchGenerationSettings';
-import { ConnectionIcon } from '../../components/ConnectionIcon';
 import { GenerationHistoryRail, type HistoryPreview } from '../../components/GenerationHistoryRail';
 import { ReferenceGenerationVisualizer } from '../../components/ReferenceGenerationVisualizer';
 import { ThumbnailProgressPill } from '../../components/ThumbnailProgressPill';
@@ -127,10 +126,18 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
     }
   }, [draft.groupId, initialGroup]);
   useEffect(() => {
+    if (!open) {
+      startedFromDraftRef.current = false;
+      return;
+    }
+    if (draft.groupId) startedFromDraftRef.current = false;
+  }, [open, draft.groupId]);
+  useEffect(() => {
     if (!open || draft.kind !== 'images' || !startedFromDraftRef.current || !group || !draft.groupId) return;
     if (group.id !== draft.groupId || autoEntered3DRef.current === group.id) return;
     if (group.status === 'RUNNING' || group.status === 'WAITING') {
       autoEntered3DRef.current = group.id;
+      startedFromDraftRef.current = false;
       const focusId = group.items?.find(item => item.status === 'RUNNING' || item.status === 'QUEUED')?.id ?? group.items?.[0]?.id ?? null;
       onStart3D?.(group, focusId);
     }
@@ -426,10 +433,19 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
   const totalConceptReady = group?.counts?.CONCEPT_READY ?? readyOnPage.length;
   const excludedReadyOnPage = readyOnPage.filter(item => excludedFor3D.has(item.id)).length;
   const includedReadyCount = Math.max(0, totalConceptReady - excludedReadyOnPage);
+  const openChildProject = (item: BatchItem) => {
+    if (!group || !item.result?.project || busy) return;
+    const path = childProjectPath(group, item);
+    onClose();
+    window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: path }));
+  };
+  const completedBatch = group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED && !awaiting3D;
+  const canOpenSelectedProject = Boolean(locked && completedBatch && job?.status === 'SUCCEEDED' && job?.result?.project);
   const primary = () => {
     if (!locked || group?.status === 'DRAFT') void start();
     else if (activeStatus(group?.status)) void action('cancel');
     else if (awaiting3D) void generate3D();
+    else if (canOpenSelectedProject && job) openChildProject(job);
     else void action('resume');
   };
   const railArtifacts: HistoryPreview[] = locked
@@ -482,21 +498,49 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
       modelBusy={draft.images.some(item => item.selectionStatus === 'selecting' || (item.included && !item.sheetChecked)) && !draft.images.some(item => item.selectionError?.includes('Detection paused'))}
       onApply={applyRegions} onClose={() => setSheetEditorId(null)} />}
     <header className="br-toolbar" style={generationLayout.toolbar} inert={!!editImage}>
+      <button
+        type="button"
+        className="btn btn-ghost br-back-btn liquid-glass-btn"
+        style={{ ...generationLayout.toolbarButton, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        disabled={busy}
+        aria-label={locked && onStart3D ? 'Back to 3D viewport' : 'Close batch review'}
+        title={locked && onStart3D ? 'Back to 3D viewport (Esc)' : 'Close batch review (Esc)'}
+        onClick={() => { if (!busy) onClose(); }}
+      >
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+        <span>Back</span>
+      </button>
       {!locked && draft.kind === 'images' && <button className="btn btn-ghost" style={generationLayout.toolbarButton}
         disabled={!image?.sheetChecked || busy}
         onClick={() => { setReselectingId(null); setSheetEditorId(image.id); }}>Sheet regions</button>}
-      {!locked && draft.kind === 'images' && <button className="btn btn-primary" style={{ ...generationLayout.toolbarButton, padding: '0 14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image || image.selectionStatus === 'selecting'} onClick={() => { setReselectingId(null); if (image) preparation.current?.retry(image.id); }}><SparklesIcon size={14} />Auto Select</button>}
+      {!locked && draft.kind === 'images' && <button className="btn btn-primary liquid-glass-btn-primary" style={{ ...generationLayout.toolbarButton, padding: '0 14px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image || image.selectionStatus === 'selecting'} onClick={() => { setReselectingId(null); if (image) preparation.current?.retry(image.id); }}><SparklesIcon size={14} />Auto Select</button>}
       {!locked && draft.kind === 'images' && <button className="btn btn-ghost" style={{ ...generationLayout.toolbarButton, display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!image?.preparedFile || image.selectionStatus === 'selecting'} aria-pressed={reselecting} onClick={() => { setGrid(false); setReselectingId(reselecting ? null : image.id); }}>{reselecting ? <XIcon size={12} /> : <LassoIcon size={14} />}{reselecting ? 'Cancel' : 'Reselect'}</button>}
       {!locked && <div className="br-input-tabs" role="group" aria-label="Batch input type">
         <button className="btn btn-ghost" aria-pressed={draft.kind === 'images'} onClick={() => setKind('images')}>Images</button>
         <button className="btn btn-ghost" aria-pressed={draft.kind === 'prompts'} onClick={() => setKind('prompts')}>Prompts</button>
       </div>}
       {!locked && (draft.kind === 'images' ? <label className="btn btn-ghost br-add-files">+ Add images<input type="file" multiple accept=".png,.jpg,.jpeg,.webp" onChange={event => { addFiles(Array.from(event.target.files || [])); event.target.value = ''; }} /></label> : <button className="btn btn-ghost" style={generationLayout.toolbarButton} onClick={addPrompt}>+ Add prompt</button>)}
-      <button className="btn-icon" aria-label={grid ? 'Large preview' : 'Collection grid'} title={grid ? 'Large preview' : 'Collection grid'} aria-pressed={grid} onClick={() => setGrid(value => !value)}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+      <button className="btn-icon" aria-label={grid ? 'Large preview' : 'Collection grid'} title={grid ? 'Large preview' : 'Collection grid'} aria-pressed={grid} onClick={() => setGrid(value => !value)}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></svg></button>
+      {locked && job?.status === 'SUCCEEDED' && job?.result?.project && (
+        <button
+          type="button"
+          className="btn btn-ghost br-open-project-btn liquid-glass-btn"
+          style={{ ...generationLayout.toolbarButton, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          disabled={busy}
+          onClick={() => openChildProject(job)}
+        >
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 4h6v6M20 4 10 14" /><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
+          </svg>
+          <span>Open project</span>
+        </button>
+      )}
       {awaiting3D && job?.status === 'CONCEPT_READY' && <button className="btn btn-ghost" style={generationLayout.toolbarButton} aria-pressed={excludedFor3D.has(job.id)} onClick={() => toggleExcludedFor3D(job.id)}>{excludedFor3D.has(job.id) ? 'Include' : 'Exclude'}</button>}
       {!locked && draft.kind === 'images' && image && <button className="btn btn-ghost" style={generationLayout.toolbarButton} aria-pressed={!image.included} onClick={() => change(value => ({ ...value, images: value.images.map(item => item.id === image.id ? { ...item, included: !item.included } : item) }))}>{image.included ? 'Exclude' : 'Include'}</button>}
       <button ref={settingsRef} className="btn btn-ghost br-settings-toggle" style={generationLayout.toolbarButton} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}>Settings</button>
-      <span className="br-title"><ConnectionIcon variant="batch" />Batch processing</span>
+      <span className="br-title liquid-glass-pill"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" /></svg>Batch processing</span>
     </header>
     <div className="br-layout" inert={!!editImage}>
       {!locked && draft.kind === 'images' && <SubjectReviewTools reselecting={reselecting} selecting={image?.selectionStatus === 'selecting'}
@@ -570,6 +614,11 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
                     <input type="checkbox" aria-label={`Include ${item.name} for 3D generation`} checked={!excluded} onChange={() => toggleExcludedFor3D(item.id)} />
                   </label>
                 )}
+                {item.status === 'SUCCEEDED' && item.result?.project && (
+                  <div className="br-card-actions">
+                    <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => openChildProject(item)}>Open project</button>
+                  </div>
+                )}
               </div>;
             }) : localPage.map((item, index) => {
               const selected = draft.selectedId === item.id;
@@ -621,7 +670,7 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
             ]} />
         </div>
         <footer className="br-sidebar-footer" style={generationLayout.footer}>
-          <button className="btn btn-primary" style={generationLayout.generateButton} disabled={busy || preparing || reselecting || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (awaiting3D && includedReadyCount === 0) || (group?.status === 'COMPLETED' && !group.counts.CANCELLED && !group.counts.QUEUED && !awaiting3D)} onClick={primary}>
+          <button className="btn btn-primary liquid-glass-btn-primary" style={generationLayout.generateButton} disabled={busy || preparing || reselecting || (!locked && !ready) || (locked && !group) || group?.status === 'CANCELLING' || (awaiting3D && includedReadyCount === 0) || (completedBatch && !canOpenSelectedProject)} onClick={primary}>
             {busy
               ? copyStatus || 'Starting…'
               : preparing
@@ -634,8 +683,8 @@ export function BatchReviewWorkspace({ draft, open, onClose, onChange, onNotify,
                       ? group?.status === 'CANCELLING' ? 'Cancelling…' : 'Cancel remaining'
                       : awaiting3D
                         ? includedReadyCount > 0 ? `Generate 3D (${includedReadyCount}) →` : 'Select items to generate'
-                        : group?.status === 'COMPLETED'
-                          ? 'Batch complete'
+                        : completedBatch
+                          ? canOpenSelectedProject ? 'Open project →' : 'Batch complete'
                           : 'Resume unfinished →'}
           </button>
         </footer>

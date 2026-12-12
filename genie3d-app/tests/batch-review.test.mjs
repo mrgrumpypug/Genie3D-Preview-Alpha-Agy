@@ -684,3 +684,22 @@ test('smart group naming, Viewport3D group routing, hydration, and retired legac
   assert.match(viewportSrc, /<ReferenceGenerationVisualizer/);
   assert.match(viewportSrc, /onOpenBatchReferences/);
 });
+
+test('BatchReviewWorkspace provides Back exit, completed-item Open project actions, auto-bounce guard, and Tauri folder picker', () => {
+  const viewportSrc = readFileSync(new URL('../src/components/Viewport3D.tsx', import.meta.url), 'utf8');
+  assert.match(viewportSrc, /onClick=\{onOpenBatchReferences\}[\s\S]*<span>Batch<\/span>/);
+
+  const reviewSrc = readFileSync(new URL('../src/features/batch/BatchReviewWorkspace.tsx', import.meta.url), 'utf8');
+  assert.match(reviewSrc, /className="btn btn-ghost br-back-btn liquid-glass-btn"/);
+  assert.match(reviewSrc, /onClick=\{\(\) => \{ if \(!busy\) onClose\(\); \}\}/);
+  assert.match(reviewSrc, /const openChildProject = \(item: BatchItem\) =>/);
+  assert.match(reviewSrc, /canOpenSelectedProject \? 'Open project →' : 'Batch complete'/);
+  assert.match(reviewSrc, /className="br-card-actions"[\s\S]*Open project/);
+  assert.match(reviewSrc, /if \(!open\) \{\s*startedFromDraftRef\.current = false;\s*return;\s*\}/);
+  assert.match(reviewSrc, /autoEntered3DRef\.current = group\.id;\s*startedFromDraftRef\.current = false;/);
+
+  const workspaceSrc = readFileSync(new URL('../src/features/batch/BatchWorkspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspaceSrc, /invoke<PickedFolderResult \| null>\('pick_folder_images'\)/);
+  assert.match(workspaceSrc, /isTauri\(\) \?/);
+  assert.match(workspaceSrc, /webkitdirectory/);
+});

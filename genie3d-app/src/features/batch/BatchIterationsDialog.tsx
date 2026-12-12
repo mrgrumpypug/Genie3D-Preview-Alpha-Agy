@@ -43,7 +43,7 @@ export function BatchIterationsDialog({ value, onChange, onClose, onProceed }: {
       <header className="batch-prompt-header">
         <h2 id={titleId}>How many variations?</h2>
         <button type="button" className="batch-prompt-close" aria-label="Close variation count" onClick={onClose}>
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M6 18 18 6" /></svg>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </header>
       <p id={hintId} className="batch-iterations-description">Choose how many variations of your idea you want to create. You can review and change this later.</p>
@@ -54,8 +54,8 @@ export function BatchIterationsDialog({ value, onChange, onClose, onProceed }: {
         {invalid ? 'Enter a whole number from 1 to 10,000.' : ''}
       </p>
       <footer className="batch-prompt-footer batch-iterations-footer">
-        <button type="submit" className="batch-prompt-proceed" aria-label="Create prompt variations" disabled={count === null}>
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
+        <button type="submit" className="batch-prompt-proceed liquid-glass-btn-primary" aria-label="Create prompt variations" disabled={count === null}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
         </button>
       </footer>
     </form>

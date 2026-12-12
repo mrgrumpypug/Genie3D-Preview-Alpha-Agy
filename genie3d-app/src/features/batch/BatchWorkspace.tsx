@@ -1,3 +1,4 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExpandedLibraryDialog } from '../../components/Shell/LibraryBrowserControls';
 import { GeometrySettingsControls } from '../../components/GeometrySettingsControls';
@@ -16,6 +17,25 @@ import { useProjectNavigationGuard } from '../../store/useProjectExplorer';
 const PAGE_SIZE = 48;
 const INITIAL_SETTINGS: BatchSettings = { steps: 40, guidance: 6, octree_res: 256, cadfit: false, generate_texture: false, concept_model: 'flux2-klein-4b' };
 const activeStatus = (status?: string) => ['RUNNING', 'WAITING', 'PAUSING', 'CANCELLING'].includes(status || '');
+
+interface PickedFolderFile {
+  name: string;
+  path: string;
+  mimeType: string;
+  bytesBase64: string;
+}
+
+interface PickedFolderResult {
+  folderPath: string;
+  files: PickedFolderFile[];
+}
+
+function decodeBase64ToFile(entry: PickedFolderFile): File {
+  const binary = atob(entry.bytesBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new File([bytes], entry.name, { type: entry.mimeType });
+}
 
 function ItemCard({ group, item, itemNumber, onOpen }: { group: BatchGroup; item: BatchItem; itemNumber: number; onOpen: (path: string) => void }) {
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -156,6 +176,19 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
   };
 
   const openChild = (path: string) => { onClose(); window.dispatchEvent(new CustomEvent('genie:open-saved-project', { detail: path })); };
+  const pickNativeFolder = async () => {
+    try {
+      const picked = await invoke<PickedFolderResult | null>('pick_folder_images');
+      if (!picked) return;
+      if (!picked.files.length) {
+        onNotify('No PNG, JPEG, or WebP images were found in that folder.', true);
+        return;
+      }
+      setFiles(picked.files.map(decodeBase64ToFile));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
   const ready = kind === 'images' ? files.length > 0 : totalPrompts > 0 && !promptInfo.error;
   const dismiss = useCallback(() => { if (!busy) onClose(); }, [busy, onClose]);
 
@@ -173,8 +206,23 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
             <label>Group name<input value={name} maxLength={120} onChange={event => setName(event.target.value)} /></label>
             <div className="batch-segments" role="group" aria-label="Batch input type">{(['images', 'prompts'] as const).map(value => <button key={value} aria-pressed={kind === value} onClick={() => setKind(value)}>{value === 'images' ? 'Images' : 'Prompts'}</button>)}</div>
             {kind === 'images' ? <div className="batch-import"><strong>One picture, one model</strong><p>Choose thousands of images. Inputs are copied one at a time; originals are kept inside the group.</p><div className="batch-row">
-              <label className="batch-file-button">Choose images<input type="file" accept=".png,.jpg,.jpeg,.webp" multiple onChange={event => { setFiles(Array.from(event.target.files || [])); event.target.value = ''; }} /></label>
-              <label className="batch-file-button">Choose folder<input type="file" accept=".png,.jpg,.jpeg,.webp" multiple ref={node => { node?.setAttribute('webkitdirectory', ''); }} onChange={event => { setFiles(Array.from(event.target.files || []).filter(file => /\.(png|jpe?g|webp)$/i.test(file.name))); event.target.value = ''; }} /></label>
+              <label className="batch-file-button liquid-glass-btn">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="15" height="15" rx="2"/><circle cx="7.5" cy="8.5" r="1.2"/><path d="m18 15-3.5-3.5L7 19"/><path d="M19 3v5M16.5 5.5h5"/></svg>
+                <span>Choose images</span>
+                <input type="file" accept=".png,.jpg,.jpeg,.webp" multiple onChange={event => { setFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
+              </label>
+              {isTauri() ? (
+                <button type="button" className="batch-file-button liquid-glass-btn" disabled={busy} onClick={() => { void pickNativeFolder(); }}>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+                  <span>Choose folder</span>
+                </button>
+              ) : (
+                <label className="batch-file-button liquid-glass-btn">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+                  <span>Choose folder</span>
+                  <input type="file" accept=".png,.jpg,.jpeg,.webp" multiple ref={node => { node?.setAttribute('webkitdirectory', ''); }} onChange={event => { setFiles(Array.from(event.target.files || []).filter(file => /\.(png|jpe?g|webp)$/i.test(file.name))); event.target.value = ''; }} />
+                </label>
+              )}
             </div><span role="status">{files.length.toLocaleString()} images selected</span></div> : <>
               <label>Prompts<textarea rows={9} value={promptText} onChange={event => setPromptText(event.target.value)} placeholder={'A vintage brass compass\n3 | A small woodland robot'} /></label>
               <label>Variations per prompt<input type="number" min={1} max={10000} value={variations} onChange={event => setVariations(Number(event.target.value))} /></label>
@@ -189,7 +237,7 @@ export function BatchWorkspace({ initialGroupId, onClose, onGroupChange, onNotif
               <div className="batch-recommendation" role="status">{capacity ? <><strong>Recommended: {capacity.recommended_workers > 1 ? 'parallel' : 'tandem'} · {capacity.recommended_workers} worker{capacity.recommended_workers === 1 ? '' : 's'}</strong><p>{capacity.message}</p><small>Estimated current capacity: {capacity.estimated_capacity} · free RAM {(capacity.ram_free_mb / 1024).toFixed(1)} GiB{capacity.devices.map(device => ` · ${device.name}: ${(device.free_mb / 1024).toFixed(1)} GiB free`).join('')}</small></> : 'Hardware recommendation is unavailable. The scheduler will check resources before starting.'}</div>
             </div>
             <p className="batch-save-note">Saved automatically in Documents / Genie 3D / Projects / Groups. Failed items do not discard completed projects.</p>
-            <button className="batch-primary" disabled={!ready || !name.trim() || busy || (mode === 'parallel' && override && (!Number.isInteger(workers) || workers < 1 || workers > 8))} onClick={() => { void create(); }}>Create group & start</button>
+            <button className="batch-primary liquid-glass-btn-primary" disabled={!ready || !name.trim() || busy || (mode === 'parallel' && override && (!Number.isInteger(workers) || workers < 1 || workers > 8))} onClick={() => { void create(); }}>Create group & start</button>
           </section><aside className="batch-settings"><span className="batch-eyebrow">HUNYUAN 3D 2.1</span><h4>Settings for every model</h4><GeometrySettingsControls value={{ ...settings, octree: settings.octree_res }} onChange={(field, value) => setSettings(previous => ({ ...previous, [field === 'octree' ? 'octree_res' : field]: value }))} />
             {experimentalTools && <><SurfaceFinishToggle checked={settings.surface_finish ?? false}
               options={settings.surface_finish_options ?? DEFAULT_SURFACE_OPTIONS}

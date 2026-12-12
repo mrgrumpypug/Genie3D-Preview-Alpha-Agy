@@ -78,7 +78,7 @@ export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolb
           <h2 aria-live="polite">{title ?? 'Customize each prompt'}</h2>
           <span inert={submitting}>{toolbar}</span>
           <button type="button" className="batch-prompt-close" aria-label="Close custom prompts" disabled={submitting} onClick={close}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M6 18 18 6" /></svg>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m6 6 12 12M6 18 18 6" /></svg>
           </button>
         </header>
         {notice}
@@ -99,7 +99,7 @@ export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolb
             </div> : <button type="button" className="batch-prompt-row" data-prompt-index={index} aria-label={`Edit prompt ${index + 1}`} onClick={() => setEditing({ index, value: prompt })}>
               <span className="batch-prompt-number" aria-hidden="true">{index + 1}</span>
               <span className={`batch-prompt-text${prompt ? '' : ' batch-prompt-placeholder'}`}>{prompt || 'Write a prompt'}</span>
-              <svg className="batch-prompt-pen" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg className="batch-prompt-pen" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m14 5 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z" />
               </svg>
             </button>}
@@ -112,12 +112,12 @@ export function BatchPromptEditor({ prompts, onChange, onClose, onProceed, toolb
             onChange([...prompts, '']);
             setEditing({ index: prompts.length, value: '' });
           }}><span aria-hidden="true">+</span> Add prompt</button>
-          <button type="button" className="batch-prompt-proceed batch-prompt-enqueue" aria-label="Add to queue" disabled={busy || submitting || !readyPrompts.length}
+          <button type="button" className="batch-prompt-proceed batch-prompt-enqueue liquid-glass-btn-primary" aria-label="Add to queue" disabled={busy || submitting || !readyPrompts.length}
             data-tooltip={`${readyPrompts.length} concepts`} data-tooltip-align="right"
             onClick={() => void proceed()}>
             <span>{submitting ? 'Adding…' : 'Add to queue'}</span>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 12h14M12 5l7 7-7 7" />
             </svg>
           </button>
         </footer>
