@@ -1,3 +1,4 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { create } from 'zustand';
 import {
   NOTIFICATIONS_API,
@@ -7,6 +8,7 @@ import {
   type AppNotification,
 } from './notificationsApi';
 import { useSchedulesStore } from '../schedules/useSchedulesStore';
+import { playCompletionDing } from '../../utils/notificationSound';
 
 interface NotificationsState {
   items: AppNotification[];
@@ -22,12 +24,70 @@ interface NotificationsState {
   acquireStream: () => void;
   releaseStream: () => void;
   applyStreamEvent: (type: string, payload: Record<string, unknown>) => void;
+  notifyLocalFallback: (item: Pick<AppNotification, 'id' | 'title' | 'message' | 'severity'> & { dedupe_key?: string }) => void;
 }
 
 let streamRefs = 0;
 let eventSource: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectListenerAttached = false;
+const seenNotificationKeys = new Set<string>();
+
+function getNotificationKeys(item: { id: string; metadata?: Record<string, unknown>; dedupe_key?: string }): string[] {
+  const keys = [item.id];
+  const metaKey = typeof item.metadata?.dedupe_key === 'string' ? item.metadata.dedupe_key : item.dedupe_key;
+  if (metaKey) keys.push(`dedupe:${metaKey}`);
+  return keys;
+}
+
+function hasSeenNotification(item: { id: string; metadata?: Record<string, unknown>; dedupe_key?: string }): boolean {
+  return getNotificationKeys(item).some(key => seenNotificationKeys.has(key));
+}
+
+function markNotificationSeen(item: { id: string; metadata?: Record<string, unknown>; dedupe_key?: string }): void {
+  for (const key of getNotificationKeys(item)) {
+    seenNotificationKeys.add(key);
+  }
+}
+
+export async function sendDesktopNotification(title: string, body: string, tag?: string): Promise<void> {
+  if (!title.trim()) return;
+  try {
+    if (isTauri()) {
+      await invoke('send_desktop_notification', {
+        title,
+        body,
+        tag: tag ?? null,
+      });
+      return;
+    }
+  } catch {
+    // Fall through or ignore native notification errors.
+  }
+
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      new Notification(title, { body, tag });
+    } catch {
+      // Ignore browser notification errors.
+    }
+  }
+}
+
+function triggerExternalFeedback(item: {
+  id: string;
+  title: string;
+  message: string;
+  severity: AppNotification['severity'];
+  read?: boolean;
+  metadata?: Record<string, unknown>;
+  dedupe_key?: string;
+}): void {
+  if (item.read || hasSeenNotification(item)) return;
+  markNotificationSeen(item);
+  void playCompletionDing({ severity: item.severity });
+  void sendDesktopNotification(item.title, item.message, item.id);
+}
 
 function stopStream() {
   if (reconnectTimer) {
@@ -52,6 +112,9 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
     try {
       const raw = await notificationRequest<unknown>('?limit=50');
       const normalized = normalizeNotificationList(raw);
+      for (const item of normalized.items) {
+        markNotificationSeen(item);
+      }
       set({
         items: normalized.items,
         unreadCount: normalized.unread_count,
@@ -153,6 +216,7 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
           unsupported: false,
         };
       });
+      triggerExternalFeedback(incoming);
       if (incoming.category === 'schedule') {
         void useSchedulesStore.getState().refresh();
       }
@@ -245,5 +309,9 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => ({
     if (streamRefs === 0) {
       stopStream();
     }
+  },
+
+  notifyLocalFallback: item => {
+    triggerExternalFeedback(item);
   },
 }));

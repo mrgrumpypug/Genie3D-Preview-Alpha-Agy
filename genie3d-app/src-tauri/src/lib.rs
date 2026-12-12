@@ -22,6 +22,7 @@ pub mod companion_network;
 pub mod companion_identity;
 mod frontend_startup;
 mod native_clipboard;
+mod windows_notifications;
 #[cfg(target_os = "windows")]
 mod renderer_recovery;
 mod fbx_export;
@@ -306,10 +307,12 @@ pub fn run() {
             slicer_manager::open_in_explorer,
             native_dialogs::get_default_paths,
             native_dialogs::pick_folder,
+            native_dialogs::pick_folder_images,
             native_dialogs::pick_save_path,
             native_dialogs::check_file_exists,
             native_dialogs::check_project_collision,
             native_dialogs::atomic_write_file,
+            windows_notifications::send_desktop_notification,
             model_menu::model_menu_begin,
             model_menu::model_menu_end,
             model_menu::model_menu_present,

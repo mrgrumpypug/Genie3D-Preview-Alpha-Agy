@@ -11,7 +11,7 @@ function compileTs(relativePath) {
   }).outputText;
 }
 
-function loadStores(fetchImpl) {
+function loadStores(fetchImpl, options = {}) {
   const notificationsApi = {};
   vm.runInNewContext(compileTs('../src/features/notifications/notificationsApi.ts'), {
     exports: notificationsApi,
@@ -32,13 +32,32 @@ function loadStores(fetchImpl) {
     require: name => (name === 'zustand' ? { create } : schedulesApi),
   });
 
+  const soundCalls = [];
+  const tauriInvokes = [];
+  const notificationSoundMock = {
+    playCompletionDing: async opts => {
+      soundCalls.push(opts || {});
+      return true;
+    },
+  };
+  const tauriCoreMock = {
+    isTauri: () => Boolean(options.isTauri),
+    invoke: async (cmd, args) => {
+      tauriInvokes.push({ cmd, args });
+      return null;
+    },
+  };
+
   const notificationsStoreModule = {};
   vm.runInNewContext(compileTs('../src/features/notifications/useNotificationsStore.ts'), {
     exports: notificationsStoreModule,
     setTimeout,
     clearTimeout,
+    Notification: options.Notification,
     require: name => {
       if (name === 'zustand') return { create };
+      if (name === '@tauri-apps/api/core') return tauriCoreMock;
+      if (name.includes('notificationSound')) return notificationSoundMock;
       if (name.includes('notificationsApi')) return notificationsApi;
       if (name.includes('useSchedulesStore')) return schedulesStoreModule;
       return {};
@@ -50,6 +69,8 @@ function loadStores(fetchImpl) {
     schedulesApi,
     useNotificationsStore: notificationsStoreModule.useNotificationsStore,
     useSchedulesStore: schedulesStoreModule.useSchedulesStore,
+    soundCalls,
+    tauriInvokes,
   };
 }
 
@@ -148,4 +169,61 @@ test('schedules formatting and store CRUD actions', async () => {
 
   await useSchedulesStore.getState().remove('s1');
   assert.equal(useSchedulesStore.getState().schedules.length, 0);
+});
+
+test('notification sound and desktop push dedupe across refresh, snapshot, and SSE reconnects', async () => {
+  const existing = {
+    id: 'n-existing',
+    created_at: 1700000000,
+    category: 'batch',
+    severity: 'success',
+    title: 'Existing',
+    message: 'Already loaded.',
+    read: false,
+    read_at: null,
+    action_kind: 'none',
+    action_target: '',
+    metadata: { dedupe_key: 'batch:g0:complete' },
+  };
+  const { useNotificationsStore, soundCalls, tauriInvokes } = loadStores(
+    async () => ({ ok: true, json: async () => ({ items: [existing], total: 1, unread_count: 1 }) }),
+    { isTauri: true },
+  );
+
+  // Initial refresh must NOT ding or fire OS toast
+  await useNotificationsStore.getState().refresh();
+  assert.equal(soundCalls.length, 0);
+  assert.equal(tauriInvokes.length, 0);
+
+  // Snapshot must NOT ding or fire OS toast
+  useNotificationsStore.getState().applyStreamEvent('snapshot', { unread_count: 1 });
+  assert.equal(soundCalls.length, 0);
+  assert.equal(tauriInvokes.length, 0);
+
+  // Replayed SSE event for existing notification must NOT ding
+  useNotificationsStore.getState().applyStreamEvent('notification', { item: existing, unread_count: 1 });
+  assert.equal(soundCalls.length, 0);
+  assert.equal(tauriInvokes.length, 0);
+
+  // New unread SSE notification MUST ding and fire send_desktop_notification once
+  const fresh = {
+    ...existing,
+    id: 'n-fresh',
+    title: 'Project ready',
+    message: 'Generation completed.',
+    metadata: { dedupe_key: 'generation:job1:success' },
+  };
+  useNotificationsStore.getState().applyStreamEvent('notification', { item: fresh, unread_count: 2 });
+  assert.equal(soundCalls.length, 1);
+  assert.equal(tauriInvokes.length, 1);
+  assert.equal(tauriInvokes[0].cmd, 'send_desktop_notification');
+  assert.equal(tauriInvokes[0].args.title, 'Project ready');
+
+  // Duplicate SSE event with same dedupe_key must NOT replay ding
+  useNotificationsStore.getState().applyStreamEvent('notification', {
+    item: { ...fresh, id: 'n-fresh-dup' },
+    unread_count: 2,
+  });
+  assert.equal(soundCalls.length, 1);
+  assert.equal(tauriInvokes.length, 1);
 });

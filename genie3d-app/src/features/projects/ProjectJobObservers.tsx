@@ -1,11 +1,62 @@
 import { useEffect, useRef } from 'react';
-import { projectSessions, useProjectSessions } from './projectSessions';
+import { projectSessions, useProjectSessions, type ProjectSession } from './projectSessions';
+import { notificationRequest } from '../notifications/notificationsApi';
+import { useNotificationsStore } from '../notifications/useNotificationsStore';
 
 interface Props {
   onComplete: (url: string, jobId: string, report?: Record<string, any>) => Promise<void>;
   onError: (message: string, jobId: string) => void;
 }
 const API = 'http://127.0.0.1:8765';
+
+function emitProjectNotification(
+  session: ProjectSession,
+  jobId: string,
+  severity: 'success' | 'error',
+  errorMessage?: string,
+) {
+  const doc = session.project.getState();
+  const projectName = (doc.projectName || '').trim();
+  const projectFilePath = (doc.projectFilePath || '').trim();
+  const title =
+    severity === 'success'
+      ? projectName
+        ? `${projectName} is ready`
+        : '3D model ready'
+      : projectName
+        ? `${projectName} failed`
+        : 'Generation failed';
+  const message =
+    severity === 'success'
+      ? session.workspace.multiFiles?.length
+        ? 'Multi-view 3D generation completed.'
+        : '3D generation completed.'
+      : errorMessage || 'Generation failed.';
+  const dedupeKey = `generation:${jobId}:${severity}`;
+
+  void notificationRequest('', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: title.slice(0, 160),
+      message: message.slice(0, 600),
+      category: 'generation',
+      severity,
+      action_kind: projectFilePath ? 'open_project' : 'none',
+      action_target: projectFilePath.slice(0, 512),
+      dedupe_key: dedupeKey,
+      metadata: { job_id: jobId, dedupe_key: dedupeKey },
+    }),
+  }).catch(() => {
+    useNotificationsStore.getState().notifyLocalFallback({
+      id: dedupeKey,
+      dedupe_key: dedupeKey,
+      title,
+      message,
+      severity,
+    });
+  });
+}
 
 function JobObserver({ jobId, onComplete, onError }: Props & { jobId: string }) {
   const callbacks = useRef({ onComplete, onError });
@@ -23,12 +74,26 @@ function JobObserver({ jobId, onComplete, onError }: Props & { jobId: string }) 
       if (typeof data.progress === 'number') projectSessions.capture(session.id).setGenerationProgress(data.progress);
       if (!data.done) return;
       delivered = true; stream.close();
-      if (data.error) callbacks.current.onError(data.error, jobId);
-      else void callbacks.current.onComplete(`${API}/download/${encodeURIComponent(jobId)}`, jobId,
-        data.surface_report ? { ...data.material_report, surface_finish: data.surface_report } : data.material_report).catch(error => {
-          session.runtime.completing = false;
-          callbacks.current.onError(`Result handoff failed: ${String(error)}`, jobId);
-        });
+      if (data.error) {
+        callbacks.current.onError(data.error, jobId);
+        emitProjectNotification(session, jobId, 'error', String(data.error));
+      } else {
+        void callbacks.current
+          .onComplete(
+            `${API}/download/${encodeURIComponent(jobId)}`,
+            jobId,
+            data.surface_report ? { ...data.material_report, surface_finish: data.surface_report } : data.material_report,
+          )
+          .then(() => {
+            emitProjectNotification(session, jobId, 'success');
+          })
+          .catch(error => {
+            session.runtime.completing = false;
+            const message = `Result handoff failed: ${String(error)}`;
+            callbacks.current.onError(message, jobId);
+            emitProjectNotification(session, jobId, 'error', message);
+          });
+      }
     };
     const onError = async () => {
       // Resume observation after transient loss. Never start another model
@@ -45,7 +110,10 @@ function JobObserver({ jobId, onComplete, onError }: Props & { jobId: string }) 
           void status.body?.cancel().catch(() => {});
           if (status.status !== 404 || disposed || delivered) return;
           delivered = true; stream.close();
-          callbacks.current.onError('Generation is no longer available after the backend reconnected. Existing project inputs and results have been retained.', jobId);
+          const msg = 'Generation is no longer available after the backend reconnected. Existing project inputs and results have been retained.';
+          callbacks.current.onError(msg, jobId);
+          const session = projectSessions.forJob(jobId);
+          if (session) emitProjectNotification(session, jobId, 'error', msg);
         }
       } catch { /* Keep the owner while the backend is unreachable. */ }
       finally {

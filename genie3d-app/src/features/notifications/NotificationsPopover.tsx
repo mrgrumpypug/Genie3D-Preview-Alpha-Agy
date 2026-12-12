@@ -2,6 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { createPortal } from 'react-dom';
 import { formatRelativeTime, type AppNotification } from './notificationsApi';
 import { useNotificationsStore } from './useNotificationsStore';
+import {
+  isNotificationSoundMuted,
+  playCompletionDing,
+  setNotificationSoundMuted,
+} from '../../utils/notificationSound';
 import './notifications.css';
 
 export function NotificationsPopover({
@@ -25,6 +30,13 @@ export function NotificationsPopover({
 
   const popoverRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: 52, left: 12 });
+  const [soundMuted, setSoundMuted] = useState(() => isNotificationSoundMuted());
+
+  const toggleSoundMuted = () => {
+    const next = !soundMuted;
+    setSoundMuted(next);
+    setNotificationSoundMuted(next);
+  };
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -108,6 +120,49 @@ export function NotificationsPopover({
           )}
         </div>
       </header>
+      <div className="notifications-sound-bar">
+        <button
+          type="button"
+          className={`liquid-glass-pill notifications-sound-pill${soundMuted ? ' is-muted' : ''}`}
+          aria-pressed={soundMuted}
+          onClick={toggleSoundMuted}
+          title={soundMuted ? 'Unmute notification chime' : 'Mute notification chime'}
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            {soundMuted ? (
+              <>
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </>
+            ) : (
+              <>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </>
+            )}
+          </svg>
+          <span>{soundMuted ? 'Muted' : 'Sound on'}</span>
+        </button>
+        <button
+          type="button"
+          className="liquid-glass-btn notifications-sound-test"
+          onClick={() => void playCompletionDing({ force: true })}
+          title="Play sample completion chime"
+        >
+          Test sound
+        </button>
+      </div>
       <div className="notifications-list">
         {items.length === 0 ? (
           <div className="notifications-empty">
