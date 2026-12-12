@@ -31,6 +31,8 @@ import { SegmentView } from './components/SegmentView';
 import { ReferenceGenerationVisualizer } from './components/ReferenceGenerationVisualizer';
 import { ProgressOverlay } from './components/ProgressOverlay';
 import { Viewport3D, type ViewportPreviewController } from './components/Viewport3D';
+import { useModelingStore } from './features/modeling/useModelingStore';
+import { SCRATCH_SCENE_ID } from './features/modeling/types';
 import { ProjectExplorer, ProjectExplorerToggle, ProjectAssetView } from './components/ProjectExplorer';
 import { projectSources } from './components/projectExplorerTree';
 import { runProjectNavigation, useProjectExplorer, type ExplorerTarget } from './store/useProjectExplorer';
@@ -695,14 +697,14 @@ export default function App() {
   const projectInputRef = useRef<HTMLInputElement>(null);
   const [isOpeningProject, setIsOpeningProject] = useState(false);
   React.useEffect(() => {
-    if (isOpeningProject || state.view !== 'viewport' || state.glbUrl || state.isRegenerating || activeBatchGroup) return;
+    if (isOpeningProject || state.view !== 'viewport' || state.glbUrl || state.isRegenerating || activeBatchGroup || state.jobId === SCRATCH_SCENE_ID) return;
     const session = projectSessions.active();
     // Recover an orphaned stage left by an older/stale navigation without
     // clearing the project's draft, inputs, results or background owners.
-    if (session?.id === activeSession.id && session.workspace.view === 'viewport' && !session.workspace.glbUrl && !session.batch.group) {
+    if (session?.id === activeSession.id && session.workspace.view === 'viewport' && !session.workspace.glbUrl && !session.batch.group && session.workspace.jobId !== SCRATCH_SCENE_ID) {
       projectSessions.setWorkspace(session.id, previous => ({ ...previous, view: 'drop' }));
     }
-  }, [isOpeningProject, state.view, state.glbUrl, state.isRegenerating, activeBatchGroup, activeSession.id]);
+  }, [isOpeningProject, state.view, state.glbUrl, state.isRegenerating, activeBatchGroup, state.jobId, activeSession.id]);
   const wasReady = useRef(false);
 
   const [toast, setToast] = useState<AppToast | null>(null);
@@ -1254,6 +1256,18 @@ export default function App() {
     projectSessions.create({ view: 'drop', selectedModelId: localStorage.getItem('genie3d:selected_model') || 'flux2-klein-4b' });
     setNewProjectChoiceOpen(false);
   }, [prepareProjectSwitch]);
+  const handleNewEmptyScene = useCallback(() => {
+    useModelingStore.getState().resetSession(SCRATCH_SCENE_ID);
+    useModelingStore.getState().setActiveSession(SCRATCH_SCENE_ID);
+    useModelingStore.getState().setActiveTool('add_shape');
+    setState(previous => ({
+      ...previous,
+      view: 'viewport',
+      glbUrl: undefined,
+      jobId: SCRATCH_SCENE_ID,
+      error: undefined,
+    }));
+  }, [setState]);
   const handleStartNew = useCallback(() => {
     if (useProjectStore.getState().isSaving) {
       setState(previous => ({ ...previous, error: 'Wait for the project to finish saving.' }));
@@ -2138,6 +2152,32 @@ export default function App() {
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               transition={{ duration: 0.3 }}
             >
+              <button
+                type="button"
+                data-testid="new-empty-scene-btn"
+                onClick={handleNewEmptyScene}
+                style={{
+                  position: 'absolute',
+                  top: 16,
+                  right: 16,
+                  zIndex: 40,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '7px 14px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  background: 'rgba(15, 23, 42, 0.78)',
+                  backdropFilter: 'blur(12px)',
+                  color: '#E2E8F0',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.35)',
+                }}
+              >
+                + New Empty 3D Scene
+              </button>
               <DropZone
                 initialPrompt={state.composerPrompt}
                 onPromptDraftChange={retainComposerPrompt}
@@ -2282,7 +2322,7 @@ export default function App() {
             </motion.div>
           )}
 
-          {state.view === 'viewport' && !windowHiddenHeadless && (state.glbUrl || activeBatchGroup) && (
+          {state.view === 'viewport' && !windowHiddenHeadless && (state.glbUrl || activeBatchGroup || state.jobId === SCRATCH_SCENE_ID) && (
             <motion.div
               key="viewport"
               style={{ position: 'absolute', inset: 0 }}
@@ -2297,6 +2337,8 @@ export default function App() {
                 hasTexture={state.generateTexture ?? false}
                 originalFileName={state.imageFile?.name || (state.prompt ? 'prompt_generation' : undefined)}
                 onStartNew={handleStartNew}
+                scratchScene={state.jobId === SCRATCH_SCENE_ID}
+                onNewEmptyScene={handleNewEmptyScene}
                 batchGroup={activeBatchGroup}
                 batchActiveItemId={activeBatchItemId}
                 onSelectBatchItem={handleSelectBatchItem}

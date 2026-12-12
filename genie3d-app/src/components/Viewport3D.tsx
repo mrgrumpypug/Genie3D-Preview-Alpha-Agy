@@ -32,7 +32,22 @@ import { useProjectStore } from '../store/useProjectStore';
 import { runProjectNavigation, useProjectExplorer, useProjectNavigationGuard } from '../store/useProjectExplorer';
 import { ProjectExplorerToggle } from './ProjectExplorer';
 import { useToolStore } from '../store/useToolStore';
-import { ToolRail, ToolOptionsBar } from './ToolRail';
+import { FloatingToolRail } from './ToolRail/FloatingToolRail';
+import { ModelingContextBar, type MeshSelectionControlsProps } from './ToolRail/ModelingContextBar';
+import { ModelingSceneLayer } from '../features/modeling/components/ModelingSceneLayer';
+import { SculptBrushController } from '../features/modeling/components/SculptBrushController';
+import { PlaneCutController, type PlaneCutControllerHandle } from '../features/modeling/components/PlaneCutController';
+import { useActiveModelingSession, useModelingStore } from '../features/modeling/useModelingStore';
+import { geometryAdapter, isAbortError } from '../features/modeling/geometryAdapter';
+import { bufferGeometryToMeshData, primitiveToMeshBuffer } from '../features/modeling/scenePersistence';
+import {
+  SCRATCH_SCENE_ID,
+  type BooleanOp,
+  type MeshBufferData,
+  type RepairOperation,
+  type SceneNode,
+  type SdfOperand,
+} from '../features/modeling/types';
 import { GenerationHistoryRail, type HistoryPreview } from './GenerationHistoryRail';
 import { ReferenceGenerationVisualizer } from './ReferenceGenerationVisualizer';
 import { BATCH_API, type BatchGroup } from '../features/batch/batchApi';
@@ -1103,6 +1118,8 @@ interface Viewport3DProps {
   previewEditState?: PreviewEditState;
   onPreviewEditStateChange?: (state: PreviewEditState) => void;
   onPreviewControllerReady?: (controller: ViewportPreviewController | null) => void;
+  scratchScene?: boolean;
+  onNewEmptyScene?: () => void;
 }
 
 function ZoomTracker({ 
@@ -1343,6 +1360,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   previewEditState,
   onPreviewEditStateChange,
   onPreviewControllerReady,
+  scratchScene = false,
+  onNewEmptyScene,
 }) => {
   const [materialSource, setMaterialSource] = useState<string | null>(null);
   const [surfaceSource, setSurfaceSource] = useState<{ model: string; original?: string } | null>(null);
@@ -1383,6 +1402,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const containerRef                = useRef<HTMLDivElement>(null);
   const sculptRef                   = useRef<SculptRef>(null);
   const controlsRef                 = useRef<any>(null);
+  const modelingRootRef             = useRef<THREE.Group>(null);
+  const importedGroupRef            = useRef<THREE.Group>(null);
+  const planeCutRef                 = useRef<PlaneCutControllerHandle>(null);
+  const [orbitLocked, setOrbitLocked] = useState(false);
   const [zoomPct, setZoomPct]       = useState(100);
   const [autoRotate, setAutoRotate] = useState(true);
   const [denseModel, setDenseModel] = useState(false);
@@ -1809,10 +1832,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) sculptRef.current?.redo(); else sculptRef.current?.undo();
+        if (e.shiftKey) useModelingStore.getState().redo(); else useModelingStore.getState().undo();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); sculptRef.current?.redo(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); useModelingStore.getState().redo(); return; }
       if (useDevStore.getState().fluidBusy) return;
       if (sculpt !== 'none') {
         if (e.key === '[') {
@@ -1857,6 +1880,292 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   // Force re-render for Undo/Redo buttons
   const [, setHistoryTick] = useState(0);
   const updateHistory = useCallback(() => setHistoryTick(t => t + 1), []);
+
+  // Canonical Modeling Session (shared by Single & Batch 3D edit viewports)
+  const modelingSessionId = batchGroup && batchActiveItemId
+    ? batchActiveItemId
+    : scratchScene
+    ? SCRATCH_SCENE_ID
+    : activeMeshId || SCRATCH_SCENE_ID;
+  const modelingSession = useActiveModelingSession();
+  const importedNode = modelingSession.nodes.find((n) => n.kind === 'imported_mesh') ?? null;
+
+  useEffect(() => {
+    useModelingStore.getState().setActiveSession(modelingSessionId);
+  }, [modelingSessionId]);
+
+  useEffect(() => {
+    if (displayUrl && !scratchScene) {
+      useModelingStore.getState().syncImportedMesh(modelingSessionId, {
+        sourceUrl: displayUrl,
+        sourceMeshId: activeMeshId ?? undefined,
+        hasTexture: textureAvailable,
+        name: _originalFileName || 'AI Model',
+      });
+    }
+  }, [modelingSessionId, displayUrl, scratchScene, activeMeshId, textureAvailable, _originalFileName]);
+
+  useEffect(() => {
+    useModelingStore.getState().registerSculptBridge(modelingSessionId, {
+      undo: () => sculptRef.current?.undo(),
+      redo: () => sculptRef.current?.redo(),
+      canUndo: () => Boolean(sculptRef.current?.canUndo),
+      canRedo: () => Boolean(sculptRef.current?.canRedo),
+    });
+    return () => {
+      useModelingStore.getState().registerSculptBridge(modelingSessionId, null);
+    };
+  }, [modelingSessionId]);
+
+  useEffect(() => {
+    if (modelingSession.activeTool !== 'select' && modelingSession.activeTool !== 'cut' && selectionTool !== null) {
+      setSelectionTool(null);
+    }
+  }, [modelingSession.activeTool, selectionTool]);
+
+  const unifiedCanUndo = modelingSession.history.index > 0 || Boolean(sculptRef.current?.canUndo);
+  const unifiedCanRedo =
+    modelingSession.history.index < modelingSession.history.entries.length - 1 ||
+    Boolean(sculptRef.current?.canRedo);
+
+  const extractNodeMeshBuffer = useCallback((node: SceneNode): MeshBufferData | null => {
+    if (node.kind === 'primitive') {
+      return node.sculptedMesh ?? primitiveToMeshBuffer(node.primitive, node.params, node.transform);
+    }
+    if (node.kind === 'sdf_blend' || node.kind === 'boolean_result') {
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(...node.transform.position),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(...node.transform.rotation)),
+        new THREE.Vector3(...node.transform.scale)
+      );
+      if (m.equals(new THREE.Matrix4())) return node.mesh;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(node.mesh.positions), 3));
+      if (node.mesh.normals.length === node.mesh.positions.length) {
+        g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(node.mesh.normals), 3));
+      }
+      if (node.mesh.uvs) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(node.mesh.uvs), 2));
+      }
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(node.mesh.indices), 1));
+      g.applyMatrix4(m);
+      const out = bufferGeometryToMeshData(g);
+      g.dispose();
+      return out;
+    }
+    if (node.kind === 'imported_mesh' && importedGroupRef.current) {
+      let found: MeshBufferData | null = null;
+      importedGroupRef.current.updateMatrixWorld(true);
+      importedGroupRef.current.traverse((obj) => {
+        if (!found && obj instanceof THREE.Mesh && obj.geometry) {
+          const cloned = obj.geometry.clone();
+          cloned.applyMatrix4(obj.matrixWorld);
+          found = bufferGeometryToMeshData(cloned);
+          cloned.dispose();
+        }
+      });
+      return found;
+    }
+    return null;
+  }, []);
+
+  const toSdfOperand = useCallback((node: SceneNode): SdfOperand | null => {
+    if (node.kind === 'primitive') {
+      return {
+        id: node.id,
+        kind: 'primitive',
+        primitive: node.primitive,
+        params: { ...node.params },
+        transform: {
+          position: [...node.transform.position] as [number, number, number],
+          rotation: [...node.transform.rotation] as [number, number, number],
+          scale: [...node.transform.scale] as [number, number, number],
+        },
+      };
+    }
+    if (node.kind === 'sdf_blend') {
+      return {
+        id: node.id,
+        kind: 'sdf_blend',
+        op: node.op,
+        smoothness: node.smoothness,
+        transform: {
+          position: [...node.transform.position] as [number, number, number],
+          rotation: [...node.transform.rotation] as [number, number, number],
+          scale: [...node.transform.scale] as [number, number, number],
+        },
+        operands: structuredClone(node.operands),
+      };
+    }
+    return null;
+  }, []);
+
+  const resolveCombineTargets = useCallback((): SceneNode[] => {
+    const visibleNodes = modelingSession.nodes.filter((n) => n.visible);
+    if (modelingSession.selectedNodeIds.length >= 2) {
+      const sel = new Set(modelingSession.selectedNodeIds);
+      return visibleNodes.filter((n) => sel.has(n.id));
+    }
+    return visibleNodes.slice(0, 2);
+  }, [modelingSession.nodes, modelingSession.selectedNodeIds]);
+
+  const runCombine = useCallback(async (quality: 'preview' | 'final', autoApply: boolean) => {
+    const store = useModelingStore.getState();
+    const targets = resolveCombineTargets();
+    if (targets.length < 2) {
+      store.setError('Select or add at least 2 objects to combine.');
+      return;
+    }
+    const sdfOperands = targets.map(toSdfOperand);
+    const allSdf = sdfOperands.every((o): o is SdfOperand => o !== null);
+    const useSdf = allSdf && (modelingSession.combineOp === 'smooth_union' || modelingSession.combineOp === 'smooth_subtract' || targets.every((t) => t.kind === 'primitive' || t.kind === 'sdf_blend'));
+
+    store.setBusy(true, quality === 'preview' ? 'Generating preview...' : 'Combining...');
+    store.setError(null);
+    try {
+      if (useSdf) {
+        const res = quality === 'preview'
+          ? await geometryAdapter.previewSdfCombine(sdfOperands as SdfOperand[], modelingSession.combineOp, modelingSession.combineSmoothness)
+          : await geometryAdapter.evaluateSdf(sdfOperands as SdfOperand[], modelingSession.combineOp, modelingSession.combineSmoothness, 'final');
+        store.setPendingPreview({
+          op: {
+            kind: 'sdf_combine',
+            op: modelingSession.combineOp,
+            smoothness: modelingSession.combineSmoothness,
+            targetIds: targets.map((t) => t.id),
+          },
+          mesh: res.mesh,
+          uvsInvalidated: res.uvsInvalidated,
+          uvInvalidationReason: res.uvInvalidationReason,
+          engine: res.engine,
+        });
+      } else {
+        const meshA = extractNodeMeshBuffer(targets[0]);
+        const meshB = extractNodeMeshBuffer(targets[1]);
+        if (!meshA || !meshB) throw new Error('Could not extract mesh geometry for Boolean operation.');
+        const boolOp: BooleanOp =
+          modelingSession.combineOp === 'smooth_subtract' || modelingSession.combineOp === 'subtract'
+            ? 'subtract'
+            : modelingSession.combineOp === 'intersect'
+            ? 'intersect'
+            : 'union';
+        const res = await geometryAdapter.booleanOp(boolOp, meshA, meshB);
+        store.setPendingPreview({
+          op: {
+            kind: 'boolean',
+            op: boolOp,
+            targetIds: targets.slice(0, 2).map((t) => t.id),
+          },
+          mesh: res.mesh,
+          uvsInvalidated: res.uvsInvalidated,
+          uvInvalidationReason: res.uvInvalidationReason,
+          engine: res.engine,
+        });
+      }
+      if (autoApply) {
+        store.applyPreview();
+      }
+    } catch (err) {
+      if (!isAbortError(err)) {
+        store.setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      store.setBusy(false, null);
+    }
+  }, [resolveCombineTargets, toSdfOperand, extractNodeMeshBuffer, modelingSession.combineOp, modelingSession.combineSmoothness]);
+
+  const handleCombinePreview = useCallback(() => {
+    void runCombine('preview', false);
+  }, [runCombine]);
+
+  const handleCombineApply = useCallback(() => {
+    const store = useModelingStore.getState();
+    if (modelingSession.pendingPreview?.op.kind === 'sdf_combine' || modelingSession.pendingPreview?.op.kind === 'boolean') {
+      store.applyPreview();
+      return;
+    }
+    void runCombine('final', true);
+  }, [modelingSession.pendingPreview, runCombine]);
+
+  const handleCombineCancel = useCallback(() => {
+    geometryAdapter.cancelChannel('sdf');
+    geometryAdapter.cancelChannel('boolean');
+    useModelingStore.getState().cancelPreview();
+  }, []);
+
+  const handleSelectionCut = useCallback(() => {
+    setSelectionTool((prev) => (prev ? null : 'box'));
+  }, []);
+
+  const handleCutApply = useCallback(() => {
+    void planeCutRef.current?.applyCut();
+  }, []);
+
+  const handleCutCancel = useCallback(() => {
+    planeCutRef.current?.cancelCut();
+  }, []);
+
+  const handleRepairOp = useCallback(async (op: RepairOperation) => {
+    const store = useModelingStore.getState();
+    if (op === 'auto_level' && importedGroupRef.current && sculptRef.current && modelingSession.selectedNodeIds.length === 0) {
+      handleAutoLevelClick();
+      return;
+    }
+    const targetNode =
+      modelingSession.nodes.find((n) => modelingSession.selectedNodeIds.includes(n.id) && n.visible) ??
+      modelingSession.nodes.find((n) => n.visible) ??
+      null;
+    if (!targetNode) {
+      store.setError('No mesh available in scene to check or repair.');
+      return;
+    }
+    const mesh = extractNodeMeshBuffer(targetNode);
+    if (!mesh) {
+      store.setError('Target mesh has not finished loading.');
+      return;
+    }
+    store.setBusy(true, op === 'check' ? 'Checking mesh...' : 'Repairing mesh...');
+    store.setError(null);
+    try {
+      if (op === 'check') {
+        const report = await geometryAdapter.validateMesh(mesh);
+        store.setValidationReport(report);
+      } else {
+        const res = await geometryAdapter.repairMesh(mesh, op);
+        store.setPendingPreview({
+          op: { kind: 'repair', op, targetId: targetNode.id },
+          mesh: res.mesh,
+          uvsInvalidated: res.uvsInvalidated,
+          uvInvalidationReason: res.uvInvalidationReason,
+          engine: res.engine,
+        });
+        store.applyPreview();
+        const report = await geometryAdapter.validateMesh(res.mesh);
+        store.setValidationReport(report);
+      }
+    } catch (err) {
+      if (!isAbortError(err)) {
+        store.setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      store.setBusy(false, null);
+    }
+  }, [modelingSession.nodes, modelingSession.selectedNodeIds, extractNodeMeshBuffer, handleAutoLevelClick]);
+
+  const meshSelectionProps: MeshSelectionControlsProps | undefined = displayUrl && !scratchScene
+    ? {
+        active: selectionTool !== null,
+        mode: selectionMode,
+        count: selectionState.count,
+        busy: selectionState.busy,
+        message: selectionState.message,
+        onSetMode: (mode) => {
+          setSelectionMode(mode);
+          if (!selectionTool) setSelectionTool('box');
+        },
+        onAction: (action) => sculptRef.current?.selectionAction(action),
+      }
+    : undefined;
 
   // Contextual toast timer with hover-pause
   const [toastVisible, setToastVisible] = useState(false);
@@ -2265,14 +2574,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       </div>
 
-      {/* ── Main content area: Left Panel (ToolRail) + Center Viewport Column ── */}
+      {/* ── Main content area: Center Viewport Column (FloatingToolRail lives inside 3D canvas) ── */}
       <div style={{ flex: 1, width: '100%', display: 'flex', overflow: 'hidden', position: 'relative' }}>
-        
-        {/* Left Side Panel (ToolRail) - extends full height from top horizontal menu to bottom status bar */}
-        <div style={{ position: 'relative', zIndex: 100, display: 'flex', height: '100%', flexShrink: 0 }}>
-          <ToolRail />
-        </div>
-
         {/* Center Viewport Column */}
         <div style={{
           flex: 1,
@@ -2282,59 +2585,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           overflow: 'hidden',
           position: 'relative',
         }}>
-          {/* Tool Brush Options Bar - chopped to viewport width */}
+          {/* Full-viewport-width Contextual Modeling Bar */}
           <div style={{ width: '100%', flexShrink: 0 }}>
-            <ToolOptionsBar
-              leftControls={
-                <div style={{ display: 'flex', gap: 4, marginRight: 6, alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    disabled={!sculptRef.current?.canUndo}
-                    onClick={() => sculptRef.current?.undo()}
-                    data-tooltip="Undo (Ctrl+Z)"
-                    style={{
-                      width: 28,
-                      height: 28,
-                      fontSize: 13,
-                      borderRadius: 6,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: 0,
-                      opacity: sculptRef.current?.canUndo ? 1 : 0.35,
-                    }}
-                  >
-                    ←
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    disabled={!sculptRef.current?.canRedo}
-                    onClick={() => sculptRef.current?.redo()}
-                    data-tooltip="Redo (Ctrl+Y)"
-                    style={{
-                      width: 28,
-                      height: 28,
-                      fontSize: 13,
-                      borderRadius: 6,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: 0,
-                      opacity: sculptRef.current?.canRedo ? 1 : 0.35,
-                    }}
-                  >
-                    →
-                  </button>
-                  <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 4px' }} />
-                </div>
-              }
-              emptyHint={
-                <span style={{ color: 'var(--text-dim)', fontSize: 12, opacity: 0.7 }}>
-                  No tool selected · Orbit & inspect model safely
-                </span>
-              }
+            <ModelingContextBar
+              canUndo={unifiedCanUndo}
+              canRedo={unifiedCanRedo}
+              onUndo={() => useModelingStore.getState().undo()}
+              onRedo={() => useModelingStore.getState().redo()}
+              onNewEmptyScene={onNewEmptyScene}
+              meshSelection={meshSelectionProps}
+              onCombinePreview={handleCombinePreview}
+              onCombineApply={handleCombineApply}
+              onCombineCancel={handleCombineCancel}
+              onSelectionCut={handleSelectionCut}
+              onCutApply={handleCutApply}
+              onCutCancel={handleCutCancel}
+              onRepairOp={handleRepairOp}
             />
           </div>
 
@@ -2412,21 +2678,29 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           />
         )}
 
+        <FloatingToolRail
+          disabled={isGenerating}
+          onNewEmptyScene={onNewEmptyScene}
+          wireframe={wireframe}
+          onToggleWireframe={() => setWireframe(w => !w)}
+          onResetView={handleResetZoom}
+        />
+
         {batchSlotReadyMesh ? (
         <Canvas
           dpr={denseModel ? 1 : [1, 2]}
-          frameloop={autoRotate || sculpt !== 'none' || selectionTool || isHubOpen ? 'always' : 'demand'}
+          frameloop={autoRotate || sculpt !== 'none' || selectionTool || isHubOpen || modelingSession.activeTool !== null || Boolean(modelingSession.pendingPreview) ? 'always' : 'demand'}
           camera={{ position: [0, 1.5, 4], fov: 45 }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
           shadows={{ type: THREE.PCFShadowMap }}
           onCreated={({ gl }) => {
             gl.setClearColor(0x050508, 0);
           }}
-          style={{ cursor: sculpt !== 'none' || selectionTool === 'brush' ? 'none' : selectionTool ? 'crosshair' : 'default', backgroundColor: '#050508', background: VIEWPORT_STUDIO_BACKGROUND }}
+          style={{ cursor: sculpt !== 'none' || selectionTool === 'brush' || modelingSession.activeTool === 'sculpt' ? 'none' : selectionTool ? 'crosshair' : 'default', backgroundColor: '#050508', background: VIEWPORT_STUDIO_BACKGROUND }}
         >
           <ViewportRenderGuard
             denseModel={denseModel}
-            frameloop={autoRotate || sculpt !== 'none' || selectionTool || isHubOpen ? 'always' : 'demand'}
+            frameloop={autoRotate || sculpt !== 'none' || selectionTool || isHubOpen || modelingSession.activeTool !== null || Boolean(modelingSession.pendingPreview) ? 'always' : 'demand'}
           />
 
           {/* Lighting */}
@@ -2438,6 +2712,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
           {/* Model */}
           <ModelSkoochGroup isShifted={isHubOpen} floorY={floorY}>
+            {displayUrl && (
+              <group ref={importedGroupRef} visible={importedNode?.visible !== false}>
             <Center onCentered={({ height }) => {
               if (height > 0) setFloorY(-height / 2);
             }}>
@@ -2463,7 +2739,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 onSurfaceChange={setSurfaceAvailable}
               />
             </Center>
+              </group>
+            )}
+            <ModelingSceneLayer
+              sceneRootRef={modelingRootRef}
+              importedObject={importedGroupRef.current}
+              onOrbitLockChange={setOrbitLocked}
+              wireframe={wireframe}
+            />
           </ModelSkoochGroup>
+
+          <SculptBrushController
+            modelingRootRef={modelingRootRef}
+            importedObject={importedGroupRef.current}
+            onImportedMeshStrokeCommit={() => {
+              sculptRef.current?.flushEdits();
+              useModelingStore.getState().recordSculptRefStroke('Sculpt stroke');
+              updateHistory();
+            }}
+            onOrbitLockChange={setOrbitLocked}
+            enabled={modelingSession.activeTool === 'sculpt'}
+          />
+
+          <PlaneCutController
+            ref={planeCutRef}
+            modelingRootRef={modelingRootRef}
+            importedObject={importedGroupRef.current}
+            onOrbitLockChange={setOrbitLocked}
+            enabled={modelingSession.activeTool === 'cut'}
+          />
 
           {/* Floor grid */}
           <Grid
@@ -2486,13 +2790,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           {/* Controls */}
           <OrbitControls
             ref={controlsRef}
+            enabled={!orbitLocked}
             onEnd={preserveCamera}
             enableDamping dampingFactor={0.07}
             minDistance={0.5} maxDistance={20}
             mouseButtons={{
-              LEFT: sculpt !== 'none' || selectionTool || materialPaint ? (undefined as any) : THREE.MOUSE.ROTATE,
+              LEFT: sculpt !== 'none' || selectionTool || materialPaint || modelingSession.activeTool === 'sculpt' ? (undefined as any) : THREE.MOUSE.ROTATE,
               MIDDLE: THREE.MOUSE.DOLLY,
-              RIGHT: sculpt !== 'none' || selectionTool || materialPaint ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN
+              RIGHT: sculpt !== 'none' || selectionTool || materialPaint || modelingSession.activeTool === 'sculpt' ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN
             }}
             makeDefault
           />
@@ -2580,7 +2885,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         {batchSlotReadyMesh && <div style={{
           position: 'absolute',
           top: 12,
-          left: 12,
+          left: 72,
           display: 'flex',
           alignItems: 'center',
           gap: 8,

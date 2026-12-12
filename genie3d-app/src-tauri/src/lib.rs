@@ -12,6 +12,8 @@ mod model_menu;
 #[cfg(windows)]
 mod model_menu_material;
 pub mod mesh_ops;
+pub mod modeling_sdf;
+pub mod modeling_geom;
 pub mod native_dialogs;
 pub mod slicer_manager;
 pub mod window_manager;
@@ -301,6 +303,12 @@ pub fn run() {
             mesh_ops::set_indices,
             mesh_ops::erase,
             mesh_ops::save_mesh,
+            modeling_sdf::sdf_evaluate_mesh,
+            modeling_sdf::sdf_preview_combine,
+            modeling_geom::geom_boolean_op,
+            modeling_geom::geom_plane_cut,
+            modeling_geom::geom_validate_mesh,
+            modeling_geom::geom_repair_mesh,
             backend_manager::backend_status,
             slicer_manager::detect_slicers,
             slicer_manager::browse_slicer,

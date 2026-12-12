@@ -44,6 +44,7 @@ rfd = "0.17.2"
 window-vibrancy = "0.8.0"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tauri-plugin-snap-layout = "1"
+claykit = { git = "https://github.com/OuterSpacee/claykit.git", rev = "812181e15f0f7393066071da495f4aa36bc78d3d" }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.38.2"

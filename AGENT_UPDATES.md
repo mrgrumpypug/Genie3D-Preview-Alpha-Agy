@@ -2605,3 +2605,8 @@ Guardian scoped checkpoint d3625c62fe34344f96fe7beb20b40212e8e4ac47 at refs/auto
 ## 2026-12-12 — Codex — Zero-budget Windows distribution
 
 - Certum enrollment is on hold. Prepared the existing MSIX packer for Partner Center's assigned identity and documented the Microsoft Store private-audience route. Both MakeAppx fixtures passed manifest and archive inspection with the previously qualified executable. Next action is owner verification with Microsoft and review of the disclosed first-launch runtime downloads through Store certification.
+
+## 2026-12-12 — Antigravity — Interactive 3D modeling & sculpting workspace ported to Genie3D-Preview-Alpha-Agy
+
+- Ported the unified Single & Batch Interactive 3D Modeling & Sculpting Workspace (`FloatingToolRail`, `ModelingContextBar`, canonical `useModelingStore`, Claydash-derived `modeling_sdf.rs`/`sdfEngine.ts`, Claykit-derived `modeling_geom.rs`/`booleanEngine.ts`/`repairEngine.ts`, R3F `ModelingSceneLayer`/`SculptBrushController`/`PlaneCutController`, Workflow B scratch scene, and `THIRD_PARTY_NOTICES.md`) onto `3fe4187` while preserving all Liquid Glass, Reflector brand kit, Modes intake, and Windows Toast notification changes.
+- Task record: [2026-12-12-interactive-modeling-workspace.md](docs/agent/tasks/2026-12-12-interactive-modeling-workspace.md).
