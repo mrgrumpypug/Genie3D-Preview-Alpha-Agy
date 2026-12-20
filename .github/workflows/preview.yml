@@ -1,0 +1,22 @@
+name: Publish Windows preview 0.1.1.0
+on:
+  push:
+    branches: [publish-windows-0.1.1.0]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check archive and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          unzip -t Genie3D-Windows-x64-0.1.1.0.zip
+          gh release create windows-preview-0.1.1.0 Genie3D-Windows-x64-0.1.1.0.zip SHA256SUMS.txt \
+            --target f29809a72f1e26673ffa7e8d58916488481e73f5 --prerelease --title "Genie3D Windows x64 preview 0.1.1.0" \
+            --notes-file README.md
